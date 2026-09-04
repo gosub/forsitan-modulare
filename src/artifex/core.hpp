@@ -127,6 +127,68 @@ static const float kShifterBloom = 3.0f;
 // but leaves the transition audible as a transient on anything correlated.
 static const float kEdgeFade = 0.010f;
 
+// ── the global feedback loop ─────────────────────────────────────────────────
+// The module's own output, delayed, filtered and fed back into the mode's
+// input. Not a one-sample path: the hardware runs a real delay line whose
+// *length the feedback knob sets*, per mode, and that length is where the
+// loop's pitch comes from - 100 to 2000 samples is 22 to 440 Hz, which is
+// what the knob is tuning when a mode starts to howl.
+//
+// The loop also runs well above unity. feedback_clip_ is a SoftClipper at full
+// drive, which in that firmware means a small-signal gain of 32.5 into a tanh
+// that limits at half scale: with the gain ceilings below, 0.07 in the crusher
+// up to 0.35 in the shifter, the round trip is between 2.7 and 13. So the
+// ceilings are not how loud the feedback is, they are how hard it drives into
+// its own limit - the level is set by the clipper, and every setting above
+// zero is a limit cycle rather than a decay.
+//
+// Small-signal gain 32.5 and a ceiling of half scale, written in volts against
+// kClipVolts: 2.5 * tanh(13 x) has both.
+inline float fbClip(float x) {
+	return 2.5f * std::tanh(13.f * x);
+}
+
+// The read boost the hardware applies on the way out of the line, q15_div by
+// 27853 - which is a divide by 0.85.
+static const float kFbReadBoost = 1.176f;
+
+// What the feedback knob does in each mode: the loop delay in samples at the
+// hardware's 44 kHz, over knob 0 / 0.55 / 1, and the gain over knob
+// 0.15 / 0.5 / 1 from a floor of nothing. Straight out of
+// kMapXGlobalFeedbackDelay and kMapXGlobalFeedbackVolume.
+struct FbSpec {
+	float d0, d55, d1;
+	float g15, g50, g1;
+};
+
+inline FbSpec fbSpec(int mode) {
+	switch (mode) {
+	case MODE_CRUSHER:  return {300.f, 636.f, 1000.f, 0.025f, 0.05f, 0.07f};
+	case MODE_FLANGER:  return {200.f, 400.f,  700.f, 0.04f,  0.05f, 0.08f};
+	case MODE_PANNER:   return {100.f, 636.f, 2000.f, 0.04f,  0.06f, 0.15f};
+	case MODE_REPLAYER: return {638.f, 636.f, 2000.f, 0.05f,  0.08f, 0.25f};
+	case MODE_PITCHER:  return {100.f, 636.f, 1000.f, 0.04f,  0.07f, 0.15f};
+	case MODE_SHIFTER:  return {100.f, 636.f, 1000.f, 0.05f,  0.08f, 0.35f};
+	case MODE_SLICER:   return {100.f, 636.f,  800.f, 0.f,    0.f,   0.10f};
+	default:            return {100.f, 636.f, 1000.f, 0.04f,  0.06f, 0.15f};
+	}
+}
+
+inline float lerpAt(float x, float x0, float x1, float y0, float y1) {
+	if (x1 <= x0)
+		return y0;
+	float u = clamp((x - x0) / (x1 - x0), 0.f, 1.f);
+	return y0 + (y1 - y0) * u;
+}
+
+// The rate the hardware's delay lengths are quoted at.
+static const float kHwRate = 44000.f;
+
+// The loop's fixed tone: a highpass at 50 Hz so a loop over unity has no DC to
+// latch onto, and a lowpass at 15 kHz so it does not build a hiss.
+static const float kFbHpHz = 50.f;
+static const float kFbLpHz = 15000.f;
+
 // The tone control, at either of two slopes.
 //
 // Two poles is artifex's own: gentle, and narrow enough in range that the far
@@ -233,6 +295,9 @@ struct Core {
 	bool filterDry = false;     // the filter moves to the output, dry included
 	bool filterInLoop = false;  // the delay and the flanger feed back filtered
 	float fbState[2] = {0.f, 0.f};
+	Delay fbLine[2];                  // the global loop's own delay line
+	float fbHp[2] = {0.f, 0.f};       // its 50 Hz highpass, one pole
+	float fbLp[2] = {0.f, 0.f};       // and its 15 kHz lowpass
 
 	// per-mode state
 	float modPhase[2] = {0.f, 0.f};      // flanger, panner
@@ -312,6 +377,10 @@ struct Core {
 			frz[c].init(n);
 			flg[c].init((int)(0.05f * sr) + 4);
 			shf[c].init((int)(0.3f * sr) + 4);
+			// the longest loop any mode asks for, 2000 slots at the
+			// hardware's rate, plus room
+			fbLine[c].init((int)(2000.f / kHwRate * sr) + 8);
+			fbHp[c] = fbLp[c] = 0.f;
 			// The window never exceeds three splices: it scales with
 			// |speed - 1|, and the speed reaches two either way.
 			shadow[c].assign((int)(kEdgeFade * sr * 4.f) + 8, 0.f);
@@ -345,6 +414,8 @@ struct Core {
 			outFilt[c].reset();
 			fbLoopFilt[c].reset();
 			fbState[c] = 0.f;
+			fbLine[c].clear();
+			fbHp[c] = fbLp[c] = 0.f;
 			sliceAtk[c] = 0.f;
 			modPhase[c] = 0.f;
 			crushPhase[c] = 0.f;
@@ -653,6 +724,7 @@ struct Core {
 			else
 				out[c] = clamp(out[c], -20.f, 20.f);
 			fbState[c] = out[c];
+			loopWrite(c, out[c], ct.dt);
 		}
 		// The flanger's and the shifter's lines belong to them alone, so
 		// the other modes keep the input running through them: arriving
@@ -681,9 +753,45 @@ struct Core {
 		return clamp(((float)freshFrames - d) / (kEdgeFade * sr), 0.f, 1.f);
 	}
 
-	// The global loop: the module's own output, filtered, back into its input.
+	// How long the loop is and how hard it drives, at this mode and this knob.
+	void fbSettings(int mode, float fb, float& delaySamples, float& gain) const {
+		FbSpec sp = fbSpec(mode);
+		float d = fb < 0.55f ? lerpAt(fb, 0.f, 0.55f, sp.d0, sp.d55)
+		                     : lerpAt(fb, 0.55f, 1.f, sp.d55, sp.d1);
+		delaySamples = d / kHwRate * sr;
+		if (fb < 0.15f)
+			gain = lerpAt(fb, 0.f, 0.15f, 0.f, sp.g15);
+		else if (fb < 0.5f)
+			gain = lerpAt(fb, 0.15f, 0.5f, sp.g15, sp.g50);
+		else
+			gain = lerpAt(fb, 0.5f, 1.f, sp.g50, sp.g1);
+	}
+
+	// The global loop: the module's own output, delayed by what the knob asks
+	// for, filtered, back into the mode's input. The hardware also winds the
+	// dry input back as the feedback comes up, which is what keeps the sum in
+	// range once the loop is carrying its own limit cycle.
 	float loopIn(int c, float x, const Ctl& ct, float fb) {
-		return x + loopFilter(c, fbState[c]) * fb * 0.95f;
+		float d, g;
+		fbSettings(runMode, clamp(fb, 0.f, 1.f), d, g);
+		if (g <= 0.f)
+			return x;
+		float wet = fbLine[c].read(clamp(d, 1.f, (float)fbLine[c].size() - 2.f));
+		float inScale = (1.f - g) * 0.5f + 0.5f;
+		return x * inScale + loopFilter(c, wet) * kFbReadBoost * g;
+	}
+
+	// and what goes into it: the mode's output, driven into the clipper that
+	// sets the loop's level, then bandlimited.
+	void loopWrite(int c, float x, float dt) {
+		float y = fbClip(x);
+		float lpA = clamp(1.f - std::exp(-2.f * (float)M_PI * kFbLpHz * dt),
+		                  0.f, 1.f);
+		fbLp[c] += (y - fbLp[c]) * lpA;
+		float hpA = clamp(1.f - std::exp(-2.f * (float)M_PI * kFbHpHz * dt),
+		                  0.f, 1.f);
+		fbHp[c] += (fbLp[c] - fbHp[c]) * hpA;
+		fbLine[c].write(fbLp[c] - fbHp[c]);
 	}
 
 	// ── 1. delay ─────────────────────────────────────────────────────────────
@@ -1117,24 +1225,15 @@ struct Core {
 			crushPhase[c] += f * ct.dt;
 			if (crushPhase[c] >= 1.f) {
 				crushPhase[c] -= std::floor(crushPhase[c]);
-				// The loop runs around the sample-and-hold rather than
-				// through the global one-sample path, and it runs AC.
-				// Straight, at a gain under one it is only a gain: a
-				// memoryless loop around a saturator has no pitch to it, and
-				// the knob did nothing but turn the mode up. Over one, it
-				// stops being memoryless the wrong way -- the fixed point
-				// moves to a rail and it latches there, 4.6 V of DC and
-				// silence. Taking the hold's own period as the loop delay
-				// and blocking DC leaves it nothing to latch onto: it
-				// oscillates instead, near a third of the crush rate, so the
-				// backdrop is pitched and follows the time knob.
-				float tick = 1.f / std::max(f, 1.f);
-				float corner = clamp(f * 0.012f, 4.f, 400.f);
-				float hpC = clamp(1.f - std::exp(-2.f * (float)M_PI * corner * tick),
-				                  0.f, 1.f);
-				float y = fbState[c];
-				crushFbLp[c] += (y - crushFbLp[c]) * hpC;
-				float x = in[c] + loopFilter(c, y - crushFbLp[c]) * fb * 1.25f;
+				// The global loop, like every other mode. This used to run its
+				// own AC-coupled loop around the sample-and-hold, because the
+				// one-sample path the module had could not oscillate: under
+				// unity it was only a gain, and over unity its fixed point
+				// moved to a rail and latched there. A real delay line with a
+				// highpass in it has neither problem, and the loop's pitch
+				// now comes from the line's length - which is what the
+				// feedback knob sets, on this machine as on the hardware.
+				float x = loopIn(c, in[c], ct, fb);
 				// soft, not clamped: a hard clip with feedback into it turns
 				// every mode setting into the same full-scale square
 				float s = softClip(x / kClipVolts);
@@ -1437,7 +1536,7 @@ struct Core {
 
 		for (int c = 0; c < 2; c++) {
 			float sp = speed * detune(c, ct.stereo);
-			float x = in[c] + loopFilter(c, fbState[c]) * fb * 0.9f;
+			float x = loopIn(c, in[c], ct, fb);
 
 			// ── the record head, in real time whatever the play head is doing.
 			// Sharing one moving position between them cancels the speed exactly:
