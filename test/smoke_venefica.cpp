@@ -28,6 +28,9 @@ static Stats run(Venefica& m, long& fr, long n, long skip = 0, float (*in)(long)
 }
 
 static float sine220(long i) { return 2.f * std::sin(2.f * float(M_PI) * 220.f * i / SR); }
+// For a check that sums with the tones: at the default 440 Hz their octave-down
+// square is at 220 Hz, and a 220 Hz sine partly cancels it.
+static float sine317(long i) { return 2.f * std::sin(2.f * float(M_PI) * 317.f * i / SR); }
 
 // At the defaults the tones play into the experiment.
 static void testDefaults() {
@@ -65,7 +68,7 @@ static void testInputSums() {
     Venefica b; long fb = 0;
     b.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     connect(b, Venefica::PRIMA_INPUT, 0.f);
-    Stats both = run(b, fb, 48000, 24000, sine220);
+    Stats both = run(b, fb, 48000, 24000, sine317);
     report("venefica", "input_sums_with_tones", both.rms() / tones.rms(), both.rms() > 1.1 * tones.rms());
     Venefica c; long fc = 0;
     c.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
@@ -172,6 +175,7 @@ static void testRitusNormal() {
         m.params[Venefica::ESSENTIA_PARAM].setValue(0.f);
         m.params[Venefica::ESSENTIA_ATV_PARAM].setValue(1.f);
         m.params[Venefica::HORA_PARAM].setValue(venefica::horaKnob(0.1f));
+        m.params[Venefica::ORBIS_PARAM].setValue(1.f);
         if (patch) connect(m, Venefica::ESSENTIA_INPUT, 0.f);
         float lo = 1.f, hi = 0.f, rmax = 0.f;
         for (long i = 0; i < 24000; i++) {

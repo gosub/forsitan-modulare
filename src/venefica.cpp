@@ -103,7 +103,7 @@ struct Venefica : Module {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         // one literal line per control: tools/audition/modspec reads the
         // defaults from them
-        configParam(SOL_PARAM, 0.f, 1.f, 0.5f, "Sol: tonic", " Hz", 500.f, 20.f);
+        configParam(SOL_PARAM, 0.f, 1.f, 0.4974f, "Sol: tonic", " Hz", 500.f, 20.f);   // 440 Hz
         configParam(LUNA_PARAM, -1.f, 1.f, 0.f, "Luna: tonic fine", " semitones", 0.f, 6.f);
         configParam(ESSENTIA_PARAM, 0.f, 1.f, 0.5f, "Essentia: tones (triangle, saw, pulse+sub, folded square)", "%", 0.f, 100.f);
         configParam(ESSENTIA_ATV_PARAM, -1.f, 1.f, 0.f, "Essentia CV (empty jack: the ritus)", "%", 0.f, 100.f);
@@ -127,7 +127,7 @@ struct Venefica : Module {
         configParam(FORMA_PARAM, -1.f, 1.f, 0.f, "Forma: the ritus's shape (strike, rise and fall, swell)", "%", 0.f, 100.f);
         configParam(CHAOS_PARAM, 0.f, 1.f, 0.f, "Chaos: instability, each cycle and each destination its own", "%", 0.f, 100.f);
         configParam(VIS_PARAM, 0.f, 1.f, 1.f, "Vis: the ritus's height", " V", 0.f, 8.f);
-        configSwitch(ORBIS_PARAM, 0.f, 1.f, 1.f, "Orbis: loop (lit), or semel: once", {"Semel (once)", "Orbis (loop)"});
+        configSwitch(ORBIS_PARAM, 0.f, 1.f, 0.f, "Orbis: loop (lit), or semel: once", {"Semel (once)", "Orbis (loop)"});
         configButton(INVOCA_PARAM, "Invoca: begin the ritus");
 
         configInput(SCALA_INPUT, "Scala: tonic V/oct");

@@ -209,6 +209,8 @@ Both are lit, one LED each, the "T/F activity window".
 ## The Tones
 
 A triangle core, TONIC 20 Hz to 10 kHz (fact 6), FINE ±6 semitones, V/OCT.
+TONIC defaults to 440 Hz (0.4974 of its travel), not to noon, which is
+447 Hz.
 The oscillator and its shaping run 4x oversampled. TONES (0 to 3 inside,
 the knob's travel) morphs:
 
@@ -386,7 +388,9 @@ The internal modulator, a looping or one-shot envelope:
 - **CHAOS**: instability. Each cycle draws its own length (up to 1.5 octaves
   either way), shape and height, and a random offset for each destination.
 - **VIS**: its height, 0 to 8 V at RITUS.
-- **ORBIS**: loop, or once.
+- **ORBIS**: loop, or once. Once by default: the first build looped, and the
+  glass cast a new symbol every 2.2 s from the moment the module was added,
+  hiding the state's own symbol; the user chose once.
 - **INVOCA**: a button and a trigger input. Once: fire; looping: restart.
 
 It is **normalled** to the six CV inputs with attenuverters: TONES, ACT,

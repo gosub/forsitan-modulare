@@ -381,6 +381,7 @@ static int cmdRitus() {
         e.setSampleRate(SR);
         Controls c = effectOnly();
         c.hora = h;
+        c.loop = true;
         int casts = 0;
         int n = (int)(SR * 20.f);
         for (int i = 0; i < n; i++) casts += e.process(c, 0.f).cast;
@@ -458,6 +459,7 @@ static int cmdRitus() {
         c.tones = 0.f;
         c.tonesAtv = 1.f;
         c.hora = horaKnob(0.1f);
+        c.loop = true;
         c.patched[DEST_TONES] = patched;
         float lo = 1.f, hi = 0.f;
         for (int i = 0; i < (int)(SR * 0.5f); i++) {

@@ -577,7 +577,7 @@ struct Ritus {
 // Knob positions as the panel has them, CV in volts.
 struct Controls {
     // the Tones
-    float tonic = 0.5f;         // 0..1, 20 Hz .. 10 kHz
+    float tonic = 0.4974f;      // 0..1, 20 Hz .. 10 kHz; 440 Hz
     float fine = 0.f;           // -1..1, +-6 semitones
     float tones = 0.5f;         // 0..1 over the three shapes
     float tonesAtv = 0.f;       // -1..1
@@ -610,7 +610,7 @@ struct Controls {
     float forma = 0.f;          // -1..1
     float chaos = 0.f;          // 0..1
     float vis = 1.f;            // 0..1, 8 V at full
-    bool loop = true;
+    bool loop = false;          // semel: once, until invoca
     bool invoca = false;        // a trigger, this sample
 };
 

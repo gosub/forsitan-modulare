@@ -204,7 +204,8 @@ An envelope of the module's own, and the hand that moves the work.
   octave and a half either way), its own shape and its own height, and a
   random offset, up to 5 V, for each of the six stages it reaches.
 - **vis** is its height, up to 8 V at **ritus**.
-- **orbis** loops; **semel** runs once each time it is invoked.
+- **orbis** loops; **semel** runs once each time it is invoked. A fresh
+  module starts in **semel**, so nothing moves until you invoke it.
 - **invoca**, the button or a trigger at its jack, begins a cycle: once, it
   fires; looping, it starts the cycle over.
 
