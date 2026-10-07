@@ -27,7 +27,7 @@
 //   coniunctio               BLEND (+ CV, a combo)
 //   hora, forma, chaos, vis  the ritus: length, shape, instability, height
 //   orbis / semel, invoca    loop / once, the trigger (button and jack)
-//   anima, umbra, spiritus,  CORE, SUB, CV OUT, INTERFERENCE, the ritus,
+//   anima, umbra, aura,  CORE, SUB, CV OUT, INTERFERENCE, the ritus,
 //   omen, ritus, lapis       OUT
 
 #include "forsitan.hpp"
@@ -76,11 +76,11 @@ struct Venefica : Module {
         INPUTS_LEN
     };
     enum OutputId {
-        ANIMA_OUTPUT, UMBRA_OUTPUT, SPIRITUS_OUTPUT, OMEN_OUTPUT, RITUS_OUTPUT, LAPIS_OUTPUT,
+        ANIMA_OUTPUT, UMBRA_OUTPUT, AURA_OUTPUT, OMEN_OUTPUT, RITUS_OUTPUT, LAPIS_OUTPUT,
         OUTPUTS_LEN
     };
     enum LightId {
-        SPIRITUS_LIGHT, OMEN_LIGHT, INVOCA_LIGHT, ORBIS_LIGHT,
+        AURA_LIGHT, OMEN_LIGHT, INVOCA_LIGHT, ORBIS_LIGHT,
         LIGHTS_LEN
     };
 
@@ -139,11 +139,11 @@ struct Venefica : Module {
         configInput(INVOCA_INPUT, "Invoca: trigger the ritus");
         configOutput(ANIMA_OUTPUT, "Anima: the tones' core (triangle)");
         configOutput(UMBRA_OUTPUT, "Umbra: sub (a third and a quarter of the tonic)");
-        configOutput(SPIRITUS_OUTPUT, "Spiritus: the experiment's envelope, centred on 0 V");
+        configOutput(AURA_OUTPUT, "Aura: the experiment's envelope, centred on 0 V");
         configOutput(OMEN_OUTPUT, "Omen: interference, the experiment's taps compared");
         configOutput(RITUS_OUTPUT, "Ritus: the envelope, 0..8 V");
         configOutput(LAPIS_OUTPUT, "Lapis: out");
-        configLight(SPIRITUS_LIGHT, "Spiritus");
+        configLight(AURA_LIGHT, "Aura");
         configLight(OMEN_LIGHT, "Omen");
         configLight(INVOCA_LIGHT, "The ritus");
         configLight(ORBIS_LIGHT, "Orbis: looping");
@@ -219,7 +219,7 @@ struct Venefica : Module {
         venefica::Output o = engine.process(ctl, in(PRIMA_INPUT));
         outputs[ANIMA_OUTPUT].setVoltage(o.core);
         outputs[UMBRA_OUTPUT].setVoltage(o.sub);
-        outputs[SPIRITUS_OUTPUT].setVoltage(o.cv);
+        outputs[AURA_OUTPUT].setVoltage(o.cv);
         outputs[OMEN_OUTPUT].setVoltage(o.interference);
         outputs[RITUS_OUTPUT].setVoltage(o.ritus);
         outputs[LAPIS_OUTPUT].setVoltage(clamp(o.out, -10.f, 10.f));
@@ -236,7 +236,7 @@ struct Venefica : Module {
             if (chooser.update(s.time, dims, castPending, dt)) symbol.store(pack(chooser.shown));
             castPending = false;
 
-            lights[SPIRITUS_LIGHT].setBrightnessSmooth(cvPeak / 5.f, dt);
+            lights[AURA_LIGHT].setBrightnessSmooth(cvPeak / 5.f, dt);
             lights[OMEN_LIGHT].setBrightnessSmooth(omenLevel / kLightDivision, dt);
             lights[INVOCA_LIGHT].setBrightnessSmooth(ritusPeak / venefica::kRitusVolts, dt);
             lights[ORBIS_LIGHT].setBrightness(ctl.loop ? 1.f : 0.f);
@@ -424,12 +424,12 @@ struct VeneficaWidget : ModuleWidget {
 // @elem VIS_PARAM Trimpot 3.03 param "" 0.0
 // @elem ORBIS_PARAM VCVLightLatch<MediumSimpleLight<YellowLight>> 3.05 param "" 0.0 light=ORBIS_LIGHT
 // @elem ANIMA_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem UMBRA_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem RITUS_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem UMBRA_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem LAPIS_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem SPIRITUS_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem SPIRITUS_LIGHT SmallLight 1.0 light "" 0.0
+// @elem AURA_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem OMEN_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem AURA_LIGHT SmallLight 1.0 light "" 0.0
 // @elem OMEN_LIGHT SmallLight 1.0 light "" 0.0
 // @elem LOGO forsitan_logo 0.0 logo "" 0.0 66.04 122.50
 
@@ -475,14 +475,14 @@ struct VeneficaWidget : ModuleWidget {
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(66.04f, 111.00f)), module, Venefica::INVOCA_INPUT));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(57.38f, 106.00f)), module, Venefica::VIS_PARAM));
         addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<YellowLight>>>(mm2px(Vec(57.38f, 96.00f)), module, Venefica::ORBIS_PARAM, Venefica::ORBIS_LIGHT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(46.26f, 112.87f)), module, Venefica::ANIMA_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(32.13f, 106.28f)), module, Venefica::UMBRA_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(20.00f, 96.46f)), module, Venefica::RITUS_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(85.82f, 112.87f)), module, Venefica::LAPIS_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(99.95f, 106.28f)), module, Venefica::SPIRITUS_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(104.95f, 103.28f)), module, Venefica::SPIRITUS_LIGHT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(112.08f, 96.46f)), module, Venefica::OMEN_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(117.08f, 93.46f)), module, Venefica::OMEN_LIGHT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(21.00f, 98.50f)), module, Venefica::ANIMA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(13.50f, 111.50f)), module, Venefica::RITUS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(28.50f, 111.50f)), module, Venefica::UMBRA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(111.08f, 98.50f)), module, Venefica::LAPIS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(103.58f, 111.50f)), module, Venefica::AURA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(118.58f, 111.50f)), module, Venefica::OMEN_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(108.58f, 108.50f)), module, Venefica::AURA_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(123.58f, 108.50f)), module, Venefica::OMEN_LIGHT));
         // @layout:end
     }
 };

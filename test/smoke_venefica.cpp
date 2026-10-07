@@ -152,7 +152,7 @@ static void testLights() {
     float cvMax = 0.f, inMax = 0.f, lo = 0.f, hi = 0.f;
     for (long i = 0; i < 48000 * 4; i++) {
         m.process(makeArgs(fr++));
-        float a = m.lights[Venefica::SPIRITUS_LIGHT].getBrightness();
+        float a = m.lights[Venefica::AURA_LIGHT].getBrightness();
         float b = m.lights[Venefica::OMEN_LIGHT].getBrightness();
         cvMax = std::max(cvMax, a);
         inMax = std::max(inMax, b);

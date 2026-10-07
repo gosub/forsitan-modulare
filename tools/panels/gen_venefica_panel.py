@@ -12,9 +12,9 @@ back forward:
     spoke from the glass out to each stage's jack
   - the glass's rim; the glass itself is drawn in code (VeneficaGlass) at
     the centre and radius named below, which src/venefica.cpp shares
-  - the two output badges, white like the house badges, but each a rounded
-    rectangle bent along a circle round the glass: the jacks sit on that
-    circle below the work, either side of invoca, their names under them
+  - the two output badges, white like the house badges, each a triangle with
+    bulging sides and rounded corners round one jack over two, the names
+    under the jacks
   - every other label, curved around its knob or jack at the angle LABELS
     gives, upright: over the top of an element the letters stand outward,
     under it they hang inward, so both read left to right
@@ -54,15 +54,16 @@ ACCENT = '#ffd500'
 CAP = 2.2                         # cap height, mm
 GAP = 1.2                         # from an element's edge to its label
 
-# The output badges: groups of jacks on one circle round the glass. Each
-# badge runs from BADGE_IN inside the jacks' circle to past their labels,
-# and a little past the outer jacks either way, its corners rounded.
-OUTPUTS = [['ANIMA_OUTPUT', 'UMBRA_OUTPUT', 'RITUS_OUTPUT'], ['LAPIS_OUTPUT', 'SPIRITUS_OUTPUT', 'OMEN_OUTPUT']]
+# The output badges: a triangle round one jack over two. The apex stands
+# TRI_UP over the top jack, the base TRI_DOWN under the lower jacks' row,
+# TRI_HALF either side of the centre; the sides bulge by TRI_BULGE and the
+# corners are rounded by TRI_CORNER.
+OUTPUTS = [['ANIMA_OUTPUT', 'RITUS_OUTPUT', 'UMBRA_OUTPUT'], ['LAPIS_OUTPUT', 'AURA_OUTPUT', 'OMEN_OUTPUT']]
 OUTPUT_NAMES = {'ANIMA_OUTPUT': 'anima', 'UMBRA_OUTPUT': 'umbra', 'RITUS_OUTPUT': 'ritus',
-                'LAPIS_OUTPUT': 'lapis', 'SPIRITUS_OUTPUT': 'spiritus', 'OMEN_OUTPUT': 'omen'}
-BADGE_IN = 6.0                    # inside the jacks' circle
-BADGE_PAD = 7.0                   # mm past the outer jacks' centres, along the circle
-BADGE_CORNER = 2.0
+                'LAPIS_OUTPUT': 'lapis', 'AURA_OUTPUT': 'aura', 'OMEN_OUTPUT': 'omen'}
+TRI_UP, TRI_DOWN, TRI_HALF = 10.0, 9.5, 18.5
+TRI_BULGE, TRI_CORNER = 2.0, 2.0
+LABEL_DROP = 7.5                  # a jack's label baseline under its centre
 
 # Labels curved around an element: id -> (text, centre angle in degrees,
 # y down, 0 = right, 270 = up[, cap height]). "circulatio" is the one long
@@ -169,33 +170,89 @@ def polar(r, a):
     return gx + r * math.cos(t), gy + r * math.sin(t)
 
 
-def bent_badge(r0, r1, a0, a1):
-    """A rounded rectangle bent along the circle round the glass: radii r0 to
-    r1, angles a0 < a1 (degrees, y down), corners rounded by BADGE_CORNER."""
-    c = BADGE_CORNER
-    o, i = math.degrees(c / r1), math.degrees(c / r0)
-    def pt(r, a):
-        x, y = polar(r, a)
-        return f'{x:.3f} {y:.3f}'
-    return (f'<path d="M{pt(r1, a0 + o)} A{r1} {r1} 0 0 1 {pt(r1, a1 - o)} '
-            f'Q{pt(r1, a1)} {pt(r1 - c, a1)} L{pt(r0 + c, a1)} '
-            f'Q{pt(r0, a1)} {pt(r0, a1 - i)} A{r0} {r0} 0 0 0 {pt(r0, a0 + i)} '
-            f'Q{pt(r0, a0)} {pt(r0 + c, a0)} L{pt(r1 - c, a0)} '
-            f'Q{pt(r1, a0)} {pt(r1, a0 + o)} Z" fill="{BADGE}"/>')
+def triangle(ids, pos):
+    """The badge's corners, before rounding: apex, base left, base right."""
+    top, low = pos[ids[0]], pos[ids[1]]
+    x0 = top['x']
+    return [(x0, top['y'] - TRI_UP), (x0 - TRI_HALF, low['y'] + TRI_DOWN), (x0 + TRI_HALF, low['y'] + TRI_DOWN)]
 
 
-def badges(layout):
-    """Each group's badge as (r0, r1, a0, a1), from where its jacks are."""
-    gx, gy, _ = GLASS
-    pos = {e['id']: e for e in layout['elements']}
-    out = []
-    for ids in OUTPUTS:
-        rs = [math.hypot(pos[i]['x'] - gx, pos[i]['y'] - gy) for i in ids]
-        angs = [math.degrees(math.atan2(pos[i]['y'] - gy, pos[i]['x'] - gx)) % 360 for i in ids]
-        r = sum(rs) / len(rs)
-        pad = math.degrees(BADGE_PAD / r)
-        out.append((ids, r, r - BADGE_IN, r + 4.01 + 1.0 + CAP + 1.3, min(angs) - pad, max(angs) + pad, angs))
-    return out
+def bulged(p, q, centre, sag):
+    """The arc from p to q bowing away from `centre` by `sag`: its radius,
+    and points along it for the checks."""
+    L = math.hypot(q[0] - p[0], q[1] - p[1])
+    r = (L * L / 4 + sag * sag) / (2 * sag)
+    mx, my = (p[0] + q[0]) / 2, (p[1] + q[1]) / 2
+    nx, ny = -(q[1] - p[1]) / L, (q[0] - p[0]) / L
+    if (mx - centre[0]) * nx + (my - centre[1]) * ny < 0:
+        nx, ny = -nx, -ny
+    pts = []
+    for k in range(17):
+        t = k / 16
+        bow = sag * 4 * t * (1 - t)            # a parabola close enough to the arc
+        pts.append((p[0] + (q[0] - p[0]) * t + nx * bow, p[1] + (q[1] - p[1]) * t + ny * bow))
+    return r, pts
+
+
+def badge_shape(ids, pos):
+    """The triangle shrunk by the corner radius, as (svg path, polygon): the
+    path is filled and stroked at twice the corner radius with round joins,
+    which rounds the corners and gives back the size."""
+    corners = triangle(ids, pos)
+    cx = sum(c[0] for c in corners) / 3
+    cy = sum(c[1] for c in corners) / 3
+    inner = []
+    for x, y in corners:
+        d = math.hypot(x - cx, y - cy)
+        k = 2 * TRI_CORNER / d                 # an equilateral corner moves in by twice the radius
+        inner.append((x + (cx - x) * k, y + (cy - y) * k))
+    d = f'M{inner[0][0]:.3f} {inner[0][1]:.3f}'
+    poly = []
+    for i in range(3):
+        p, q = inner[i], inner[(i + 1) % 3]
+        r, pts = bulged(p, q, (cx, cy), TRI_BULGE)
+        d += f' A{r:.3f} {r:.3f} 0 0 0 {q[0]:.3f} {q[1]:.3f}'   # the vertices run anticlockwise on screen
+        poly += pts[:-1]
+    d += ' Z'
+    svg = (f'<path d="{d}" fill="{BADGE}" stroke="{BADGE}" stroke-width="{2 * TRI_CORNER}" '
+           f'stroke-linejoin="round"/>')
+    return svg, poly
+
+
+def flat_text(font, text, x, baseline, colour, sz=CAP):
+    """`text` centred on x, straight; the same paths and corners as arc_text."""
+    total = sum(font.width(c, sz) for c in text)
+    s = sz / font.cap
+    paths, boxes = [], []
+    cur = x - total / 2
+    for ch in text:
+        w = font.width(ch, sz)
+        d = font.path(ch, (s, 0, 0, -s, cur, baseline))
+        if d:
+            paths.append(f'<path d="{d}" fill="{colour}"/>')
+        for gx, gy in ((0, 0), (w, 0), (0, -sz), (w, -sz), (w / 2, -sz / 2)):
+            boxes.append((cur + gx, baseline + gy))
+        cur += w
+    return paths, boxes
+
+
+def inside(poly, x, y):
+    c = False
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i], poly[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def to_poly(poly, x, y):
+    best = 1e9
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i], poly[i - 1]
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / max(1e-9, dx * dx + dy * dy)))
+        best = min(best, math.hypot(x - x1 - t * dx, y - y1 - t * dy))
+    return best
 
 
 def art(layout, font):
@@ -221,10 +278,12 @@ def art(layout, font):
     back.append(circle(ie['x'], ie['y'], 10.0, ENGRAVE, 0.35))
 
     # the output badges and their names, under each jack
-    for ids, r, r0, r1, a0, a1, angs in badges(layout):
-        back.append(bent_badge(r0, r1, a0, a1))
-        for eid, a in zip(ids, angs):
-            p, b = arc_text(font, OUTPUT_NAMES[eid], gx, gy, r + 4.01 + 1.0, a, ON_BADGE, upright=False)
+    for ids in OUTPUTS:
+        svg, _ = badge_shape(ids, pos)
+        back.append(svg)
+        for eid in ids:
+            e = pos[eid]
+            p, b = flat_text(font, OUTPUT_NAMES[eid], e['x'], e['y'] + LABEL_DROP, ON_BADGE)
             front += p
             boxes.append((OUTPUT_NAMES[eid], b))
 
@@ -266,28 +325,29 @@ def check(layout, boxes):
             if near:
                 print(f'  {name}: too close to {e["id"]}')
                 bad += 1
-    # the badges against everything that is not theirs
-    for ids, r, r0, r1, a0, a1, angs in badges(layout):
-        own = set(ids) | {'SPIRITUS_LIGHT', 'OMEN_LIGHT'}
+    # the badges against everything that is not theirs, and inside the panel
+    pos = {e['id']: e for e in layout['elements']}
+    for ids in OUTPUTS:
+        _, poly = badge_shape(ids, pos)
+        own = set(ids) | {'AURA_LIGHT', 'OMEN_LIGHT'}
         for e in els:
             if e['id'] in own:
                 continue
-            er = math.hypot(e['x'] - gx, e['y'] - gy)
-            ea = math.degrees(math.atan2(e['y'] - gy, e['x'] - gx)) % 360
-            # the nearest point of the badge: clamp the angle, then the radius
-            na = min(max(ea, a0), a1)
-            nr = min(max(er, r0), r1)
-            nx, ny = polar(nr, na)
             rr = 3.5 if e['kind'] == 'screw' else (6.25 if e['kind'] == 'logo' else radius_of(e))
-            if math.hypot(e['x'] - nx, e['y'] - ny) < rr + 1.0:
+            gap = -1.0 if inside(poly, e['x'], e['y']) else to_poly(poly, e['x'], e['y']) - TRI_CORNER
+            if gap < rr + 1.0:
                 print(f'  the badge of {ids[0]} is too close to {e["id"]}')
                 bad += 1
-        for a in (a0, a1):
-            for rr_ in (r0, r1):
-                x, y = polar(rr_, a)
-                if x < 0.3 or y < 0.3 or x > W - 0.3 or y > H - 0.3:
-                    print(f'  the badge of {ids[0]} leaves the panel')
-                    bad += 1
+        for eid in ids:
+            e = pos[eid]
+            if not inside(poly, e['x'], e['y']) or to_poly(poly, e['x'], e['y']) + TRI_CORNER < 4.01 + 1.0:
+                print(f'  {eid} is not well inside its badge')
+                bad += 1
+        for x, y in poly:
+            if x - TRI_CORNER < 0.3 or y - TRI_CORNER < 0.3 or x + TRI_CORNER > W - 0.3 or y + TRI_CORNER > H - 0.3:
+                print(f'  the badge of {ids[0]} leaves the panel')
+                bad += 1
+                break
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):
             a, b = boxes[i][1], boxes[j][1]
