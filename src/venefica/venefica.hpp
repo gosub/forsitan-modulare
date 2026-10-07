@@ -711,11 +711,7 @@ struct Engine {
         float mod = timeAc.hp(modIn);
         float oct = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt()
                     + c.timeMod * mod / kFullScale * kTimeModOct;
-        // The glass reads the setting, not the audio-rate wobble fluxus puts
-        // on it (it is normalled to umbra): with fluxus up, the family would
-        // change with every cycle of the sub.
-        float set = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt();
-        state.time = clamp(set / timeOctaves(), 0.f, 1.f);
+        state.time = clamp(oct / timeOctaves(), 0.f, 1.f);
         return clamp(kTimeLong * std::exp2(-oct), kTimeMin, kTimeMax);
     }
 

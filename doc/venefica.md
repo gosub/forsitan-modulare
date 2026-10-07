@@ -96,9 +96,11 @@ time the ritus begins a cycle it **casts**: a new symbol for the same state,
 until the state moves. After each change the glass holds for a while, a
 different while each time: often under a second, sometimes a few seconds
 (0.3 to 3 s), so it sometimes moves with the sound and sometimes stays
-put. It reads the settings, not the audio-rate wobble **mercurius** and
-**fluxus** put on the pitch and the time. A change asked for during a hold is not lost: when the hold ends the
-glass shows whatever is wanted then. Each change crossfades over 0.6 s.
+put. It follows everything that moves the work, the ritus and CV
+included, except **mercurius**: that shakes **sol** at audio rate with the
+loop's own output, and the glass would follow every shake. A change asked
+for during a hold is not lost: when the hold ends the glass shows whatever
+is wanted then. Each change crossfades over 0.6 s.
 
 The glass is alive. The symbol breathes with the sound, its glow
 following the experiment's level and flickering while **omen** is

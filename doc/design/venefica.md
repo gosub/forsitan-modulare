@@ -377,11 +377,14 @@ log-uniform; a change wanted during the hold is shown when it ends. First
 0.4 to 6.4 s, then on the user's word 0.3 to 3 s (median 0.95 s; the probe
 measures 55% of holds under 1 s, 17% over 2 s).
 
-The real cause of the churn was elsewhere: the state the glass hashed
-included mercurius and fluxus, which move the pitch and the time at audio
-rate (the loop's own output, and umbra), so with either up the tonic or
-the family changed bin with every cycle. The glass now reads the settings:
-sol, luna and scala for the tonic; solve, mora and its CV for the time. And it is drawn alive: the symbol's brightness breathes with the
+The churn's real cause, found by the user: mercurius. It moves the pitch
+at audio rate with the loop's own output, so with it up the tonic changed
+bin with every cycle. The tonic the glass reads is now sol, luna and scala
+without it. Everything else stays in, modulation included: the user wants
+the glass to move when the ritus fires (an attempt that also took fluxus
+out of the time was undone the same day).
+
+And it is drawn alive: the symbol's brightness breathes with the
 experiment's level (fast up, slow down) and flickers while omen switches;
 a halo of two wide faint strokes behind the fill; the new symbol condenses
 from 12% larger and 4 degrees turned while the old one drifts 15% out and
