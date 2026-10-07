@@ -77,6 +77,26 @@ FUTHARK = [c for c in (0x16A0, 0x16A2, 0x16A6, 0x16A8, 0x16B1, 0x16B2, 0x16B7, 0
                        0x16BA, 0x16BE, 0x16C1, 0x16C3, 0x16C7, 0x16C8, 0x16C9, 0x16CA,
                        0x16CF, 0x16D2, 0x16D6, 0x16D7, 0x16DA, 0x16DC, 0x16DE, 0x16DF) if c not in CUT]
 THEBAN = 'A B C D E F G H I K L M N O P Q R S T U X Y Z end-of-sentence'.split()
+# Agrippa's sigils of the fifteen Behenian stars (1531 quarto), in his order
+STARS = ['01 Caput Algol', '02 Pleiades', '03 Aldebaram', '04 Hircus', '05 Canis maior', '06 Canis minor',
+         '07 Cor leonis', '08 Cauda ursae', '09 Ala corui', '10 Spica', '11 Alchameth', '12 Elpheia',
+         '13 Cor Scorpii', '14 Vultur cadens', '15 Cauda capricorni']
+# Icelandic magical staves (galdrastafir), as Wikipedia's list draws them, by
+# name. Left out: Tóustefna and Feingur, whose drawings are mostly the
+# manuscript's own handwriting and read as text in the glass.
+STAVES = ['Að fá stúlku stencil by Ræveðis.svg', 'Aegishjalmr.svg', 'Icelandic Magical Stave angurgapi.svg',
+          'Icelandic Magical Stave brynslustafir.svg', 'Draumstafir huld manuscript stencil by Ræveðis.svg',
+          'Dreprún source Galdrabók stencil by Ræveðis.svg',
+          'Icelandic Magical Stave gapaldur.svg', 'Icelandic Magical Stave ginfaxi.svg',
+          'Icelandic Magical Stave holastafur.svg', 'Icelandic Magical Stave kaupaloki.svg',
+          'Icelandic Magical Stave lasabrjotur.svg', 'Icelandic Magical Stave maladeilan.svg',
+          'Nábrók Necropants stencil by Ræveðs.svg', 'Icelandic Magical Stave ottastafur.svg',
+          'Icelandic Magical Stave rosahringurminni.svg', 'Icelandic Magical Stave smjorhnutur.svg',
+          'Icelandic Magical Stave stafurgegngaldri.svg', 'Icelandic Magical Stave stafurtiladvekjauppdraug.svg',
+          'Þjófastafur-2-by-raevedis.svg', 'Icelandic Magical Stave valdemar.svg',
+          'Vatnahlífir - Lbs 2917 a 4to - SVG by Ræveðis.svg', 'Vegvisir.svg',
+          'Veiðistafur traced from LBS 3902 4to by Ræveðis.svg']
+STAVE_RADIUS = 44.0               # the staves fill the glass more than a letter does
 ENOCHIAN = ['Un', 'Pa', 'Veh', 'Gal', 'Or', 'Graph', 'Ged', 'Na', 'Ur', 'Gon', 'Gon (with point)', 'Med',
             'Drux', 'Pal', 'Mals', 'Ger', 'Tal', 'Ceph', 'Van', 'Fam', 'Gisg', 'Don']
 
@@ -286,13 +306,13 @@ def commons_files(titles):
                 raise SystemExit(f'not on Commons: {p["title"]}')
             ii = p['imageinfo'][0]
             meta = ii['extmetadata']
-            author = re.sub(r'<[^>]+>', '', meta.get('Artist', {}).get('value', '')).strip()
+            author = ' '.join(re.sub(r'<[^>]+>', '', meta.get('Artist', {}).get('value', '')).split())
             out[norm.get(p['title'], p['title'])] = (ii['url'].split('?')[0],
                                                      meta.get('LicenseShortName', {}).get('value', ''), author)
     return out
 
 
-def trace_alphabet(cache, potrace, outdir, titles, licences, prep=None):
+def trace_alphabet(cache, potrace, outdir, titles, licences, prep=None, radius=GLYPH_RADIUS):
     """Fetch, render, trace and fit each letter; returns the credits."""
     os.makedirs(outdir, exist_ok=True)
     src = commons_files(titles)
@@ -303,7 +323,10 @@ def trace_alphabet(cache, potrace, outdir, titles, licences, prep=None):
         url, lic, author = src[t]
         if lic not in licences:
             raise SystemExit(f'{t} is "{lic}", not one of {licences}')
-        raw = fetch(url, os.path.join(work, f'{k:03d}.svg'))
+        # cached by the file's own name, so a list that changes cannot
+        # pick up another file's download
+        slug = re.sub(r'[^A-Za-z0-9]+', '_', t[5:])
+        raw = fetch(url, os.path.join(work, f'{slug}.svg'))
         if prep:
             clean = os.path.join(work, f'{k:03d}.clean.svg')
             with open(clean, 'w') as f:
@@ -314,7 +337,7 @@ def trace_alphabet(cache, potrace, outdir, titles, licences, prep=None):
         jobs.append((pbm, os.path.join(work, f'{k:03d}.traced.svg')))
     potrace_all(potrace, jobs)
     for k, (_, traced) in enumerate(jobs):
-        write_traced(traced, os.path.join(outdir, f'{k:03d}.svg'), True, GLYPH_RADIUS)
+        write_traced(traced, os.path.join(outdir, f'{k:03d}.svg'), True, radius)
     print(f'  {os.path.relpath(outdir, ROOT)}: {len(titles)}')
     return [(t, src[t]) for t in titles]
 
@@ -358,6 +381,10 @@ def main():
                             prep=lambda t: t.replace('style="fill:#59f', 'style="display:none;fill:#59f'))
     enochian = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'enochian'),
                               [f'File:Enochian - {l}.svg' for l in ENOCHIAN], {'CC BY-SA 4.0'})
+    stars = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'stars'),
+                           [f'File:Agrippa Behenian star {t}.svg' for t in STARS], {'CC BY 4.0'})
+    staves = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'staves'), [f'File:{t}' for t in STAVES],
+                            {'Public domain', 'CC0', 'CC BY 3.0', 'CC BY-SA 4.0'}, radius=STAVE_RADIUS)
     seals = trace_seals(a.cache, a.potrace, os.path.join(OUT, 'goetia'))
 
     with open(os.path.join(OUT, 'SOURCES.md'), 'w') as f:
@@ -374,6 +401,19 @@ def main():
                 'outlines are under the same licence:\n\n')
         for t, (url, lic, author) in enochian:
             f.write(f'  - [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
+                    f'by {author or "unknown"} ({lic})\n')
+        f.write('\n- `stars/`: the sigils of the fifteen Behenian stars, after Agrippa\'s *De occulta '
+                'philosophia* (1531), traced from drawings on Wikimedia Commons licensed CC BY 4.0 '
+                '(https://creativecommons.org/licenses/by/4.0/):\n\n')
+        for t, (url, lic, author) in stars:
+            f.write(f'  - [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
+                    f'by {author or "unknown"} ({lic})\n')
+        f.write('\n- `staves/`: Icelandic magical staves, traced from drawings on Wikimedia Commons under '
+                'the licences given for each (CC BY 3.0: https://creativecommons.org/licenses/by/3.0/, '
+                'CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/); a traced outline is under '
+                'its source\'s licence:\n\n')
+        for k, (t, (url, lic, author)) in enumerate(staves):
+            f.write(f'  - {k:03d}: [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
                     f'by {author or "unknown"} ({lic})\n')
         f.write('\n- `goetia/`: traced from the public-domain scans on Wikimedia Commons, '
                 f'`{SEAL_CATEGORY}`, of the seals in *The Book of the Goetia of Solomon the King* '

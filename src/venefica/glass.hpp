@@ -24,20 +24,24 @@ namespace glass {
 // Geomancy, the I Ching and sigils traced on planetary magic squares were
 // families once, drawn in code; the user's review dropped all three (the
 // geomantic dots read as braille, the sigils were a few thin lines) and
-// brought in the Theban and Enochian alphabets.
-enum Family { HEAVENS, ALCHEMY, RUNES, THEBAN, ENOCHIAN, GOETIA, FAMILIES };
+// brought in the Theban and Enochian alphabets, then Agrippa's Behenian stars
+// and the Icelandic staves. Order: the stars beside the heavens, the staves
+// beside the runes.
+enum Family { HEAVENS, STARS, ALCHEMY, RUNES, STAVES, THEBAN, ENOCHIAN, GOETIA, FAMILIES };
 
-constexpr int kFamilySize[FAMILIES] = {23, 114, 21, 24, 22, 72};
-constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "alchemy", "runes", "theban", "enochian", "goetia"};
-constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "alchemy", "runes", "Theban", "Enochian",
-                                               "the Goetia"};
+constexpr int kFamilySize[FAMILIES] = {23, 15, 114, 21, 23, 24, 22, 72};
+constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "stars", "alchemy", "runes", "staves", "theban",
+                                              "enochian", "goetia"};
+constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "the Behenian stars", "alchemy", "runes",
+                                               "the Icelandic staves", "Theban", "Enochian", "the Goetia"};
 
 // Where on TIME's travel each family begins, from the long end: the Goetia
-// in the avalanche (it starts near 9:00, 0.17), then Enochian, Theban, runes
-// round the default (0.5 sits in the middle of them, not on an edge, where
-// the glass would show one family or the next by the way it was reached),
-// alchemy and the heavens at the clean short end.
-constexpr float kFamilyFrom[FAMILIES] = {0.80f, 0.63f, 0.37f, 0.27f, 0.17f, 0.f};   // by Family
+// in the avalanche (it starts near 9:00, 0.17), then Enochian, Theban, the
+// staves, runes round the default (0.5 sits in the middle of them, not on an
+// edge, where the glass would show one family or the next by the way it was
+// reached), alchemy, the Behenian stars, and the heavens at the clean short
+// end.
+constexpr float kFamilyFrom[FAMILIES] = {0.84f, 0.71f, 0.58f, 0.43f, 0.34f, 0.25f, 0.16f, 0.f};   // by Family
 
 constexpr float kDwell = 0.4f;          // seconds between changes, at least
 constexpr float kHysteresis = 0.25f;    // of a bin, each way

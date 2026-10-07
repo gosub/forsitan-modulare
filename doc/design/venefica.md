@@ -349,14 +349,17 @@ geomancy and the I Ching out (the dots read as braille); the sigils out
 (traced on magic squares, or redrawn as seals or on the Golden Dawn's
 rose, they stayed a few thin lines); five glyphs cut because they read as
 Latin letters (quintessence "QE", crucible-4, the runes Gebo, Isaz and
-Ehwaz); the Goetia kept; the Theban and Enochian alphabets in. The
-Behenian stars and the Icelandic staves were looked at and left out for now.
+Ehwaz); the Goetia kept; the Theban and Enochian alphabets in. Then the
+Behenian stars (Agrippa's 15, CC BY 4.0) and the Icelandic staves (23 of
+the 25 vector drawings on Wikipedia's list; Tóustefna and Feingur are left
+out, their drawings mostly the manuscript's handwriting) went in too, the
+stars beside the heavens, the staves beside the runes.
 
-The families now run along TIME's travel on explicit edges, not equal
-shares: the Goetia below 0.17 (the avalanche), Enochian to 0.27, Theban to
-0.37, runes to 0.63, alchemy to 0.80, the heavens above. Equal sixths put
-an edge at 0.5, TIME's default, and the glass showed runes or Theban by the
-way the knob had arrived there.
+The families run along TIME's travel on explicit edges, not equal shares:
+the Goetia below 0.16 (the avalanche), Enochian to 0.25, Theban to 0.34,
+the staves to 0.43, runes to 0.58, alchemy to 0.71, the stars to 0.84, the
+heavens above. Equal shares put an edge at 0.5, TIME's default, and the
+glass showed one family or the next by the way the knob had arrived there.
 
 The alphabets' Commons files carry guide lines, CSS classes and nested
 transforms, so the generator renders, thresholds and traces them with

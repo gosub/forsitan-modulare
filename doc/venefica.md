@@ -81,8 +81,10 @@ avalanche of noise at the long end:
 | solve | the glass draws from |
 |-------|----------------------|
 | shortest | the heavens: the twelve signs and the planets |
+| | the Behenian stars: Agrippa's sigils of the fifteen fixed stars |
 | | alchemy: 114 alchemical symbols |
 | | runes: the Elder Futhark (21 of its 24) |
+| | the Icelandic staves: 23 galdrastafir, Vegvísir and Ægishjálmur among them |
 | | Theban, the witches' alphabet |
 | | Enochian, Dee's angelic alphabet |
 | longest | the Goetia: the 72 seals of the Lesser Key of Solomon |
@@ -105,8 +107,11 @@ from the 1916 De Laurence edition), from Wikimedia Commons, public domain.
 The heavens, alchemy and runes are outlines of Noto Sans Symbols and Noto
 Sans Runic, under the SIL Open Font License. The Theban letters are public
 domain; the Enochian letters are traced from drawings by Лорд Алекс on
-Wikimedia Commons, CC BY-SA 4.0. `res/venefica/SOURCES.md` lists
-every file.
+Wikimedia Commons, CC BY-SA 4.0. The Behenian stars are traced from
+drawings on Wikimedia Commons after Agrippa, CC BY 4.0. The staves are
+traced from drawings on Wikimedia Commons by Schwerdf (CC BY 3.0), Ræveðis
+(CC0 and CC BY-SA 4.0) and others (public domain).
+`res/venefica/SOURCES.md` credits every file.
 
 ## The Tones
 
