@@ -72,8 +72,8 @@ LABEL_DROP = 7.5                  # a jack's label baseline under its centre
 # reaches one or the other wherever it is centred.
 LABELS = {
     'SOL_PARAM': ('sol', 270),
-    'ESSENTIA_PARAM': ('essentia', 330),
-    'SOLVE_PARAM': ('solve', 210),
+    'ESSENTIA_PARAM': ('essentia', 150),
+    'SOLVE_PARAM': ('solve', 30),
     'CIRCULATIO_PARAM': ('circulatio', 265, 2.0),
     'SEPARATIO_PARAM': ('separatio', 330),
     'TERRA_PARAM': ('terra', 210),
