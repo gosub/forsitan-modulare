@@ -103,7 +103,7 @@ struct Venefica : Module {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         // one literal line per control: tools/audition/modspec reads the
         // defaults from them
-        configParam(SOL_PARAM, 0.f, 1.f, 0.4974f, "Sol: tonic", " Hz", 500.f, 20.f);   // 440 Hz
+        configParam(SOL_PARAM, 0.f, 1.f, 0.49738333f, "Sol: tonic", " Hz", 500.f, 20.f);   // 440 Hz: ln 22 / ln 500
         configParam(LUNA_PARAM, -1.f, 1.f, 0.f, "Luna: tonic fine", " semitones", 0.f, 6.f);
         configParam(ESSENTIA_PARAM, 0.f, 1.f, 0.5f, "Essentia: tones (triangle, saw, pulse+sub, folded square)", "%", 0.f, 100.f);
         configParam(ESSENTIA_ATV_PARAM, -1.f, 1.f, 0.f, "Essentia CV (empty jack: the ritus)", "%", 0.f, 100.f);

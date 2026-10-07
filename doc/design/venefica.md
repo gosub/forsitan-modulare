@@ -209,7 +209,8 @@ Both are lit, one LED each, the "T/F activity window".
 ## The Tones
 
 A triangle core, TONIC 20 Hz to 10 kHz (fact 6), FINE ±6 semitones, V/OCT.
-TONIC defaults to 440 Hz (0.4974 of its travel), not to noon, which is
+TONIC defaults to 440 Hz (ln 22 / ln 500 = 0.49738333 of its travel; 0.4974
+was 440.05), not to noon, which is
 447 Hz.
 The oscillator and its shaping run 4x oversampled. TONES (0 to 3 inside,
 the knob's travel) morphs:

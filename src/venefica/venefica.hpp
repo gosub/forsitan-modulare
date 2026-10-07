@@ -577,7 +577,7 @@ struct Ritus {
 // Knob positions as the panel has them, CV in volts.
 struct Controls {
     // the Tones
-    float tonic = 0.4974f;      // 0..1, 20 Hz .. 10 kHz; 440 Hz
+    float tonic = 0.49738333f;  // 0..1, 20 Hz .. 10 kHz; 440 Hz
     float fine = 0.f;           // -1..1, +-6 semitones
     float tones = 0.5f;         // 0..1 over the three shapes
     float tonesAtv = 0.f;       // -1..1
