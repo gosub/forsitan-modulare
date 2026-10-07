@@ -1,0 +1,620 @@
+// venefica.hpp - the engine of venefica: the Strega Tones, Activation, and
+// the Time/Filter experiment of Make Noise's Bruxa.
+//
+// Neither instrument has a published schematic. doc/design/venefica.md says
+// what is known (the manuals) and what is inferred; this file follows it.
+// Per sample, in units where 1.0 is 5 V:
+//
+//   tones = TONES(triangle core) x ACTIVATION
+//   dry   = IN x LEVEL + tones
+//   chip  = PT2399(dry + loop)                 one bit per RAM clock
+//   tap_k = ABSORB_hp(FILTER_lp(tap k of 1, lp(0.618), hp(0.382)))
+//   loop  = DECAY x (0.7, 0.2, 0.1) . tap      next sample
+//   wet   = (0.5, 0.45, 0.45) . tap
+//   out   = blend(dry, wet)
+//   CV OUT = envelope of wet, self-centring; INTERFERENCE = comparator on wet
+//
+// The caller hands over knob positions and CV in volts; every law (TIME's
+// clock, the cutoffs, DECAY's gain, the combo jacks) is here, so the probe
+// plays the same laws as the module.
+
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace venefica {
+
+// ---------------------------------------------------------------- constants
+
+constexpr float kPi = 3.14159265358979f;
+constexpr float kFullScale = 5.f;          // volts at 1.0
+
+// The chip.
+constexpr int kRamBits = 44000;            // PT2399 RAM
+constexpr float kTapMid = 0.618f;          // taps, as shares of the ring
+constexpr float kTapShort = 0.382f;
+// Full, mid, short. What is heard and what is fed back are weighted apart.
+// The feedback weights sum to one, so DECAY is the loop gain's bound at any
+// frequency: golden-ratio taps fall nearly in phase at Fibonacci multiples
+// of 1 / delay (13, 21, 34 ...), and weights summing past one ring there
+// long before DECAY is up. Most of the feedback is the full tap, so a repeat
+// is an echo; the short taps seed the cloud around it. The output hears the
+// three taps about equally, which is the multi-tap.
+constexpr float kTapFeedback[3] = {0.7f, 0.2f, 0.1f};
+constexpr float kTapOut[3] = {0.5f, 0.45f, 0.45f};
+constexpr float kDacLevel = 0.7f;          // what a bit decodes to
+constexpr float kDemodHz = 2200.f;         // the chip's demodulator pole
+constexpr float kChipFilterHz = 7000.f;    // its input and output low-passes
+constexpr float kChipDrive = 0.9f;         // the soft clip before the ADC
+constexpr float kChipHeadroom = 0.8f;      // its ceiling, as a share of the DAC level
+// Gain from the loop's input to a tap, for small signals: the clip's slope
+// at zero, which the taps divide back out.
+constexpr float kChipGain = kDacLevel * kChipHeadroom * kChipDrive;
+constexpr float kTapLpHz = 3000.f;         // the mid tap's own tone
+constexpr float kTapHpHz = 300.f;          // the short tap's
+
+// TIME, as a delay: CW short, CCW long, exponential in the clock.
+constexpr float kTimeShort = 0.025f;       // seconds, knob full CW
+constexpr float kTimeLong = 4.f;           // seconds, knob full CCW
+constexpr float kTimeMin = 0.0125f;        // clamp with every CV added
+constexpr float kTimeMax = 8.f;
+constexpr float kFineOct = 0.5f;           // TIME FINE, octaves of clock each way
+constexpr float kTimeModOct = 1.f;         // TIME MOD at full, octaves per 5 V
+constexpr float kTimeTau = 0.005f;         // knob smoothing, seconds
+
+// FILTER and ABSORB.
+constexpr float kFilterLo = 30.f, kFilterHi = 18000.f;
+constexpr float kFilterQ = 0.8f;
+constexpr float kAbsorbLo = 10.f, kAbsorbHi = 3000.f;
+constexpr float kAbsorbQLo = 0.7f, kAbsorbQHi = 2.f;
+
+// DECAY: loop gain kDecayMax x knob^kDecayLaw. The loop's own filters (the
+// chip's two low-passes, the taps' tones) take a little every pass, so a
+// gain of one holds nothing for good; at full the loop runs away into the
+// chip's clip, and holds near 0.87 of the knob.
+constexpr float kDecayMax = 1.15f;
+constexpr float kDecayLaw = 0.7f;
+
+
+// CV OUT and INTERFERENCE.
+constexpr float kEnvAttack = 0.002f, kEnvRelease = 0.06f;   // seconds
+constexpr float kEnvHpHz = 0.5f;
+constexpr float kEnvGain = 10.f;           // CV OUT = 5 tanh(kEnvGain x env)
+// INTERFERENCE compares the full tap's envelope with the short tap's: it
+// flips as the echoes move between them, at rhythms the delay sets. The
+// short tap is high-passed and always the quieter, so it is the difference's
+// motion that is compared, through a high-pass, not its level.
+constexpr float kTapEnvHz = 15.f;          // two poles on the rectified tap
+constexpr float kInterfHpHz = 1.f;
+// The comparator's hysteresis, each way: a share of the two envelopes' mean,
+// so a quiet loop switches as readily as a loud one, and a floor under it.
+constexpr float kInterfHyst = 0.02f;
+constexpr float kInterfHystFloor = 1e-4f;
+constexpr float kInterfSlewHz = 3000.f;    // its edges, rounded
+
+// The Tones.
+constexpr int kOversample = 4;
+constexpr float kTonicLo = 20.f, kTonicHi = 10000.f;
+constexpr float kTonicFineSemis = 6.f;
+constexpr float kTonicModOct = 1.f;        // TONIC MOD from the wet, octaves per 5 V at full
+constexpr float kSubHpHz = 30.f;           // the coupling that makes SUB spiky
+constexpr float kAcHz = 2.f;               // AC coupling on the MOD jacks
+constexpr float kXfade = 0.3f;             // crossfade at the start of each TONES step
+
+// ------------------------------------------------------------------- laws
+
+inline float clamp(float x, float lo, float hi) { return std::min(std::max(x, lo), hi); }
+
+inline float smoothstep(float x) {
+    x = clamp(x, 0.f, 1.f);
+    return x * x * (3.f - 2.f * x);
+}
+
+// One pole coefficient for a corner frequency, per sample.
+inline float poleHz(float hz, float sr) { return 1.f - std::exp(-2.f * kPi * hz / sr); }
+inline float poleTau(float tau, float sr) { return 1.f - std::exp(-1.f / (tau * sr)); }
+
+// TIME's knob (0 CCW .. 1 CW) as octaves of clock above the longest delay.
+inline float timeOctaves() { return std::log2(kTimeLong / kTimeShort); }
+inline float timeSeconds(float knob) { return kTimeLong * std::exp2(-knob * timeOctaves()); }
+inline float timeKnob(float seconds) {
+    return std::log2(kTimeLong / std::max(seconds, 1e-6f)) / timeOctaves();
+}
+// TIME CV and TIME UNITY: 10 V the whole knob.
+inline float timeOctPerVolt() { return timeOctaves() / 10.f; }
+
+inline float filterOctaves() { return std::log2(kFilterHi / kFilterLo); }
+inline float filterHz(float knob) { return kFilterLo * std::exp2(knob * filterOctaves()); }
+inline float filterKnob(float hz) { return std::log2(std::max(hz, 1e-3f) / kFilterLo) / filterOctaves(); }
+inline float absorbHz(float a) { return kAbsorbLo * std::pow(kAbsorbHi / kAbsorbLo, a); }
+inline float absorbQ(float a) { return kAbsorbQLo + (kAbsorbQHi - kAbsorbQLo) * a; }
+
+inline float decayGain(float d) { return kDecayMax * std::pow(clamp(d, 0.f, 1.f), kDecayLaw); }
+
+inline float tonicHz(float knob) { return kTonicLo * std::pow(kTonicHi / kTonicLo, knob); }
+inline float tonicKnob(float hz) { return std::log(hz / kTonicLo) / std::log(kTonicHi / kTonicLo); }
+
+// LEVEL: (2k)^2, unity at noon, +12 dB at full.
+inline float levelGain(float k) { return 4.f * k * k; }
+
+// The output: linear to 6 V, then a tanh with a matching slope toward 10 V.
+inline float softLimit(float v) {
+    float a = std::fabs(v);
+    if (a <= 6.f) return v;
+    float y = 6.f + 4.f * std::tanh((a - 6.f) / 4.f);
+    return v < 0.f ? -y : y;
+}
+
+// ---------------------------------------------------------------- filters
+
+// Trapezoidal state-variable filter (Zavalishin), low and high outputs.
+struct Svf {
+    float ic1 = 0.f, ic2 = 0.f;
+    float g = 0.f, k = 1.f, a1 = 0.f, a2 = 0.f, a3 = 0.f;
+    void copyCoefficients(const Svf& o) {
+        g = o.g; k = o.k; a1 = o.a1; a2 = o.a2; a3 = o.a3;
+    }
+    void set(float hz, float q, float sr) {
+        g = std::tan(kPi * clamp(hz, 1.f, 0.45f * sr) / sr);
+        k = 1.f / q;
+        a1 = 1.f / (1.f + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
+    }
+    // returns the low-pass; hp gets the high-pass
+    float process(float x, float& hp) {
+        float v3 = x - ic2;
+        float v1 = a1 * ic1 + a2 * v3;
+        float v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.f * v1 - ic1;
+        ic2 = 2.f * v2 - ic2;
+        hp = x - k * v1 - v2;
+        return v2;
+    }
+    void reset() { ic1 = ic2 = 0.f; }
+};
+
+// Direct form II transposed biquad low-pass.
+struct Biquad {
+    float b0 = 1.f, b1 = 0.f, b2 = 0.f, a1 = 0.f, a2 = 0.f, z1 = 0.f, z2 = 0.f;
+    void lowpass(float hz, float q, float sr) {
+        float w = 2.f * kPi * clamp(hz, 1.f, 0.49f * sr) / sr;
+        float c = std::cos(w), alpha = std::sin(w) / (2.f * q);
+        float n = 1.f / (1.f + alpha);
+        b0 = 0.5f * (1.f - c) * n;
+        b1 = (1.f - c) * n;
+        b2 = b0;
+        a1 = -2.f * c * n;
+        a2 = (1.f - alpha) * n;
+    }
+    float process(float x) {
+        float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+    void reset() { z1 = z2 = 0.f; }
+};
+
+struct OnePole {
+    float a = 1.f, y = 0.f;
+    float lp(float x) { return y += a * (x - y); }
+    float hp(float x) { return x - lp(x); }
+};
+
+// ----------------------------------------------------------------- the chip
+
+// A PT2399 clocked one bit per RAM tick: second-order leaky delta-sigma into
+// a ring of kRamBits bits, read at three places, each with its own one-pole
+// demodulator. The clock is the delay: kRamBits / seconds bits a second.
+struct Chip {
+    std::vector<uint32_t> ram;
+    int write = 0;                      // the oldest bit, next to be replaced
+    int offMid = 0, offShort = 0;       // ticks back from the write head
+    float i1 = 0.f, i2 = 0.f;
+    int bit = 0;
+    float demod[3] = {};
+    float smooth[3] = {};               // the output filter's first pole, per tick
+    float prevIn = 0.f;
+    double phase = 0.0;
+    float sr = 48000.f;
+    uint32_t rng = 0x9e3779b9u;
+    float ditherPrev = 0.f;
+    Biquad pre, postTap[3];             // the output low-pass, per tap
+    OnePole prePole;
+
+    Chip() {
+        ram.assign((kRamBits + 31) / 32, 0u);
+        offMid = (int)std::lround(kTapMid * kRamBits);
+        offShort = (int)std::lround(kTapShort * kRamBits);
+        reset();
+    }
+
+    void setSampleRate(float s) {
+        sr = s;
+        pre.lowpass(kChipFilterHz, 0.9f, sr);
+        for (Biquad& b : postTap) b.lowpass(kChipFilterHz, 0.707f, sr);
+        prePole.a = poleHz(kChipFilterHz, sr);
+    }
+
+    // An idle modulator writes ones and zeros in turn; a RAM of zeros would
+    // decode to -kDacLevel and thump on the first pass.
+    void reset() {
+        std::fill(ram.begin(), ram.end(), 0x55555555u);
+        write = 0;
+        i1 = i2 = 0.f;
+        bit = 0;
+        for (float& d : demod) d = 0.f;
+        for (float& d : smooth) d = 0.f;
+        prevIn = 0.f;
+        phase = 0.0;
+        ditherPrev = 0.f;
+        pre.reset();
+        for (Biquad& b : postTap) b.reset();
+        prePole.y = 0.f;
+    }
+
+    int readBack(int ticks) const {
+        int i = write - ticks;
+        if (i < 0) i += kRamBits;
+        return (ram[(size_t)(i >> 5)] >> (i & 31)) & 1u;
+    }
+
+    float dither() {
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        float u = float(int32_t(rng)) * (1.f / 2147483648.f);
+        float d = (u - ditherPrev) * 0.01f;
+        ditherPrev = u;
+        return d;
+    }
+
+    // The textbook second-order loop (Candy), noise shaped by (1 - z^-1)^2,
+    // so its in-band noise falls 15 dB per doubling of the bit rate: clean at
+    // the short end, an avalanche once the bit rate nears the band. The
+    // leak keeps a loop driven past its range from winding up for good.
+    void tick(float in, float alpha, float beta) {
+        const float leak = 0.9999f;
+        float fb = bit ? kDacLevel : -kDacLevel;
+        i1 = (i1 + in - fb + dither()) * leak;
+        i2 = (i2 + i1 - fb) * leak;
+        bit = i2 >= 0.f ? 1 : 0;
+        // the short and mid taps, then the oldest bit swapped for the newest
+        int bs = readBack(offShort), bm = readBack(offMid);
+        uint32_t& word = ram[(size_t)(write >> 5)];
+        int sh = write & 31;
+        int bl = (word >> sh) & 1u;
+        word = (word & ~(1u << sh)) | (uint32_t(bit) << sh);
+        if (++write >= kRamBits) write = 0;
+        demod[0] += alpha * ((bl ? kDacLevel : -kDacLevel) - demod[0]);
+        demod[1] += alpha * ((bm ? kDacLevel : -kDacLevel) - demod[1]);
+        demod[2] += alpha * ((bs ? kDacLevel : -kDacLevel) - demod[2]);
+        for (int k = 0; k < 3; k++) smooth[k] += beta * (demod[k] - smooth[k]);
+    }
+
+    // One sample in, three taps out (full, mid, short), each scaled back to
+    // the loop's units. `seconds` is the delay at this sample.
+    void process(float x, float seconds, float out[3]) {
+        float u = pre.process(x);
+        u = prePole.lp(u);
+        u = kDacLevel * kChipHeadroom * std::tanh(kChipDrive * u);
+        double rate = double(kRamBits) / double(seconds);
+        double step = rate / double(sr);
+        // The chip's output is analog: the demodulator and the first pole of
+        // the output filter run at the bit rate, so the modulator's noise
+        // above the sample rate is filtered before it is decimated, not
+        // folded into the band.
+        float alpha = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kDemodHz / rate);
+        float beta = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kChipFilterHz / rate);
+        float acc[3] = {0.f, 0.f, 0.f};
+        int n = 0;
+        phase += step;
+        while (phase >= 1.0) {
+            phase -= 1.0;
+            float t = clamp(float(1.0 - phase / step), 0.f, 1.f);
+            tick(prevIn + t * (u - prevIn), alpha, beta);
+            for (int k = 0; k < 3; k++) acc[k] += smooth[k];
+            n++;
+        }
+        prevIn = u;
+        for (int k = 0; k < 3; k++) out[k] = (n ? acc[k] / float(n) : smooth[k]) / kChipGain;
+    }
+};
+
+// ----------------------------------------------------------------- the Tones
+
+// The triangle core and its shapes. `phase` is the core's, 0..1; `count`
+// counts its cycles, for the dividers.
+struct Tones {
+    double phase = 0.0;
+    uint32_t count = 0;
+    Biquad dec1, dec2;                  // the 4x decimator, fourth order
+    OnePole subHp;
+    float sr = 48000.f;
+
+    void setSampleRate(float s) {
+        sr = s;
+        float os = sr * kOversample;
+        float fc = std::min(18000.f, 0.4f * sr);
+        dec1.lowpass(fc, 0.5412f, os);
+        dec2.lowpass(fc, 1.3066f, os);
+        subHp.a = poleHz(kSubHpHz, sr);
+    }
+
+    static float skewTri(float p, float rise) {
+        return p < rise ? -1.f + 2.f * p / rise : 1.f - 2.f * (p - rise) / (1.f - rise);
+    }
+    // A triangle folded back at +-1, as many times as it takes.
+    static float foldTri(float x) {
+        float y = std::fmod(x + 1.f, 4.f);
+        if (y < 0.f) y += 4.f;
+        return y < 2.f ? y - 1.f : 3.f - y;
+    }
+
+    // A pulse of width w with its DC taken out and its RMS made one, so the
+    // sweep changes the colour and not the level.
+    // It is high at the end of the cycle, where the saw is, so the two are
+    // correlated and the crossfade between them does not dip.
+    static float pulse(float p, float w) {
+        return ((p >= 1.f - w ? 1.f : -1.f) - (2.f * w - 1.f)) / (2.f * std::sqrt(w * (1.f - w)));
+    }
+    // pulse+sub: the octave-down square is uncorrelated with the pulse over
+    // two cycles, so their mix has RMS sqrt(0.6^2 + 0.4^2)
+    static float pulseSub(float p, float w, float sub2) {
+        return (0.6f * pulse(p, w) + 0.4f * sub2) * (1.f / 0.7211f);
+    }
+    // Every shape is brought to the triangle's RMS, 1/sqrt(3). The saw and
+    // the pulse+sub are correlated (both high late in the cycle), so they
+    // crossfade linearly; the pulse+sub and the fold are close to
+    // uncorrelated, and cross at equal power, where a linear fade would dip
+    // 3 dB at its middle.
+    float shape(float p, uint32_t cyc, float v) const {
+        const float kTriRms = 0.57735f;
+        float sub2 = ((cyc & 1u) ? 1.f : -1.f);
+        if (v < 1.f) return skewTri(p, 0.5f + 0.47f * v);
+        if (v < 2.f) {
+            float saw = skewTri(p, 0.97f);
+            float b = kTriRms * pulseSub(p, 0.5f - 0.4f * (v - 1.f), sub2);
+            return saw + (b - saw) * smoothstep((v - 1.f) / kXfade);
+        }
+        float b = kTriRms * pulseSub(p, 0.1f, sub2);
+        float g = 1.f + 4.f * (v - 2.f);
+        // a folded triangle keeps the triangle's RMS at any gain; the square
+        // under it is one
+        float c = kTriRms * (0.6f * foldTri(g * skewTri(p, 0.5f)) * 1.7321f + 0.4f * (p >= 0.5f ? 1.f : -1.f))
+                  * (1.f / 0.7211f);
+        float x = 0.5f * kPi * smoothstep((v - 2.f) / kXfade);
+        return b * std::cos(x) + c * std::sin(x);
+    }
+
+    // Advances one sample at hz; returns the shaped tone, and the core
+    // triangle and SUB, all in units of 5 V.
+    float process(float hz, float v, float& core, float& sub) {
+        double inc = double(clamp(hz, 0.f, 0.45f * sr)) / (double(sr) * kOversample);
+        float y = 0.f;
+        for (int i = 0; i < kOversample; i++) {
+            phase += inc;
+            if (phase >= 1.0) {
+                phase -= 1.0;
+                count++;
+            }
+            y = dec2.process(dec1.process(shape((float)phase, count, v)));
+        }
+        float p = (float)phase;
+        core = skewTri(p, 0.5f);
+        float s3 = (float(count % 3u) + p) / 3.f < 0.5f ? 1.f : -1.f;
+        float s4 = (float(count % 4u) + p) / 4.f < 0.5f ? 1.f : -1.f;
+        sub = subHp.hp(0.6f * s3 + 0.4f * s4);
+        return y;
+    }
+
+    void reset() {
+        phase = 0.0;
+        count = 0;
+        dec1.reset();
+        dec2.reset();
+        subHp.y = 0.f;
+    }
+};
+
+// --------------------------------------------------------------- the engine
+
+// Knob positions as the panel has them, CV in volts.
+struct Controls {
+    // the Tones
+    float tonic = 0.5f;         // 0..1, 20 Hz .. 10 kHz
+    float fine = 0.f;           // -1..1, +-6 semitones
+    float tones = 0.5f;         // 0..1 over the three shapes
+    float tonesAtv = 0.f;       // -1..1
+    float tonicMod = 0.f;       // 0..1, the combo
+    float voct = 0.f, tonesCv = 0.f, tonicModIn = 0.f;
+    bool tonicModPatched = false;
+    // Activation and the input
+    float constant = 0.5f;      // 0..1
+    float interf = 0.f;         // 0..1
+    float actAtv = 0.f;         // -1..1
+    float actCv = 0.f;
+    float level = 0.5f;         // 0..1, unity at noon
+    // the experiment
+    float time = 0.5f;          // 0 CCW (long) .. 1 CW (short)
+    float timeFine = 0.f;       // -1..1
+    float timeMod = 0.f;        // 0..1
+    float timeAtv = 0.f;        // -1..1
+    float timeModIn = 0.f, timeCv = 0.f, timeUnity = 0.f;
+    bool timeModPatched = false;    // unpatched, TIME MOD reads SUB
+    float decay = 0.5f, decayCv = 0.f;
+    float filter = 0.75f, filterAtv = 0.f, filterCv = 0.f;
+    float absorb = 0.2f, absorbAtv = 0.f, absorbCv = 0.f;
+    float blend = 0.5f, blendCv = 0.f;
+    bool blendPatched = false;
+};
+
+// Volts.
+struct Output {
+    float out = 0.f, core = 0.f, sub = 0.f, cv = 0.f, interference = 0.f;
+};
+
+// What the probe wants to see inside.
+struct Probe {
+    float seconds = 0.f, filterHz = 0.f, absorbHz = 0.f, gain = 0.f, act = 0.f, wet = 0.f;
+};
+
+struct Engine {
+    float sr = 48000.f;
+    Chip chip;
+    Tones tones;
+    OnePole tapLp, tapHp;
+    Svf filter[3], absorb[3];             // one pair per tap
+    OnePole tonicAc, timeAc;
+    OnePole envHp, interfHp, interfSlew;
+    float env = 0.f;
+    float tapEnv[2][2] = {};            // the full tap's and the short tap's, two poles each
+    float tapEnvA = 0.f;
+    bool interfHigh = false;
+    float envA = 0.f, envR = 0.f;
+    float timeTauA = 0.f;
+    float timeKnobSm = -1.f;            // smoothed TIME + FINE, octaves; <0 = unset
+    float loop = 0.f;                   // DECAY x a, fed back next sample
+    float interference = 0.f;           // last sample's, in volts
+    float wetPrev = 0.f;                // last sample's wet, in units of 5 V
+    Probe probe;
+
+    Engine() { setSampleRate(48000.f); }
+
+    void setSampleRate(float s) {
+        sr = s;
+        chip.setSampleRate(sr);
+        tones.setSampleRate(sr);
+        tapLp.a = poleHz(kTapLpHz, sr);
+        tapHp.a = poleHz(kTapHpHz, sr);
+        tonicAc.a = poleHz(kAcHz, sr);
+        timeAc.a = poleHz(kAcHz, sr);
+        envHp.a = poleHz(kEnvHpHz, sr);
+        interfSlew.a = poleHz(kInterfSlewHz, sr);
+        interfHp.a = poleHz(kInterfHpHz, sr);
+        tapEnvA = poleHz(kTapEnvHz, sr);
+        envA = poleTau(kEnvAttack, sr);
+        envR = poleTau(kEnvRelease, sr);
+        timeTauA = poleTau(kTimeTau, sr);
+    }
+
+    void reset() {
+        chip.reset();
+        tones.reset();
+        tapLp.y = tapHp.y = 0.f;
+        for (int k = 0; k < 3; k++) {
+            filter[k].reset();
+            absorb[k].reset();
+        }
+        tonicAc.y = timeAc.y = envHp.y = interfHp.y = interfSlew.y = 0.f;
+        env = 0.f;
+        for (auto& t : tapEnv) t[0] = t[1] = 0.f;
+        interfHigh = false;
+        timeKnobSm = -1.f;
+        loop = 0.f;
+        interference = 0.f;
+        wetPrev = 0.f;
+    }
+
+    // The delay this sample, from the knobs and the CV.
+    float delaySeconds(const Controls& c, float subVolts) {
+        float knob = c.time * timeOctaves() + c.timeFine * kFineOct;
+        if (timeKnobSm < 0.f) timeKnobSm = knob;
+        timeKnobSm += timeTauA * (knob - timeKnobSm);
+        float modIn = c.timeModPatched ? c.timeModIn : subVolts;
+        float mod = timeAc.hp(modIn);
+        float oct = timeKnobSm + (c.timeAtv * c.timeCv + c.timeUnity) * timeOctPerVolt()
+                    + c.timeMod * mod / kFullScale * kTimeModOct;
+        return clamp(kTimeLong * std::exp2(-oct), kTimeMin, kTimeMax);
+    }
+
+    Output process(const Controls& c, float inVolts) {
+        Output o;
+
+        // the Tones
+        // Strega's two Interference knobs are fed by the experiment's own
+        // audio, last sample's wet: the loop modulating its source at audio
+        // rate is the crackle and the dropouts. The INTERFERENCE jack is a
+        // different, slower signal, for patching.
+        float acIn = tonicAc.hp(c.tonicModPatched ? c.tonicModIn : 0.f);
+        float fm = c.tonicModPatched ? c.tonicMod * acIn
+                                     : c.tonicMod * kTonicModOct * wetPrev;
+        float hz = tonicHz(c.tonic) * std::exp2(c.fine * kTonicFineSemis / 12.f + c.voct + fm);
+        float v = 3.f * clamp(c.tones + c.tonesAtv * c.tonesCv / 10.f, 0.f, 1.f);
+        float core, sub;
+        float tone = tones.process(hz, v, core, sub);
+        o.core = kFullScale * core;
+        o.sub = kFullScale * sub;
+
+        // Activation, the input, the dry path
+        float act = clamp(c.constant + c.interf * wetPrev
+                          + c.actAtv * c.actCv / kFullScale, 0.f, 1.f);
+        float dry = inVolts / kFullScale * levelGain(c.level) + tone * act;
+
+        // the chip and its taps
+        float seconds = delaySeconds(c, o.sub);
+        float tap[3];
+        chip.process(dry + loop, seconds, tap);
+        tap[1] = tapLp.lp(tap[1]);
+        tap[2] = tapHp.hp(tap[2]);
+
+        // FILTER, then ABSORB
+        float f = clamp(c.filter * filterOctaves() + c.filterAtv * c.filterCv, -2.f, filterOctaves() + 2.f);
+        float fHz = kFilterLo * std::exp2(f);
+        float ab = clamp(c.absorb + c.absorbAtv * c.absorbCv / 10.f, 0.f, 1.f);
+        float aHz = absorbHz(ab);
+        filter[0].set(fHz, kFilterQ, sr);
+        absorb[0].set(aHz, absorbQ(ab), sr);
+        float fb = 0.f, wet = 0.f;
+        for (int k = 0; k < 3; k++) {
+            if (k) {
+                filter[k].copyCoefficients(filter[0]);
+                absorb[k].copyCoefficients(absorb[0]);
+            }
+            float unusedHp, a;
+            float lp = filter[k].process(chip.postTap[k].process(tap[k]), unusedHp);
+            absorb[k].process(lp, a);
+            if (k != 1) {
+                float* e = tapEnv[k ? 1 : 0];
+                e[0] += tapEnvA * (std::fabs(a) - e[0]);
+                e[1] += tapEnvA * (e[0] - e[1]);
+            }
+            fb += kTapFeedback[k] * a;
+            wet += kTapOut[k] * a;
+        }
+
+        // DECAY
+        float g = decayGain(c.decay + c.decayCv / 10.f);
+        loop = g * fb;
+
+        // CV OUT and INTERFERENCE
+        float r = std::fabs(wet);
+        env += (r > env ? envA : envR) * (r - env);
+        o.cv = kFullScale * std::tanh(kEnvGain * envHp.hp(env));
+        float d = interfHp.hp(tapEnv[0][1] - tapEnv[1][1]);
+        float h = std::max(kInterfHystFloor, kInterfHyst * 0.5f * (tapEnv[0][1] + tapEnv[1][1]));
+        if (interfHigh ? d < -h : d > h) interfHigh = !interfHigh;
+        interference = kFullScale * interfSlew.lp(interfHigh ? 1.f : -1.f);
+        o.interference = interference;
+        wetPrev = wet;
+
+        // BLEND
+        float b = c.blendPatched ? c.blend * clamp(c.blendCv / kFullScale, 0.f, 1.f) : c.blend;
+        o.out = softLimit(kFullScale * (dry + b * (wet - dry)));
+
+        probe.seconds = seconds;
+        probe.filterHz = fHz;
+        probe.absorbHz = aHz;
+        probe.gain = g;
+        probe.act = act;
+        probe.wet = wet;
+        return o;
+    }
+};
+
+}  // namespace venefica

@@ -1,0 +1,473 @@
+// venefica_probe - measurement and audition harness for the venefica engine.
+// It drives src/venefica/venefica.hpp directly and needs no Rack.
+//
+//   ./venefica_probe time      TIME's law, and an impulse's three taps landing
+//                              at 0.382, 0.618 and 1 of the delay
+//   ./venefica_probe noise     the chip's own noise floor across TIME: it must
+//                              rise as the clock falls, steeply past 9:00
+//   ./venefica_probe decay     the level per pass across DECAY: zero repeats
+//                              the taps only, full holds and stays bounded
+//   ./venefica_probe filter    FILTER and ABSORB on a steady loop: CCW passes
+//                              almost nothing, ABSORB at zero passes the lows
+//   ./venefica_probe tones     the TONES sweep: no step in level, the centroid
+//                              rising from the triangle
+//   ./venefica_probe cv        CV OUT centres itself, INTERFERENCE stays +-5 V
+//   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
+//   ./venefica_probe cpu       ns per sample at the shortest TIME
+//   ./venefica_probe wav <dir> scenes to listen to
+//
+// Every command but `cpu` and `wav` exits nonzero on a failed check.
+
+#include "../src/venefica/venefica.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace venefica;
+
+static const float SR = 48000.f;
+static int failures = 0;
+
+static void check(bool ok, const char* what) {
+    if (!ok) {
+        failures++;
+        printf("  FAIL %s\n", what);
+    }
+}
+
+static float dB(float x) { return 20.f * std::log10(std::max(x, 1e-9f)); }
+
+// The experiment alone: no tones, all wet.
+static Controls effectOnly() {
+    Controls c;
+    c.constant = 0.f;
+    c.blend = 1.f;
+    c.decay = 0.f;
+    c.filter = 1.f;
+    c.absorb = 0.f;
+    return c;
+}
+
+static float rms(const std::vector<float>& v, size_t from = 0, size_t to = 0) {
+    if (!to) to = v.size();
+    double s = 0.0;
+    for (size_t i = from; i < to; i++) s += double(v[i]) * v[i];
+    return (float)std::sqrt(s / double(std::max<size_t>(1, to - from)));
+}
+
+// ------------------------------------------------------------------ time
+
+static int cmdTime() {
+    printf("TIME law\n");
+    const float knobs[] = {0.f, 0.25f, 0.5f, 0.75f, 1.f};
+    for (float k : knobs) {
+        float s = timeSeconds(k);
+        printf("  knob %.2f  %8.1f ms  bit rate %8.0f Hz\n", k, s * 1000.f, kRamBits / s);
+    }
+    check(std::fabs(timeSeconds(1.f) - kTimeShort) < 1e-5f, "CW is the shortest");
+    check(std::fabs(timeSeconds(0.f) - kTimeLong) < 1e-3f, "CCW is the longest");
+    check(std::fabs(timeKnob(timeSeconds(0.3f)) - 0.3f) < 1e-4f, "timeKnob inverts timeSeconds");
+
+    printf("taps: an impulse at TIME 0.5\n");
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c = effectOnly();
+    c.time = 0.5f;
+    float T = timeSeconds(c.time);
+    int n = (int)(1.2f * T * SR);
+    std::vector<float> y(n);
+    for (int i = 0; i < n; i++) {
+        float in = (i < 48) ? 4.f : 0.f;   // a 1 ms pulse
+        y[i] = e.process(c, in).out;
+    }
+    // the loudest point in each window around the expected tap
+    const float shares[3] = {kTapShort, kTapMid, 1.f};
+    for (float sh : shares) {
+        int lo = (int)((sh - 0.08f) * T * SR), hi = (int)((sh + 0.08f) * T * SR);
+        int at = lo;
+        for (int i = lo; i < hi && i < n; i++)
+            if (std::fabs(y[i]) > std::fabs(y[at])) at = i;
+        float t = at / SR;
+        printf("  tap %.3f  expected %7.1f ms  found %7.1f ms  peak %5.2f V\n", sh,
+               sh * T * 1000.f, t * 1000.f, std::fabs(y[at]));
+        check(std::fabs(t - sh * T) < 0.003f + 0.01f * T, "a tap lands where its share of the ring puts it");
+        check(std::fabs(y[at]) > 0.2f, "a tap is heard");
+    }
+    return failures ? 1 : 0;
+}
+
+// ----------------------------------------------------------------- noise
+
+// What the experiment puts out on its own, with silence in and no feedback:
+// the modulator's idle noise, which is what falls in the band as the bit
+// rate drops.
+static float noiseFloor(float knob, float decay = 0.f) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c = effectOnly();
+    c.time = knob;
+    c.decay = decay;
+    // a quiet sine keeps the modulator out of its idle pattern, as a signal does
+    int n = (int)(SR * 3.f) + (int)(timeSeconds(knob) * SR);
+    std::vector<float> y(n);
+    for (int i = 0; i < n; i++) {
+        float in = 0.05f * std::sin(2.f * kPi * 220.f * i / SR);
+        y[i] = e.process(c, in).out;
+    }
+    // drop the dry-free first pass; what is left is the signal plus noise,
+    // and the sine's share is known, so take the residual around it
+    size_t from = (size_t)(timeSeconds(knob) * SR * 1.2f);
+    // remove the 220 Hz by projecting it out over the window
+    double sc = 0.0, cc = 0.0, ss = 0.0, cs = 0.0;
+    for (size_t i = from; i < y.size(); i++) {
+        double ph = 2.0 * 3.14159265358979 * 220.0 * i / SR;
+        sc += y[i] * std::sin(ph);
+        cs += y[i] * std::cos(ph);
+        ss += std::sin(ph) * std::sin(ph);
+        cc += std::cos(ph) * std::cos(ph);
+    }
+    double as = sc / ss, ac = cs / cc;
+    double r = 0.0;
+    for (size_t i = from; i < y.size(); i++) {
+        double ph = 2.0 * 3.14159265358979 * 220.0 * i / SR;
+        double d = y[i] - as * std::sin(ph) - ac * std::cos(ph);
+        r += d * d;
+    }
+    return (float)std::sqrt(r / double(y.size() - from));
+}
+
+static int cmdNoise() {
+    printf("noise floor across TIME (50 mV sine in, residual around it)\n");
+    const float knobs[] = {1.f, 0.875f, 0.75f, 0.625f, 0.5f, 0.375f, 0.25f, 0.125f, 0.f};
+    float prev = -200.f, at25 = 0.f, at50 = 0.f, at100 = 0.f;
+    bool rising = true;
+    for (float k : knobs) {
+        float d = dB(noiseFloor(k) / kFullScale);
+        printf("  knob %.3f  %7.1f ms  %6.1f dBFS\n", k, timeSeconds(k) * 1000.f, d);
+        if (d < prev - 1.f) rising = false;
+        prev = d;
+        if (k == 0.25f) at25 = d;
+        if (k == 0.5f) at50 = d;
+        if (k == 1.f) at100 = d;
+    }
+    check(rising, "the floor rises as the clock falls");
+    check(at25 - at50 > 6.f, "past 9:00 the floor is well above noon");
+    check(at25 - at100 > 20.f, "9:00 is far noisier than the shortest time");
+    float fed = dB(noiseFloor(0.25f, 0.85f) / kFullScale);
+    printf("  knob 0.250 with DECAY 0.85: %6.1f dBFS\n", fed);
+    return failures ? 1 : 0;
+}
+
+// ----------------------------------------------------------------- decay
+
+// The RMS of each pass of a burst, filter open. The taps smear a burst into
+// a cloud within a few passes, so it is the energy per pass that says
+// whether the loop holds, not a peak.
+static std::vector<float> passes(float decay, int count, float knob = 0.75f) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c = effectOnly();
+    c.time = knob;
+    c.decay = decay;
+    float T = timeSeconds(knob);
+    int per = (int)(T * SR);
+    std::vector<double> sums(count, 0.0);
+    for (int i = 0; i < per * (count + 1); i++) {
+        // a burst of a 440 Hz sine, 20 ms, so the chip's filters pass it
+        float in = (i < (int)(0.02f * SR)) ? 3.f * std::sin(2.f * kPi * 440.f * i / SR) : 0.f;
+        (void)0;
+        float y = e.process(c, in).out;
+        int pass = i / per - 1;
+        if (pass >= 0 && pass < count) sums[pass] += double(y) * y;
+    }
+    std::vector<float> r(count);
+    for (int k = 0; k < count; k++) r[k] = (float)std::sqrt(sums[k] / per);
+    return r;
+}
+
+static int cmdDecay() {
+    printf("level per pass (RMS, V), TIME 0.75, FILTER open, ABSORB 0\n");
+    const float ds[] = {0.f, 0.25f, 0.5f, 0.75f, 1.f};
+    for (float d : ds) {
+        std::vector<float> p = passes(d, 12);
+        printf("  DECAY %.2f  gain %.3f :", d, decayGain(d));
+        for (float v : p) printf(" %5.2f", v);
+        printf("\n");
+        if (d == 0.f) check(p[2] < 0.1f * p[0], "DECAY 0 is gone after the taps");
+        if (d == 1.f) {
+            check(p[11] > 0.5f * p[0], "DECAY full holds");
+            check(p[11] < 10.f, "and stays bounded");
+        }
+    }
+    std::vector<float> longp = passes(1.f, 40, 0.9f);
+    float mx = 0.f;
+    for (float v : longp) mx = std::max(mx, v);
+    printf("  DECAY 1, 40 passes at TIME 0.9: last %.2f V, loudest %.2f V\n", longp.back(), mx);
+    check(mx < 10.f, "forty passes at full DECAY stay under 10 V");
+    check(longp.back() > 0.3f, "and are still sounding");
+    return failures ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- filter
+
+// The wet level of a steady sine, one pass, for FILTER and ABSORB.
+static float wetLevel(float hz, float filter, float absorb) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c = effectOnly();
+    c.time = 1.f;
+    c.filter = filter;
+    c.absorb = absorb;
+    int n = (int)(SR * 0.6f);
+    std::vector<float> y(n);
+    for (int i = 0; i < n; i++) y[i] = e.process(c, 1.f * std::sin(2.f * kPi * hz * i / SR)).out;
+    return rms(y, n / 2);
+}
+
+static int cmdFilter() {
+    printf("wet level of a 1 V sine, one pass (dB re FILTER open, ABSORB 0)\n");
+    const float freqs[] = {60.f, 250.f, 1000.f, 4000.f};
+    for (float hz : freqs) {
+        float ref = wetLevel(hz, 1.f, 0.f);
+        printf("  %5.0f Hz  ref %5.2f V |", hz, ref);
+        const float fs[] = {0.f, 0.25f, 0.5f, 0.75f};
+        for (float f : fs) printf("  F%.2f %6.1f", f, dB(wetLevel(hz, f, 0.f) / ref));
+        const float as[] = {0.25f, 0.5f, 0.75f, 1.f};
+        for (float a : as) printf("  A%.2f %6.1f", a, dB(wetLevel(hz, 1.f, a) / ref));
+        printf("\n");
+        if (hz >= 250.f) check(dB(wetLevel(hz, 0.f, 0.f) / ref) < -30.f, "FILTER CCW passes almost nothing");
+        if (hz == 60.f) check(dB(wetLevel(hz, 1.f, 1.f) / ref) < -30.f, "ABSORB full takes the lows");
+    }
+    // the peak at the high-pass corner: a band with both up
+    float corner = absorbHz(0.6f);
+    float peak = dB(wetLevel(corner, 1.f, 0.6f) / wetLevel(corner, 1.f, 0.f));
+    printf("  ABSORB 0.6 at its own corner (%.0f Hz): %+5.1f dB\n", corner, peak);
+    check(peak > 2.f, "ABSORB peaks at its corner");
+    return failures ? 1 : 0;
+}
+
+// ----------------------------------------------------------------- tones
+
+static float centroid(const std::vector<float>& y, float sr) {
+    // a plain DFT over a window, bins to 12 kHz
+    size_t n = std::min<size_t>(y.size(), 4096);
+    double num = 0.0, den = 0.0;
+    for (size_t k = 1; k < n / 2; k++) {
+        float f = k * sr / n;
+        if (f > 12000.f) break;
+        double re = 0.0, im = 0.0;
+        for (size_t i = 0; i < n; i++) {
+            double w = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * i / n);
+            double ph = 2.0 * 3.14159265358979 * k * i / n;
+            re += w * y[i] * std::cos(ph);
+            im -= w * y[i] * std::sin(ph);
+        }
+        double m = std::sqrt(re * re + im * im);
+        num += m * f;
+        den += m;
+    }
+    return den > 0.0 ? float(num / den) : 0.f;
+}
+
+static int cmdTones() {
+    printf("TONES sweep at 110 Hz: level and centroid, dry only\n");
+    float prevDb = 0.f, worst = 0.f, firstC = 0.f, maxC = 0.f;
+    for (int s = 0; s <= 30; s++) {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c;
+        c.tonic = tonicKnob(110.f);
+        c.tones = s / 30.f;
+        c.constant = 1.f;
+        c.blend = 0.f;
+        int n = (int)(SR * 0.3f);
+        std::vector<float> y(n);
+        for (int i = 0; i < n; i++) y[i] = e.process(c, 0.f).out;
+        std::vector<float> tail(y.begin() + n / 2, y.end());
+        float r = dB(rms(tail) / kFullScale);
+        float ce = centroid(tail, SR);
+        if (s == 0) firstC = ce;
+        maxC = std::max(maxC, ce);
+        if (s % 3 == 0) printf("  TONES %.2f  %6.1f dBFS  centroid %6.0f Hz\n", c.tones, r, ce);
+        if (s > 0) worst = std::max(worst, std::fabs(r - prevDb));
+        prevDb = r;
+    }
+    printf("  largest level step between 1/30ths: %.2f dB\n", worst);
+    check(worst < 2.f, "no step in level across TONES");
+    check(maxC > 3.f * firstC, "the shapes brighten away from the triangle");
+    return failures ? 1 : 0;
+}
+
+// -------------------------------------------------------------------- cv
+
+static int cmdCv() {
+    printf("CV OUT and INTERFERENCE on a moving patch (low TONIC, SUB into TIME MOD, 10 s)\n");
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c;
+    c.tonic = 0.15f;
+    c.timeMod = 0.2f;
+    c.decay = 0.7f;
+    int n = (int)(SR * 10.f);
+    double mean = 0.0;
+    float cvMax = 0.f, inMax = 0.f, inMin = 0.f;
+    int flips = 0;
+    float prevI = 0.f;
+    int from = (int)(SR * 2.f);
+    for (int i = 0; i < n; i++) {
+        Output o = e.process(c, 0.f);
+        if (i < from) continue;
+        mean += o.cv;
+        cvMax = std::max(cvMax, std::fabs(o.cv));
+        inMax = std::max(inMax, o.interference);
+        inMin = std::min(inMin, o.interference);
+        if ((o.interference > 0.f) != (prevI > 0.f)) flips++;
+        prevI = o.interference;
+    }
+    mean /= double(n - from);
+    printf("  CV OUT mean %+.3f V, peak %.2f V\n", mean, cvMax);
+    printf("  INTERFERENCE %+.2f .. %+.2f V, %d sign changes in 8 s\n", inMin, inMax, flips);
+    check(flips > 8 && flips < 8 * 200, "INTERFERENCE switches, at a control rate");
+    check(cvMax > 2.f, "CV OUT moves with the loop");
+    check(std::fabs(mean) < 0.5, "CV OUT centres itself");
+    check(cvMax <= 5.f, "CV OUT is within 5 V");
+    check(inMax <= 5.f && inMin >= -5.f, "INTERFERENCE is within 5 V");
+    check(inMax > 3.f && inMin < -3.f, "INTERFERENCE swings both ways");
+    return failures ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ fuzz
+
+static int cmdFuzz() {
+    printf("fuzz: 200 random settings, 0.25 s each\n");
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> u(0.f, 1.f), b(-1.f, 1.f), v(-10.f, 10.f);
+    float worst = 0.f;
+    bool finite = true;
+    for (int k = 0; k < 200; k++) {
+        Engine e;
+        e.setSampleRate(k % 3 == 0 ? 96000.f : SR);
+        Controls c;
+        c.tonic = u(rng); c.fine = b(rng); c.tones = u(rng); c.tonesAtv = b(rng);
+        c.tonicMod = u(rng); c.voct = b(rng) * 3.f; c.tonesCv = v(rng);
+        c.tonicModIn = v(rng); c.tonicModPatched = u(rng) < 0.3f;
+        c.constant = u(rng); c.interf = u(rng); c.actAtv = b(rng); c.actCv = v(rng);
+        c.level = u(rng); c.time = u(rng); c.timeFine = b(rng); c.timeMod = u(rng);
+        c.timeAtv = b(rng); c.timeCv = v(rng); c.timeUnity = v(rng);
+        c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
+        c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
+        c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);
+        c.blend = u(rng); c.blendCv = v(rng); c.blendPatched = u(rng) < 0.3f;
+        int n = (int)(e.sr * 0.25f);
+        for (int i = 0; i < n; i++) {
+            // audio-rate CV on time, now and then
+            if (k % 5 == 0) c.timeUnity = 10.f * std::sin(i * 0.05f);
+            Output o = e.process(c, 8.f * std::sin(i * 0.031f));
+            float vals[5] = {o.out, o.core, o.sub, o.cv, o.interference};
+            for (float x : vals) {
+                if (!std::isfinite(x)) finite = false;
+                worst = std::max(worst, std::fabs(x));
+            }
+        }
+    }
+    printf("  largest |output| %.2f V\n", worst);
+    check(finite, "every output finite");
+    check(worst <= 10.f, "every output within 10 V");
+    return failures ? 1 : 0;
+}
+
+// ------------------------------------------------------------------- cpu
+
+static int cmdCpu() {
+    const float knobs[] = {1.f, 0.5f, 0.f};
+    for (float k : knobs) {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c;
+        c.time = k;
+        int n = (int)SR * 4;
+        volatile float sink = 0.f;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < n; i++) sink = sink + e.process(c, 0.f).out;
+        auto t1 = std::chrono::steady_clock::now();
+        double ns = std::chrono::duration<double, std::nano>(t1 - t0).count() / n;
+        printf("  TIME %.2f (%6.1f ms): %6.1f ns/sample, %.2f%% of one core at 48 kHz\n", k,
+               timeSeconds(k) * 1000.f, ns, ns * SR / 1e7);
+    }
+    return 0;
+}
+
+// ------------------------------------------------------------------- wav
+
+static void writeWav(const std::string& path, const std::vector<float>& y) {
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return;
+    uint32_t n = (uint32_t)y.size(), sr = (uint32_t)SR, bytes = n * 2;
+    fwrite("RIFF", 1, 4, f);
+    uint32_t sz = 36 + bytes;
+    fwrite(&sz, 4, 1, f);
+    fwrite("WAVEfmt ", 1, 8, f);
+    uint32_t fmtLen = 16, byteRate = sr * 2;
+    uint16_t fmt = 1, ch = 1, align = 2, bits = 16;
+    fwrite(&fmtLen, 4, 1, f); fwrite(&fmt, 2, 1, f); fwrite(&ch, 2, 1, f);
+    fwrite(&sr, 4, 1, f); fwrite(&byteRate, 4, 1, f); fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f);
+    fwrite("data", 1, 4, f);
+    fwrite(&bytes, 4, 1, f);
+    for (float v : y) {
+        int16_t s = (int16_t)clamp(v / 10.f * 32767.f, -32767.f, 32767.f);
+        fwrite(&s, 2, 1, f);
+    }
+    fclose(f);
+}
+
+static int cmdWav(const std::string& dir) {
+    struct Scene {
+        const char* name;
+        void (*set)(Controls&, float t);
+    };
+    const Scene scenes[] = {
+        {"defaults", [](Controls&, float) {}},
+        {"time_sweep", [](Controls& c, float t) { c.time = 1.f - t / 20.f; c.blend = 1.f; }},
+        {"tones_sweep", [](Controls& c, float t) { c.tones = t / 20.f; c.blend = 0.f; }},
+        {"absorb_filter", [](Controls& c, float t) {
+             c.absorb = 0.6f; c.decay = 0.8f; c.filter = 0.4f + 0.5f * (0.5f + 0.5f * std::sin(t * 0.6f));
+         }},
+        {"avalanche", [](Controls& c, float t) { c.time = 0.25f; c.decay = 0.7f; c.blend = 1.f; c.tonic = 0.3f + 0.02f * t; }},
+        {"interference", [](Controls& c, float) { c.interf = 0.7f; c.tonicMod = 0.4f; c.decay = 0.7f; }},
+        {"infinity", [](Controls& c, float t) { c.decay = 1.f; c.constant = t < 3.f ? 0.5f : 0.f; c.blend = 1.f; }},
+    };
+    for (const Scene& s : scenes) {
+        Engine e;
+        e.setSampleRate(SR);
+        int n = (int)(SR * 20.f);
+        std::vector<float> y(n);
+        for (int i = 0; i < n; i++) {
+            Controls c;
+            s.set(c, i / SR);
+            y[i] = e.process(c, 0.f).out;
+        }
+        writeWav(dir + "/" + s.name + ".wav", y);
+        printf("  %s/%s.wav\n", dir.c_str(), s.name);
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    std::string cmd = argc > 1 ? argv[1] : "";
+    if (cmd == "time") return cmdTime();
+    if (cmd == "noise") return cmdNoise();
+    if (cmd == "decay") return cmdDecay();
+    if (cmd == "filter") return cmdFilter();
+    if (cmd == "tones") return cmdTones();
+    if (cmd == "cv") return cmdCv();
+    if (cmd == "fuzz") return cmdFuzz();
+    if (cmd == "cpu") return cmdCpu();
+    if (cmd == "wav" && argc > 2) return cmdWav(argv[2]);
+    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|fuzz|cpu|wav <dir>\n");
+    return 2;
+}
