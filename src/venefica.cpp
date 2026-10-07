@@ -148,7 +148,6 @@ struct Venefica : Module {
         ctl.timeModPatched = inputs[TIME_MOD_INPUT].isConnected();
         ctl.timeModIn = in(TIME_MOD_INPUT);
         ctl.timeCv = in(TIME_INPUT);
-        ctl.timeUnity = in(TIME_UNITY_INPUT);
         ctl.decay = knob(DECAY_PARAM);
         ctl.decayCv = in(DECAY_INPUT);
         ctl.filter = knob(FILTER_PARAM);

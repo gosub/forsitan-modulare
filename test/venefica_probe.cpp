@@ -12,6 +12,8 @@
 //   ./venefica_probe tones     the TONES sweep: no step in level, the centroid
 //                              rising from the triangle
 //   ./venefica_probe cv        CV OUT centres itself, INTERFERENCE stays +-5 V
+//   ./venefica_probe ritus     the envelope: HORA's cycle, FORMA's shapes, the
+//                              one-shot, CHAOS's spread, and the normalling
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
 //   ./venefica_probe cpu       ns per sample at the shortest TIME
 //   ./venefica_probe wav <dir> scenes to listen to
@@ -341,6 +343,107 @@ static int cmdCv() {
     return failures ? 1 : 0;
 }
 
+// ----------------------------------------------------------------- ritus
+
+static int cmdRitus() {
+    printf("HORA: cycles counted over 20 s, CHAOS 0\n");
+    const float horas[] = {0.1f, 0.4f, 0.6f};
+    for (float h : horas) {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c = effectOnly();
+        c.hora = h;
+        int casts = 0;
+        int n = (int)(SR * 20.f);
+        for (int i = 0; i < n; i++) casts += e.process(c, 0.f).cast;
+        float want = 20.f / horaSeconds(h);
+        printf("  HORA %.2f (%7.3f s): %d casts, expected %.1f\n", h, horaSeconds(h), casts, want);
+        check(std::fabs(casts - want) <= 1.f + 0.01f * want, "a looping ritus casts once per HORA");
+    }
+
+    printf("FORMA: where one cycle peaks, and its value a quarter in\n");
+    const float formas[] = {-1.f, -0.5f, 0.f, 0.5f, 1.f};
+    for (float fo : formas) {
+        float peakAt = 0.f, peak = -1.f;
+        for (int i = 0; i <= 1000; i++) {
+            float y = ritusShape(i / 1000.f, fo);
+            if (y > peak + 1e-6f) { peak = y; peakAt = i / 1000.f; }
+        }
+        float q = ritusShape(0.25f, fo);
+        printf("  FORMA %+.1f: peak %.2f at %.3f, at 0.25 %.3f\n", fo, peak, peakAt, q);
+        check(std::fabs(peak - 1.f) < 0.01f, "every shape reaches the top");
+        check(std::fabs(peakAt - 0.5f * (1.f + fo)) < 0.01f, "the rise's share follows FORMA");
+        if (fo == 0.f) check(std::fabs(q - 0.5f) < 0.01f, "the centre is a straight line");
+    }
+    check(ritusShape(0.5f, -1.f) < 0.2f, "a strike falls fast, concave");
+    check(ritusShape(0.5f, 1.f) < 0.2f, "a swell rises slowly, convex");
+
+    printf("once: idle until INVOCA, one cycle, then silent\n");
+    {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c = effectOnly();
+        c.loop = false;
+        c.hora = horaKnob(0.5f);
+        float before = 0.f, during = 0.f, after = 0.f;
+        int casts = 0;
+        for (int i = 0; i < (int)(SR * 2.f); i++) {
+            c.invoca = i == (int)(SR * 0.5f);
+            Output o = e.process(c, 0.f);
+            casts += o.cast;
+            float t = i / SR;
+            if (t < 0.5f) before = std::max(before, o.ritus);
+            else if (t < 1.f) during = std::max(during, o.ritus);
+            else after = std::max(after, o.ritus);
+        }
+        printf("  before %.2f V, during %.2f V, after %.2f V, %d casts\n", before, during, after, casts);
+        check(before == 0.f && after < 0.05f, "a one-shot is silent outside its cycle");
+        check(during > 7.9f, "and reaches VIS");
+        check(casts == 1, "and casts once");
+    }
+
+    printf("CHAOS 1: cycle lengths and offsets, 400 cycles at HORA 0.1\n");
+    {
+        Ritus r;
+        double s = 0.0, s2 = 0.0;
+        float lo = 1e9f, hi = 0.f, off = 0.f;
+        for (int i = 0; i < 400; i++) {
+            r.draw(0.1f, 0.f, 1.f);
+            double l = std::log2(r.seconds / horaSeconds(0.1f));
+            s += l;
+            s2 += l * l;
+            lo = std::min(lo, (float)l);
+            hi = std::max(hi, (float)l);
+            off = std::max(off, std::fabs(r.offsetTarget[0]));
+        }
+        double sd = std::sqrt(s2 / 400 - (s / 400) * (s / 400));
+        printf("  length: %+.2f .. %+.2f oct, sd %.2f oct; largest offset %.2f V\n", lo, hi, sd, off);
+        check(sd > 0.5 && lo >= -kChaosOct - 1e-3f && hi <= kChaosOct + 1e-3f, "CHAOS spreads the length within its range");
+        check(off > 4.f && off <= kChaosVolts, "and offsets each destination up to 5 V");
+    }
+
+    printf("normalling: TONES' attenuverter reads the ritus with its jack empty\n");
+    for (int patched = 0; patched < 2; patched++) {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c;
+        c.tones = 0.f;
+        c.tonesAtv = 1.f;
+        c.hora = horaKnob(0.1f);
+        c.patched[DEST_TONES] = patched;
+        float lo = 1.f, hi = 0.f;
+        for (int i = 0; i < (int)(SR * 0.5f); i++) {
+            e.process(c, 0.f);
+            lo = std::min(lo, e.state.tones);
+            hi = std::max(hi, e.state.tones);
+        }
+        printf("  %s: TONES %.2f .. %.2f\n", patched ? "patched at 0 V" : "empty", lo, hi);
+        if (patched) check(hi - lo < 1e-4f, "a cable breaks the normal");
+        else check(hi - lo > 0.7f, "the ritus moves TONES");
+    }
+    return failures ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ fuzz
 
 static int cmdFuzz() {
@@ -358,7 +461,9 @@ static int cmdFuzz() {
         c.tonicModIn = v(rng); c.tonicModPatched = u(rng) < 0.3f;
         c.constant = u(rng); c.interf = u(rng); c.actAtv = b(rng); c.actCv = v(rng);
         c.level = u(rng); c.time = u(rng); c.timeFine = b(rng); c.timeMod = u(rng);
-        c.timeAtv = b(rng); c.timeCv = v(rng); c.timeUnity = v(rng);
+        c.timeAtv = b(rng); c.timeCv = v(rng); c.decayAtv = b(rng);
+        for (int d = 0; d < kDestinations; d++) c.patched[d] = u(rng) < 0.5f;
+        c.hora = u(rng); c.forma = b(rng); c.chaos = u(rng); c.vis = u(rng); c.loop = u(rng) < 0.7f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);
@@ -366,7 +471,12 @@ static int cmdFuzz() {
         int n = (int)(e.sr * 0.25f);
         for (int i = 0; i < n; i++) {
             // audio-rate CV on time, now and then
-            if (k % 5 == 0) c.timeUnity = 10.f * std::sin(i * 0.05f);
+            if (k % 5 == 0) {
+                c.patched[DEST_TIME] = true;
+                c.timeAtv = 1.f;
+                c.timeCv = 10.f * std::sin(i * 0.05f);
+            }
+            c.invoca = (i % 4800) == 0;
             Output o = e.process(c, 8.f * std::sin(i * 0.031f));
             float vals[5] = {o.out, o.core, o.sub, o.cv, o.interference};
             for (float x : vals) {
@@ -465,9 +575,10 @@ int main(int argc, char** argv) {
     if (cmd == "filter") return cmdFilter();
     if (cmd == "tones") return cmdTones();
     if (cmd == "cv") return cmdCv();
+    if (cmd == "ritus") return cmdRitus();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
     if (cmd == "wav" && argc > 2) return cmdWav(argv[2]);
-    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|fuzz|cpu|wav <dir>\n");
+    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|fuzz|cpu|wav <dir>\n");
     return 2;
 }

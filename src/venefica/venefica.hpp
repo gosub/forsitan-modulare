@@ -109,6 +109,18 @@ constexpr float kSubHpHz = 30.f;           // the coupling that makes SUB spiky
 constexpr float kAcHz = 2.f;               // AC coupling on the MOD jacks
 constexpr float kXfade = 0.3f;             // crossfade at the start of each TONES step
 
+// The ritus: the internal envelope, normalled to the six attenuverted CVs.
+constexpr float kRitusShort = 0.005f;      // HORA at zero, seconds a cycle
+constexpr float kRitusLong = 30.f;         // HORA at full
+constexpr float kRitusVolts = 8.f;         // VIS at full
+constexpr float kRitusCurve = 3.f;         // FORMA at an end: the long segment's exponent is 1 + this
+constexpr float kChaosOct = 1.5f;          // CHAOS at full: each cycle's length, octaves either way
+constexpr float kChaosForma = 0.5f;        // its shape, either way
+constexpr float kChaosHeight = 0.5f;       // its height, down by up to this share
+constexpr float kChaosVolts = 5.f;         // each destination's own offset, either way
+constexpr float kChaosGlide = 0.005f;      // the offsets move to their next value over this
+constexpr int kDestinations = 6;           // TONES, ACT, TIME, DECAY, FILTER, ABSORB
+
 // ------------------------------------------------------------------- laws
 
 inline float clamp(float x, float lo, float hi) { return std::min(std::max(x, lo), hi); }
@@ -138,6 +150,22 @@ inline float absorbHz(float a) { return kAbsorbLo * std::pow(kAbsorbHi / kAbsorb
 inline float absorbQ(float a) { return kAbsorbQLo + (kAbsorbQHi - kAbsorbQLo) * a; }
 
 inline float decayGain(float d) { return kDecayMax * std::pow(clamp(d, 0.f, 1.f), kDecayLaw); }
+
+inline float horaSeconds(float k) { return kRitusShort * std::pow(kRitusLong / kRitusShort, k); }
+inline float horaKnob(float s) { return std::log(s / kRitusShort) / std::log(kRitusLong / kRitusShort); }
+
+// One cycle of the ritus at phase t (0..1) for a shape f (-1..1): left an
+// instant rise and a long concave fall (a strike), centre a straight rise
+// and fall, right a long convex swell and an instant cut. The long segment
+// bends more the further f is from the centre.
+inline float ritusShape(float t, float f) {
+    f = clamp(f, -1.f, 1.f);
+    float a = 0.5f * (1.f + f);                 // the rise's share of the cycle
+    float k = 1.f + kRitusCurve * std::fabs(f);
+    if (t < a) return std::pow(t / a, f > 0.f ? k : 1.f);
+    float u = (t - a) / std::max(1e-6f, 1.f - a);
+    return std::pow(clamp(1.f - u, 0.f, 1.f), f < 0.f ? k : 1.f);
+}
 
 inline float tonicHz(float knob) { return kTonicLo * std::pow(kTonicHi / kTonicLo, knob); }
 inline float tonicKnob(float hz) { return std::log(hz / kTonicLo) / std::log(kTonicHi / kTonicLo); }
@@ -439,6 +467,71 @@ struct Tones {
     }
 };
 
+// ---------------------------------------------------------------- the ritus
+
+// A looping or one-shot envelope. Each cycle draws its own length, shape and
+// height from CHAOS, and an offset for each destination; the offsets glide
+// to their new value so a cycle's start is not a step.
+struct Ritus {
+    float phase = 0.f;          // 0..1 through the cycle
+    bool running = false;       // false: a one-shot that has ended, or not begun
+    bool started = false;       // the first sample has been seen
+    float seconds = 0.4f, forma = 0.f, height = 1.f;
+    float offset[kDestinations] = {}, offsetTarget[kDestinations] = {};
+    uint32_t rng = 0x2545f491u;
+    float glideA = 0.f;
+
+    float uniform() {           // -1..1
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        return float(int32_t(rng)) * (1.f / 2147483648.f);
+    }
+
+    void draw(float hora, float forma0, float chaos) {
+        seconds = clamp(horaSeconds(hora) * std::exp2(chaos * kChaosOct * uniform()), kRitusShort, 2.f * kRitusLong);
+        forma = clamp(forma0 + chaos * kChaosForma * uniform(), -1.f, 1.f);
+        height = 1.f - chaos * kChaosHeight * std::fabs(uniform());
+        for (int k = 0; k < kDestinations; k++) offsetTarget[k] = chaos * kChaosVolts * uniform();
+    }
+
+    // Advances one sample; returns 0..1 and sets `cast` on a cycle's start.
+    float process(float hora, float forma0, float chaos, bool loop, bool trigger, float dt, bool& cast) {
+        cast = false;
+        // a looping ritus begins on the first sample; a one-shot waits
+        if (!started) {
+            started = true;
+            trigger = trigger || loop;
+        }
+        if (trigger) {
+            phase = 0.f;
+            running = true;
+            draw(hora, forma0, chaos);
+            cast = true;
+        } else if (running) {
+            phase += dt / seconds;
+            if (phase >= 1.f) {
+                if (loop) {
+                    phase -= std::floor(phase);
+                    draw(hora, forma0, chaos);
+                    cast = true;
+                } else {
+                    phase = 1.f;
+                    running = false;
+                }
+            }
+        } else if (loop) {
+            // switched to loop after a one-shot ended
+            running = true;
+            phase = 0.f;
+            draw(hora, forma0, chaos);
+            cast = true;
+        }
+        for (int k = 0; k < kDestinations; k++) offset[k] += glideA * (offsetTarget[k] - offset[k]);
+        return running ? height * ritusShape(phase, forma) : 0.f;
+    }
+};
+
 // --------------------------------------------------------------- the engine
 
 // Knob positions as the panel has them, CV in volts.
@@ -462,23 +555,43 @@ struct Controls {
     float timeFine = 0.f;       // -1..1
     float timeMod = 0.f;        // 0..1
     float timeAtv = 0.f;        // -1..1
-    float timeModIn = 0.f, timeCv = 0.f, timeUnity = 0.f;
+    float timeModIn = 0.f, timeCv = 0.f;
     bool timeModPatched = false;    // unpatched, TIME MOD reads SUB
-    float decay = 0.5f, decayCv = 0.f;
+    float decay = 0.5f, decayAtv = 0.f, decayCv = 0.f;
     float filter = 0.75f, filterAtv = 0.f, filterCv = 0.f;
     float absorb = 0.2f, absorbAtv = 0.f, absorbCv = 0.f;
     float blend = 0.5f, blendCv = 0.f;
     bool blendPatched = false;
+    // The six attenuverted CVs, in this order: TONES, ACT, TIME, DECAY,
+    // FILTER, ABSORB. A jack left empty reads the ritus.
+    bool patched[kDestinations] = {};
+    // the ritus
+    float hora = 0.4f;          // 0..1, 5 ms .. 30 s
+    float forma = 0.f;          // -1..1
+    float chaos = 0.f;          // 0..1
+    float vis = 1.f;            // 0..1, 8 V at full
+    bool loop = true;
+    bool invoca = false;        // a trigger, this sample
 };
+
+enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
 
 // Volts.
 struct Output {
-    float out = 0.f, core = 0.f, sub = 0.f, cv = 0.f, interference = 0.f;
+    float out = 0.f, core = 0.f, sub = 0.f, cv = 0.f, interference = 0.f, ritus = 0.f;
+    bool cast = false;          // the ritus began a cycle
 };
 
 // What the probe wants to see inside.
 struct Probe {
     float seconds = 0.f, filterHz = 0.f, absorbHz = 0.f, gain = 0.f, act = 0.f, wet = 0.f;
+    float hz = 0.f;
+};
+
+// The state as it reaches the engine, CV and ritus included, each on its
+// knob's own 0..1 travel: what the glass reads.
+struct State {
+    float tonic = 0.f, tones = 0.f, act = 0.f, time = 0.f, decay = 0.f, filter = 0.f, absorb = 0.f;
 };
 
 struct Engine {
@@ -500,7 +613,10 @@ struct Engine {
     float loop = 0.f;                   // DECAY x a, fed back next sample
     float interference = 0.f;           // last sample's, in volts
     float wetPrev = 0.f;                // last sample's wet, in units of 5 V
+    Ritus ritus;
+    float cvIn[kDestinations] = {};     // what each attenuverter reads, volts
     Probe probe;
+    State state;
 
     Engine() { setSampleRate(48000.f); }
 
@@ -520,6 +636,7 @@ struct Engine {
         envR = poleTau(kEnvRelease, sr);
         timeTauA = poleTau(kTimeTau, sr);
         knobA = poleTau(kKnobTau, sr);
+        ritus.glideA = poleTau(kChaosGlide, sr);
     }
 
     void reset() {
@@ -539,6 +656,10 @@ struct Engine {
         loop = 0.f;
         interference = 0.f;
         wetPrev = 0.f;
+        ritus.phase = 0.f;
+        ritus.running = false;
+        ritus.started = false;
+        for (int k = 0; k < kDestinations; k++) ritus.offset[k] = ritus.offsetTarget[k] = 0.f;
     }
 
     // The delay this sample, from the knobs and the CV.
@@ -548,13 +669,21 @@ struct Engine {
         timeKnobSm += timeTauA * (knob - timeKnobSm);
         float modIn = c.timeModPatched ? c.timeModIn : subVolts;
         float mod = timeAc.hp(modIn);
-        float oct = timeKnobSm + (c.timeAtv * c.timeCv + c.timeUnity) * timeOctPerVolt()
+        float oct = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt()
                     + c.timeMod * mod / kFullScale * kTimeModOct;
+        state.time = clamp(oct / timeOctaves(), 0.f, 1.f);
         return clamp(kTimeLong * std::exp2(-oct), kTimeMin, kTimeMax);
     }
 
     Output process(const Controls& c, float inVolts) {
         Output o;
+
+        // the ritus, and what each attenuverted CV reads
+        float r = ritus.process(c.hora, c.forma, c.chaos, c.loop, c.invoca, 1.f / sr, o.cast);
+        o.ritus = kRitusVolts * clamp(c.vis, 0.f, 1.f) * r;
+        const float jack[kDestinations] = {c.tonesCv, c.actCv, c.timeCv, c.decayCv, c.filterCv, c.absorbCv};
+        for (int k = 0; k < kDestinations; k++)
+            cvIn[k] = c.patched[k] ? jack[k] : o.ritus + ritus.offset[k];
 
         // the Tones
         // Strega's two Interference knobs are fed by the experiment's own
@@ -565,15 +694,16 @@ struct Engine {
         float fm = c.tonicModPatched ? c.tonicMod * acIn
                                      : c.tonicMod * kTonicModOct * wetPrev;
         float hz = tonicHz(c.tonic) * std::exp2(c.fine * kTonicFineSemis / 12.f + c.voct + fm);
-        float v = 3.f * clamp(c.tones + c.tonesAtv * c.tonesCv / 10.f, 0.f, 1.f);
+        float te = clamp(c.tones + c.tonesAtv * cvIn[DEST_TONES] / 10.f, 0.f, 1.f);
+        float v = 3.f * te;
         float core, sub;
         float tone = tones.process(hz, v, core, sub);
         o.core = kFullScale * core;
         o.sub = kFullScale * sub;
 
         // Activation, the input, the dry path
-        float act = clamp(gConstant(c.constant, knobA) + c.interf * wetPrev
-                          + c.actAtv * c.actCv / kFullScale, 0.f, 1.f);
+        float actSet = gConstant(c.constant, knobA) + c.actAtv * cvIn[DEST_ACT] / kFullScale;
+        float act = clamp(actSet + c.interf * wetPrev, 0.f, 1.f);
         float dry = inVolts / kFullScale * levelGain(gLevel(c.level, knobA)) + tone * act;
 
         // the chip and its taps
@@ -584,10 +714,10 @@ struct Engine {
         tap[2] = tapHp.hp(tap[2]);
 
         // FILTER, then ABSORB
-        float f = clamp(gFilter(c.filter * filterOctaves(), knobA) + c.filterAtv * c.filterCv, -2.f,
+        float f = clamp(gFilter(c.filter * filterOctaves(), knobA) + c.filterAtv * cvIn[DEST_FILTER], -2.f,
                         filterOctaves() + 2.f);
         float fHz = kFilterLo * std::exp2(f);
-        float ab = clamp(gAbsorb(c.absorb, knobA) + c.absorbAtv * c.absorbCv / 10.f, 0.f, 1.f);
+        float ab = clamp(gAbsorb(c.absorb, knobA) + c.absorbAtv * cvIn[DEST_ABSORB] / 10.f, 0.f, 1.f);
         float aHz = absorbHz(ab);
         filter[0].set(fHz, kFilterQ, sr);
         absorb[0].set(aHz, absorbQ(ab), sr);
@@ -610,12 +740,13 @@ struct Engine {
         }
 
         // DECAY
-        float g = decayGain(gGain(c.decay, knobA) + c.decayCv / 10.f);
+        float de = clamp(gGain(c.decay, knobA) + c.decayAtv * cvIn[DEST_DECAY] / 10.f, 0.f, 1.f);
+        float g = decayGain(de);
         loop = g * fb;
 
         // CV OUT and INTERFERENCE
-        float r = std::fabs(wet);
-        env += (r > env ? envA : envR) * (r - env);
+        float rect = std::fabs(wet);
+        env += (rect > env ? envA : envR) * (rect - env);
         o.cv = kFullScale * std::tanh(kEnvGain * envHp.hp(env));
         float d = interfHp.hp(tapEnv[0][1] - tapEnv[1][1]);
         float h = std::max(kInterfHystFloor, kInterfHyst * 0.5f * (tapEnv[0][1] + tapEnv[1][1]));
@@ -635,6 +766,13 @@ struct Engine {
         probe.gain = g;
         probe.act = act;
         probe.wet = wet;
+        probe.hz = hz;
+        state.tonic = clamp(tonicKnob(std::max(hz, 1e-3f)), 0.f, 1.f);
+        state.tones = te;
+        state.act = clamp(actSet, 0.f, 1.f);
+        state.decay = de;
+        state.filter = clamp(f / filterOctaves(), 0.f, 1.f);
+        state.absorb = ab;
         return o;
     }
 };
