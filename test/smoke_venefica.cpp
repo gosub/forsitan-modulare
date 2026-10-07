@@ -239,7 +239,7 @@ static void testGlass() {
             last = m.symbol.load();
         }
     }
-    report("venefica", "glass_casts_in_20_s", changes, changes >= 4 && changes <= 20);
+    report("venefica", "glass_casts_in_20_s", changes, changes >= 6 && changes <= 40);
 }
 
 SMOKE_MAIN(testDefaults, testSilence, testInputUnity, testInputSums, testTimeModNormal,

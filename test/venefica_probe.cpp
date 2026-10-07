@@ -555,6 +555,27 @@ static int cmdGlass() {
         check(changes <= (int)(1.f / glass::kDwell) + 1, "no faster than the dwell");
     }
 
+    printf("mercurius and fluxus at full: the state the glass reads stays put\n");
+    {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c;
+        c.tonicMod = 1.f;
+        c.timeMod = 1.f;
+        c.decay = 0.8f;
+        float tlo = 1.f, thi = 0.f, slo = 1.f, shi = 0.f;
+        for (int i = 0; i < (int)(SR * 3.f); i++) {
+            e.process(c, 0.f);
+            if (i < (int)SR) continue;
+            tlo = std::min(tlo, e.state.tonic);
+            thi = std::max(thi, e.state.tonic);
+            slo = std::min(slo, e.state.time);
+            shi = std::max(shi, e.state.time);
+        }
+        printf("  tonic %.4f .. %.4f, time %.4f .. %.4f (of their travel)\n", tlo, thi, slo, shi);
+        check(thi - tlo < 1e-4f && shi - slo < 1e-4f, "audio-rate modulation does not move the glass");
+    }
+
     printf("the holds: a cast every 10 ms for 10 minutes, the time between changes\n");
     {
         glass::Chooser g;
@@ -570,16 +591,16 @@ static int cmdGlass() {
         }
         std::sort(holds.begin(), holds.end());
         size_t n = holds.size();
-        int under1 = 0, over3 = 0;
+        int under1 = 0, over2 = 0;
         for (float h : holds) {
             under1 += h < 1.f;
-            over3 += h > 3.f;
+            over2 += h > 2.f;
         }
-        printf("  %zu changes: shortest %.2f s, median %.2f s, longest %.2f s; %d%% under 1 s, %d%% over 3 s\n", n,
-               holds.front(), holds[n / 2], holds.back(), int(100 * under1 / n), int(100 * over3 / n));
+        printf("  %zu changes: shortest %.2f s, median %.2f s, longest %.2f s; %d%% under 1 s, %d%% over 2 s\n", n,
+               holds.front(), holds[n / 2], holds.back(), int(100 * under1 / n), int(100 * over2 / n));
         check(holds.front() >= glass::kDwell - 0.011f, "never sooner than the dwell");
-        check(holds.back() <= glass::kDwell * 16.f + 0.011f, "never longer than four doublings of it");
-        check(under1 * 5 > (int)n && over3 * 10 > (int)n, "sometimes quick, sometimes a long stay");
+        check(holds.back() <= glass::kDwell * std::exp2(glass::kHoldOctaves) + 0.011f, "never longer than the longest hold");
+        check(under1 * 5 > (int)n && over2 * 10 > (int)n, "sometimes quick, sometimes a long stay");
     }
     return failures ? 1 : 0;
 }

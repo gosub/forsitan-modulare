@@ -45,11 +45,11 @@ constexpr float kFamilyFrom[FAMILIES] = {0.84f, 0.71f, 0.58f, 0.43f, 0.34f, 0.25
 
 // After each change the glass holds for a while before it shows the next:
 // kDwell at least, and up to kHoldOctaves doublings of it, drawn log-uniform
-// each time (0.4 to 6.4 s, the median 1.6 s). So it sometimes moves along
+// each time (0.3 to 3 s, the median 0.95 s). So it sometimes moves along
 // with the sound and sometimes stays put. A change wanted during a hold is
 // not lost: when the hold ends, the glass shows whatever is wanted then.
-constexpr float kDwell = 0.4f;          // seconds between changes, at least
-constexpr float kHoldOctaves = 4.f;
+constexpr float kDwell = 0.3f;          // seconds between changes, at least
+constexpr float kHoldOctaves = 3.321928f;   // log2(10): up to 3 s
 constexpr float kHysteresis = 0.25f;    // of a bin, each way
 constexpr int kStateDims = 6;
 constexpr int kStateBins[kStateDims] = {12, 6, 4, 6, 6, 4};   // tonic, tones, act, decay, filter, absorb

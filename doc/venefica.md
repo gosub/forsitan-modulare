@@ -94,9 +94,10 @@ The **symbol** within the family belongs to the state of the work:
 its symbol stays; leave it and come back, and the same symbol returns. Each
 time the ritus begins a cycle it **casts**: a new symbol for the same state,
 until the state moves. After each change the glass holds for a while, a
-different while each time: often under a second, sometimes several seconds
-(0.4 to 6.4 s), so it sometimes moves with the sound and sometimes stays
-put. A change asked for during a hold is not lost: when the hold ends the
+different while each time: often under a second, sometimes a few seconds
+(0.3 to 3 s), so it sometimes moves with the sound and sometimes stays
+put. It reads the settings, not the audio-rate wobble **mercurius** and
+**fluxus** put on the pitch and the time. A change asked for during a hold is not lost: when the hold ends the
 glass shows whatever is wanted then. Each change crossfades over 0.6 s.
 
 The glass is alive. The symbol breathes with the sound, its glow

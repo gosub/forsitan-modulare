@@ -373,9 +373,15 @@ The glass changed too fast: now at most every 0.4 s, crossfading over
 0.6 s. That was still too busy under any moving CV ("constantly changing";
 the user wanted it "sometimes to change, sometimes to stay static for a
 bit"), so after each change the glass holds for a random while, drawn
-log-uniform from 0.4 to 6.4 s (four doublings, median 1.6 s); a change
-wanted during the hold is shown when it ends. The probe measures the
-spread: 36% of holds under 1 s, 22% over 3 s. And it is drawn alive: the symbol's brightness breathes with the
+log-uniform; a change wanted during the hold is shown when it ends. First
+0.4 to 6.4 s, then on the user's word 0.3 to 3 s (median 0.95 s; the probe
+measures 55% of holds under 1 s, 17% over 2 s).
+
+The real cause of the churn was elsewhere: the state the glass hashed
+included mercurius and fluxus, which move the pitch and the time at audio
+rate (the loop's own output, and umbra), so with either up the tonic or
+the family changed bin with every cycle. The glass now reads the settings:
+sol, luna and scala for the tonic; solve, mora and its CV for the time. And it is drawn alive: the symbol's brightness breathes with the
 experiment's level (fast up, slow down) and flickers while omen switches;
 a halo of two wide faint strokes behind the fill; the new symbol condenses
 from 12% larger and 4 degrees turned while the old one drifts 15% out and
