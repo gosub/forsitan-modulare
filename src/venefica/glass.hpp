@@ -43,7 +43,13 @@ constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "the Behenian star
 // end.
 constexpr float kFamilyFrom[FAMILIES] = {0.84f, 0.71f, 0.58f, 0.43f, 0.34f, 0.25f, 0.16f, 0.f};   // by Family
 
+// After each change the glass holds for a while before it shows the next:
+// kDwell at least, and up to kHoldOctaves doublings of it, drawn log-uniform
+// each time (0.4 to 6.4 s, the median 1.6 s). So it sometimes moves along
+// with the sound and sometimes stays put. A change wanted during a hold is
+// not lost: when the hold ends, the glass shows whatever is wanted then.
 constexpr float kDwell = 0.4f;          // seconds between changes, at least
+constexpr float kHoldOctaves = 4.f;
 constexpr float kHysteresis = 0.25f;    // of a bin, each way
 constexpr int kStateDims = 6;
 constexpr int kStateBins[kStateDims] = {12, 6, 4, 6, 6, 4};   // tonic, tones, act, decay, filter, absorb
@@ -104,7 +110,17 @@ struct Chooser {
     uint32_t key = 0;                   // the state's hash, before the casts
     Symbol shown, wanted;
     float sinceChange = 1e9f;
+    float hold = kDwell;                // this hold's length, drawn at each change
+    uint32_t rng = 0x6c8e9cf5u;
     bool any = false;
+
+    float nextHold() {
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        float u = (rng >> 8) * (1.f / 16777216.f);
+        return kDwell * std::exp2(kHoldOctaves * u);
+    }
 
     // `time` and `dims` on their knobs' 0..1 travel. Returns true when the
     // shown symbol changed.
@@ -123,9 +139,10 @@ struct Chooser {
         wanted.family = f;
         wanted.index = h % (uint32_t)kFamilySize[f];
         sinceChange += dt;
-        if (!any || (wanted != shown && sinceChange >= kDwell)) {
+        if (!any || (wanted != shown && sinceChange >= hold)) {
             shown = wanted;
             sinceChange = 0.f;
+            hold = nextHold();
             any = true;
             return true;
         }

@@ -93,8 +93,11 @@ The **symbol** within the family belongs to the state of the work:
 **terra** as they reach the sound, CV and ritus included. Keep a setting and
 its symbol stays; leave it and come back, and the same symbol returns. Each
 time the ritus begins a cycle it **casts**: a new symbol for the same state,
-until the state moves. The glass changes at most every 0.4 s, crossfading
-over 0.6 s, so a sweep shows symbols passing, not a flicker.
+until the state moves. After each change the glass holds for a while, a
+different while each time: often under a second, sometimes several seconds
+(0.4 to 6.4 s), so it sometimes moves with the sound and sometimes stays
+put. A change asked for during a hold is not lost: when the hold ends the
+glass shows whatever is wanted then. Each change crossfades over 0.6 s.
 
 The glass is alive. The symbol breathes with the sound, its glow
 following the experiment's level and flickering while **omen** is

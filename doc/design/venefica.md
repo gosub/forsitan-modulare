@@ -370,7 +370,12 @@ potrace like the seals. Enochian is CC BY-SA 4.0: the credit is in
 `res/venefica/SOURCES.md` and the manual.
 
 The glass changed too fast: now at most every 0.4 s, crossfading over
-0.6 s. And it is drawn alive: the symbol's brightness breathes with the
+0.6 s. That was still too busy under any moving CV ("constantly changing";
+the user wanted it "sometimes to change, sometimes to stay static for a
+bit"), so after each change the glass holds for a random while, drawn
+log-uniform from 0.4 to 6.4 s (four doublings, median 1.6 s); a change
+wanted during the hold is shown when it ends. The probe measures the
+spread: 36% of holds under 1 s, 22% over 3 s. And it is drawn alive: the symbol's brightness breathes with the
 experiment's level (fast up, slow down) and flickers while omen switches;
 a halo of two wide faint strokes behind the fill; the new symbol condenses
 from 12% larger and 4 degrees turned while the old one drifts 15% out and

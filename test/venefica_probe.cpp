@@ -28,6 +28,7 @@
 #include "../src/venefica/venefica.hpp"
 #include "../src/venefica/glass.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -510,9 +511,9 @@ static int cmdGlass() {
         g.update(0.6f, dims, false, 0.f);
         glass::Symbol first = g.shown;
         float other[glass::kStateDims] = {0.9f, 0.1f, 0.5f, 0.5f, 0.5f, 0.5f};
-        for (int i = 0; i < 100; i++) g.update(0.6f, other, false, 0.01f);
+        for (int i = 0; i < 100; i++) g.update(0.6f, other, false, 0.1f);   // 10 s: past any hold
         glass::Symbol moved = g.shown;
-        for (int i = 0; i < 100; i++) g.update(0.6f, dims, false, 0.01f);
+        for (int i = 0; i < 100; i++) g.update(0.6f, dims, false, 0.1f);
         glass::Chooser fresh;
         fresh.update(0.6f, dims, false, 0.f);
         printf("  first %u, moved %u, back %u, a fresh chooser %u\n", first.index, moved.index,
@@ -542,11 +543,11 @@ static int cmdGlass() {
         glass::Chooser g;
         g.update(0.6f, dims, false, 0.f);
         glass::Symbol a = g.shown;
-        g.update(0.6f, dims, true, 1.f);
+        g.update(0.6f, dims, true, 10.f);   // 10 s: past any hold
         check(g.shown != a, "a cast shows a new symbol for the same state");
         float other[glass::kStateDims] = {0.9f, 0.1f, 0.5f, 0.5f, 0.5f, 0.5f};
-        g.update(0.6f, other, false, 1.f);
-        g.update(0.6f, dims, false, 1.f);
+        g.update(0.6f, other, false, 10.f);
+        g.update(0.6f, dims, false, 10.f);
         check(g.shown == a, "moving away and back undoes the casts");
         int changes = 0;
         for (int i = 0; i < 1000; i++) changes += g.update(0.6f, dims, true, 0.001f);
@@ -554,6 +555,32 @@ static int cmdGlass() {
         check(changes <= (int)(1.f / glass::kDwell) + 1, "no faster than the dwell");
     }
 
+    printf("the holds: a cast every 10 ms for 10 minutes, the time between changes\n");
+    {
+        glass::Chooser g;
+        g.update(0.6f, dims, false, 0.f);
+        std::vector<float> holds;
+        float since = 0.f;
+        for (int i = 0; i < 60000; i++) {
+            since += 0.01f;
+            if (g.update(0.6f, dims, true, 0.01f)) {
+                holds.push_back(since);
+                since = 0.f;
+            }
+        }
+        std::sort(holds.begin(), holds.end());
+        size_t n = holds.size();
+        int under1 = 0, over3 = 0;
+        for (float h : holds) {
+            under1 += h < 1.f;
+            over3 += h > 3.f;
+        }
+        printf("  %zu changes: shortest %.2f s, median %.2f s, longest %.2f s; %d%% under 1 s, %d%% over 3 s\n", n,
+               holds.front(), holds[n / 2], holds.back(), int(100 * under1 / n), int(100 * over3 / n));
+        check(holds.front() >= glass::kDwell - 0.011f, "never sooner than the dwell");
+        check(holds.back() <= glass::kDwell * 16.f + 0.011f, "never longer than four doublings of it");
+        check(under1 * 5 > (int)n && over3 * 10 > (int)n, "sometimes quick, sometimes a long stay");
+    }
     return failures ? 1 : 0;
 }
 

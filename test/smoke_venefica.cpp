@@ -222,24 +222,24 @@ static void testGlass() {
     for (long i = 0; i < 4800; i++) m.process(makeArgs(fr++));
     uint64_t first = m.symbol.load();
     m.params[Venefica::SOLVE_PARAM].setValue(0.f);
-    for (long i = 0; i < 24000; i++) m.process(makeArgs(fr++));
+    for (long i = 0; i < 48000 * 8; i++) m.process(makeArgs(fr++));   // past any hold
     uint64_t deep = m.symbol.load();
     report("venefica", "glass_goetia_at_long_solve", double(deep >> 32), (deep >> 32) == venefica::glass::GOETIA);
     m.params[Venefica::SOLVE_PARAM].setValue(0.5f);
-    for (long i = 0; i < 24000; i++) m.process(makeArgs(fr++));
+    for (long i = 0; i < 48000 * 8; i++) m.process(makeArgs(fr++));   // past any hold
     report("venefica", "glass_returns_with_the_state", double(m.symbol.load() == first), m.symbol.load() == first);
     m.params[Venefica::ORBIS_PARAM].setValue(1.f);
     m.params[Venefica::HORA_PARAM].setValue(venefica::horaKnob(0.25f));
     int changes = 0;
     uint64_t last = m.symbol.load();
-    for (long i = 0; i < 48000; i++) {
+    for (long i = 0; i < 48000 * 20; i++) {
         m.process(makeArgs(fr++));
         if (m.symbol.load() != last) {
             changes++;
             last = m.symbol.load();
         }
     }
-    report("venefica", "glass_casts_per_second", changes, changes >= 3 && changes <= 5);
+    report("venefica", "glass_casts_in_20_s", changes, changes >= 4 && changes <= 20);
 }
 
 SMOKE_MAIN(testDefaults, testSilence, testInputUnity, testInputSums, testTimeModNormal,

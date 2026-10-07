@@ -155,6 +155,7 @@ struct Venefica : Module {
         configLight(VOX_LIGHT, "Vox level");
         configBypass(PRIMA_INPUT, VOX_OUTPUT);
 
+        chooser.rng = random::u32() | 1u;
         lightDivider.setDivision(kLightDivision);
         engine.setSampleRate(APP ? APP->engine->getSampleRate() : 48000.f);
     }
@@ -167,6 +168,7 @@ struct Venefica : Module {
         Module::onReset(e);
         engine.reset();
         chooser = venefica::glass::Chooser();
+        chooser.rng = random::u32() | 1u;
     }
 
     float in(int id) { return finite(inputs[id].getVoltage()); }
