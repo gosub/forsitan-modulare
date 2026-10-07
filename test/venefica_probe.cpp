@@ -4,7 +4,7 @@
 //   ./venefica_probe time      TIME's law, and an impulse's three taps landing
 //                              at 0.382, 0.618 and 1 of the delay
 //   ./venefica_probe noise     the chip's own noise floor across TIME: it must
-//                              rise as the clock falls, steeply past 9:00
+//                              rise as the clock falls, steeply below noon
 //   ./venefica_probe decay     the level per pass across DECAY: zero repeats
 //                              the taps only, full holds and stays bounded
 //   ./venefica_probe filter    FILTER and ABSORB on a steady loop: CCW passes
@@ -156,8 +156,8 @@ static int cmdNoise() {
         if (k == 1.f) at100 = d;
     }
     check(rising, "the floor rises as the clock falls");
-    check(at25 - at50 > 6.f, "past 9:00 the floor is well above noon");
-    check(at25 - at100 > 20.f, "9:00 is far noisier than the shortest time");
+    check(at25 - at50 > 6.f, "a quarter of the knob is well above noon");
+    check(at25 - at100 > 20.f, "a quarter of the knob is far noisier than the shortest time");
     float fed = dB(noiseFloor(0.25f, 0.85f) / kFullScale);
     printf("  knob 0.250 with DECAY 0.85: %6.1f dBFS\n", fed);
     return failures ? 1 : 0;

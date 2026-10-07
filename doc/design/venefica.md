@@ -90,21 +90,24 @@ with it. The differences, all from fact 1:
   second-order loop with both integrators fed back (Candy) shapes the noise
   by (1 - z^-1)^2, so the in-band noise falls about 15 dB per doubling of
   the bit rate. The probe's curve (50 mV sine in, no feedback, residual
-  around it): -94 dBFS at 25 ms, -77 at 89 ms, -50 at noon, -21 at 9:00,
-  -4 at 4 s. Clean at the short end, lo-fi at noon, the avalanche at 9:00.
+  around it): -94 dBFS at 25 ms, -77 at 89 ms, -50 at noon, -21 at a
+  quarter of the knob, -14 at 9:00, -4 at 4 s. Clean at the short end,
+  lo-fi at noon, the avalanche at 9:00.
 - **The output is analog.** The demodulator and the output filter's first
   pole run at the bit rate, before the bits are decimated to the sample
   rate. Averaged per sample instead, the shaped noise above 24 kHz folds
   into the band.
 - **Recirculation adds little.** The doc first claimed the noise
   accumulates with DECAY. It does not, measurably: the loop's low-passes
-  take the hiss each pass (9:00, DECAY 0.85: -20.4 dBFS against -20.8). The
+  take the hiss each pass (a quarter of the knob, DECAY 0.85: -20.4 dBFS
+  against -20.8). The
   avalanche is the bit rate, not the feedback.
 - **TIME goes past the datasheet.** 25 ms (CW) to 4 s (CCW), exponential
   in the clock: TIME is a *rate*, "the rate at which audio signals are
-  poured into the filter", so clockwise is faster and shorter. At 9:00 the
-  delay is about 1.1 s and the bit rate about 39 kHz, an oversampling ratio
-  under ten against the 2.2 kHz demodulator. The probe checks that the
+  poured into the filter", so clockwise is faster and shorter. At 9:00 (a
+  sixth of a 270-degree knob's travel) the delay is about 1.7 s and the bit
+  rate about 26 kHz, an oversampling ratio of six against the 2.2 kHz
+  demodulator. The probe checks that the
   noise floor rises steeply through that region; the 4 s end may move once
   it is heard.
 
