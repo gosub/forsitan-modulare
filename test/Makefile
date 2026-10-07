@@ -46,7 +46,7 @@ rubigo_probe: rubigo_probe.cpp ../src/rubigo/rubigo.hpp ../src/rubigo/reasoned.h
 # level per pass across DECAY, FILTER and ABSORB, the TONES sweep, CV OUT and
 # INTERFERENCE, a fuzz, and `wav <dir>` to listen. Drives the engine header
 # alone; every command but `cpu` and `wav` exits nonzero on a failed check.
-venefica_probe: venefica_probe.cpp ../src/venefica/venefica.hpp
+venefica_probe: venefica_probe.cpp ../src/venefica/venefica.hpp ../src/venefica/glass.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 # One circle's laps (each SPIRAL times the last, the converging one ending at

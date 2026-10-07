@@ -14,6 +14,9 @@
 //   ./venefica_probe cv        CV OUT centres itself, INTERFERENCE stays +-5 V
 //   ./venefica_probe ritus     the envelope: HORA's cycle, FORMA's shapes, the
 //                              one-shot, CHAOS's spread, and the normalling
+//   ./venefica_probe glass     the magic squares, the family across TIME, a
+//                              setting's symbol kept and returned to, no
+//                              flicker at a bin's edge, casts, the dwell
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
 //   ./venefica_probe cpu       ns per sample at the shortest TIME
 //   ./venefica_probe wav <dir> scenes to listen to
@@ -21,6 +24,7 @@
 // Every command but `cpu` and `wav` exits nonzero on a failed check.
 
 #include "../src/venefica/venefica.hpp"
+#include "../src/venefica/glass.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -444,6 +448,119 @@ static int cmdRitus() {
     return failures ? 1 : 0;
 }
 
+// ----------------------------------------------------------------- glass
+
+static int cmdGlass() {
+    printf("magic squares\n");
+    for (int n = 3; n <= 9; n++) {
+        std::vector<int> m = glass::magicSquare(n);
+        int want = n * (n * n + 1) / 2;
+        bool ok = true;
+        std::vector<bool> seen(n * n + 1, false);
+        for (int v : m) {
+            if (v < 1 || v > n * n || seen[v]) ok = false;
+            else seen[v] = true;
+        }
+        int d1 = 0, d2 = 0;
+        for (int i = 0; i < n; i++) {
+            int r = 0, c = 0;
+            for (int j = 0; j < n; j++) {
+                r += m[i * n + j];
+                c += m[j * n + i];
+            }
+            ok = ok && r == want && c == want;
+            d1 += m[i * n + i];
+            d2 += m[i * n + n - 1 - i];
+        }
+        ok = ok && d1 == want && d2 == want;
+        printf("  %dx%d: %s\n", n, n, ok ? "magic" : "NOT magic");
+        check(ok, "every planetary square is magic");
+    }
+
+    printf("the family across TIME\n");
+    const float dims[glass::kStateDims] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+    int prevFam = -1;
+    bool ordered = true;
+    for (int i = 20; i >= 0; i--) {
+        glass::Chooser g;
+        g.update(i / 20.f, dims, false, 0.f);
+        if (i % 4 == 0) printf("  TIME %.2f: %s\n", i / 20.f, glass::kFamilyName[g.shown.family]);
+        if (g.shown.family < prevFam) ordered = false;
+        prevFam = g.shown.family;
+    }
+    check(ordered, "the families go from the heavens to the Goetia as TIME lengthens");
+
+    printf("a setting keeps its symbol, and a return brings it back\n");
+    {
+        glass::Chooser g;
+        g.update(0.6f, dims, false, 0.f);
+        glass::Symbol first = g.shown;
+        float other[glass::kStateDims] = {0.9f, 0.1f, 0.5f, 0.5f, 0.5f, 0.5f};
+        for (int i = 0; i < 100; i++) g.update(0.6f, other, false, 0.01f);
+        glass::Symbol moved = g.shown;
+        for (int i = 0; i < 100; i++) g.update(0.6f, dims, false, 0.01f);
+        glass::Chooser fresh;
+        fresh.update(0.6f, dims, false, 0.f);
+        printf("  first %u, moved %u, back %u, a fresh chooser %u\n", first.index, moved.index,
+               g.shown.index, fresh.shown.index);
+        check(g.shown == first && fresh.shown == first, "the same state shows the same symbol");
+        check(moved != first, "a different state shows another");
+    }
+
+    printf("no flicker at a bin's edge\n");
+    {
+        glass::Chooser g;
+        float edge[glass::kStateDims] = {0.5f, 1.f / 3.f, 0.5f, 0.5f, 0.5f, 0.5f};   // TONES on a bin edge
+        int changes = 0;
+        std::mt19937 rng(3);
+        std::uniform_real_distribution<float> jit(-0.01f, 0.01f);
+        for (int i = 0; i < 2000; i++) {
+            float d[glass::kStateDims];
+            for (int k = 0; k < glass::kStateDims; k++) d[k] = edge[k] + jit(rng);
+            changes += g.update(0.6f + jit(rng), d, false, 0.001f);
+        }
+        printf("  2000 updates with +-0.01 of noise on an edge: %d changes\n", changes);
+        check(changes == 1, "hysteresis holds a symbol against noise");
+    }
+
+    printf("casts, and the dwell\n");
+    {
+        glass::Chooser g;
+        g.update(0.6f, dims, false, 0.f);
+        glass::Symbol a = g.shown;
+        g.update(0.6f, dims, true, 1.f);
+        check(g.shown != a, "a cast shows a new symbol for the same state");
+        float other[glass::kStateDims] = {0.9f, 0.1f, 0.5f, 0.5f, 0.5f, 0.5f};
+        g.update(0.6f, other, false, 1.f);
+        g.update(0.6f, dims, false, 1.f);
+        check(g.shown == a, "moving away and back undoes the casts");
+        int changes = 0;
+        for (int i = 0; i < 1000; i++) changes += g.update(0.6f, dims, true, 0.001f);
+        printf("  a cast every ms for 1 s: %d changes (dwell %.2f s)\n", changes, glass::kDwell);
+        check(changes <= (int)(1.f / glass::kDwell) + 1, "no faster than the dwell");
+    }
+
+    printf("sigils: the seed picks the square, four to seven letters\n");
+    {
+        int hist[10] = {};
+        bool ok = true;
+        for (uint32_t s = 0; s < 700; s++) {
+            int n = 0;
+            glass::Drawing d = glass::sigil(glass::mix(s, 7u), &n);
+            hist[n]++;
+            size_t len = d.lines[0].size();
+            ok = ok && len >= 4 && len <= 7 && d.rings.size() == 1;
+            for (const glass::Point& p : d.lines[0]) ok = ok && std::fabs(p.x) < 1.f && std::fabs(p.y) < 1.f;
+        }
+        printf("  orders 3..9:");
+        for (int n = 3; n <= 9; n++) printf(" %d", hist[n]);
+        printf("\n");
+        check(ok, "every sigil has 4 to 7 letters, a start ring, and stays in the glass");
+        for (int n = 3; n <= 9; n++) check(hist[n] > 50, "every planet's square is used");
+    }
+    return failures ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ fuzz
 
 static int cmdFuzz() {
@@ -576,9 +693,10 @@ int main(int argc, char** argv) {
     if (cmd == "tones") return cmdTones();
     if (cmd == "cv") return cmdCv();
     if (cmd == "ritus") return cmdRitus();
+    if (cmd == "glass") return cmdGlass();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
     if (cmd == "wav" && argc > 2) return cmdWav(argv[2]);
-    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|fuzz|cpu|wav <dir>\n");
+    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|fuzz|cpu|wav <dir>\n");
     return 2;
 }
