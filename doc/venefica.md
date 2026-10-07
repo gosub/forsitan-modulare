@@ -261,5 +261,7 @@ follower does the first, and there is nothing to touch.
 
 ## CPU
 
-About 1.5% of one core at 48 kHz at noon, and up to 4.5% at the shortest
-**solve**, where the chip model runs 37 bit clocks per sample.
+About 1% of one core at 48 kHz at noon, and up to 3% at the shortest
+**solve**, where the chip model runs 37 bit clocks per sample. CV, **mora**,
+**fluxus** and the ritus can lengthen the delay but never shorten it past
+**solve**'s own end, 25 ms, so the CPU stays bounded however it is patched.

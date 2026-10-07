@@ -472,9 +472,19 @@ control orbiting the work like planets. So:
 
 ## CPU
 
-At 48 kHz, one core: 4.5% at the shortest TIME (37 bit ticks a sample,
-each with three demodulators), 1.4% at noon, 1.1% at the longest. The
-short end is the cost of modelling the chip by the bit.
+At 48 kHz, one core (the probe, -O2): 2.7% at the shortest TIME (37 bit
+ticks a sample, each with three demodulators), 1.1% at noon, 1.0% at the
+longest. The short end is the cost of modelling the chip by the bit.
+
+The first build measured 3.9% there, and the user saw 10% and more in Rack
+with TIME high. Two causes. The delay could be pushed under the knob's 25 ms
+end by CV, mora, fluxus or the ritus, down to a 12.5 ms clamp: twice the
+clock, twice the ticks. The clamp is now the knob's end. And each tick
+chose the DAC level with `bit ? +l : -l`, four times, on bits that are
+close to random, so half the branches were mispredicted; the tick is now
+branch-free (the feedback is `copysign(l, i2)`, the taps read a two-entry
+table) and the integrators' leak, 0.9999 a tick, is applied once a sample.
+Together, a third less at the short end and no way to double it.
 
 ## Left out of v1
 
