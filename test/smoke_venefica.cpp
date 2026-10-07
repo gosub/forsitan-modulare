@@ -2,10 +2,12 @@
 // See smoke_harness.hpp for the shared scaffolding and CSV format.
 //
 // The engine is measured by venefica_probe, which needs no Rack. These are
-// the module's own checks: it plays by itself, it is silent with the tones
-// down and nothing in, IN passes at unity and sums with the tones rather
-// than replacing them, SUB is normalled to TIME MOD and a cable breaks it,
-// BLEND's combo, NaN at every input, a sample rate change, and the lights.
+// the module's own checks: it plays by itself, it is silent with ignis down
+// and nothing in, prima passes at unity and sums with the tones rather than
+// replacing them, umbra is normalled to fluxus and a cable breaks it,
+// coniunctio's combo, the ritus normalled to an empty jack, invoca's button
+// and jack in one-shot, the glass moving with the state and the casts, NaN
+// at every input, a sample rate change, and the lights.
 
 #include "smoke_harness.hpp"
 #include "../src/venefica.cpp"
@@ -18,9 +20,9 @@ static void connect(Venefica& m, int input, float v) {
 static Stats run(Venefica& m, long& fr, long n, long skip = 0, float (*in)(long) = nullptr) {
     Stats s;
     for (long i = 0; i < n; i++) {
-        if (in) m.inputs[Venefica::IN_INPUT].setVoltage(in(fr));
+        if (in) m.inputs[Venefica::PRIMA_INPUT].setVoltage(in(fr));
         m.process(makeArgs(fr++));
-        if (i >= skip) s.add(m.outputs[Venefica::OUT_OUTPUT].getVoltage());
+        if (i >= skip) s.add(m.outputs[Venefica::LAPIS_OUTPUT].getVoltage());
     }
     return s;
 }
@@ -39,7 +41,7 @@ static void testDefaults() {
 // Tones down, nothing in: what is left is the chip's own floor.
 static void testSilence() {
     Venefica m; long fr = 0;
-    m.params[Venefica::CONSTANT_PARAM].setValue(0.f);
+    m.params[Venefica::IGNIS_PARAM].setValue(0.f);
     Stats s = run(m, fr, 48000 * 2, 48000);
     report("venefica", "silence_rms", s.rms(), s.rms() < 0.01);
 }
@@ -47,9 +49,9 @@ static void testSilence() {
 // IN alone, all dry, LEVEL at noon: unity.
 static void testInputUnity() {
     Venefica m; long fr = 0;
-    m.params[Venefica::CONSTANT_PARAM].setValue(0.f);
-    m.params[Venefica::BLEND_PARAM].setValue(0.f);
-    connect(m, Venefica::IN_INPUT, 0.f);
+    m.params[Venefica::IGNIS_PARAM].setValue(0.f);
+    m.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
+    connect(m, Venefica::PRIMA_INPUT, 0.f);
     Stats s = run(m, fr, 48000, 24000, sine220);
     float want = 2.f / std::sqrt(2.f);
     report("venefica", "input_unity_rms", s.rms(), std::fabs(s.rms() - want) < 0.02 * want);
@@ -58,16 +60,16 @@ static void testInputUnity() {
 // Patching IN adds to the tones; it does not replace them.
 static void testInputSums() {
     Venefica a; long fa = 0;
-    a.params[Venefica::BLEND_PARAM].setValue(0.f);
+    a.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     Stats tones = run(a, fa, 48000, 24000);
     Venefica b; long fb = 0;
-    b.params[Venefica::BLEND_PARAM].setValue(0.f);
-    connect(b, Venefica::IN_INPUT, 0.f);
+    b.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
+    connect(b, Venefica::PRIMA_INPUT, 0.f);
     Stats both = run(b, fb, 48000, 24000, sine220);
     report("venefica", "input_sums_with_tones", both.rms() / tones.rms(), both.rms() > 1.1 * tones.rms());
     Venefica c; long fc = 0;
-    c.params[Venefica::BLEND_PARAM].setValue(0.f);
-    connect(c, Venefica::IN_INPUT, 0.f);
+    c.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
+    connect(c, Venefica::PRIMA_INPUT, 0.f);
     Stats silentIn = run(c, fc, 48000, 24000);
     report("venefica", "patched_silent_in_keeps_tones", silentIn.rms() / tones.rms(),
            std::fabs(silentIn.rms() / tones.rms() - 1.0) < 0.02);
@@ -76,9 +78,9 @@ static void testInputSums() {
 // TIME MOD reads SUB with nothing patched; a cable at 0 V stops it.
 static float delaySpread(bool patch) {
     Venefica m; long fr = 0;
-    m.params[Venefica::TONIC_PARAM].setValue(0.2f);
-    m.params[Venefica::TIME_MOD_PARAM].setValue(1.f);
-    if (patch) connect(m, Venefica::TIME_MOD_INPUT, 0.f);
+    m.params[Venefica::SOL_PARAM].setValue(0.2f);
+    m.params[Venefica::FLUXUS_PARAM].setValue(1.f);
+    if (patch) connect(m, Venefica::FLUXUS_INPUT, 0.f);
     float lo = 1e9f, hi = 0.f;
     for (long i = 0; i < 48000; i++) {
         m.process(makeArgs(fr++));
@@ -98,10 +100,10 @@ static void testTimeModNormal() {
 // BLEND patched at 0 V is all dry whatever the knob says.
 static void testBlendCombo() {
     Venefica m; long fr = 0;
-    m.params[Venefica::CONSTANT_PARAM].setValue(0.f);
-    m.params[Venefica::BLEND_PARAM].setValue(1.f);
-    connect(m, Venefica::BLEND_INPUT, 0.f);
-    connect(m, Venefica::IN_INPUT, 0.f);
+    m.params[Venefica::IGNIS_PARAM].setValue(0.f);
+    m.params[Venefica::CONIUNCTIO_PARAM].setValue(1.f);
+    connect(m, Venefica::CONIUNCTIO_INPUT, 0.f);
+    connect(m, Venefica::PRIMA_INPUT, 0.f);
     Stats s = run(m, fr, 48000, 24000, sine220);
     float want = 2.f / std::sqrt(2.f);
     report("venefica", "blend_cv_zero_is_dry", s.rms(), std::fabs(s.rms() - want) < 0.02 * want);
@@ -119,22 +121,23 @@ static void testNan() {
     report("venefica", "nan_inputs_nans", s.nans, s.nans == 0);
 }
 
-// At 96 kHz with DECAY full, TIME short and audio-rate TIME UNITY: finite
-// and within the rails.
+// At 96 kHz with circulatio full, solve short and audio-rate CV into solve:
+// finite and within the rails.
 static void testSampleRate() {
     Venefica m; long fr = 0;
     Module::SampleRateChangeEvent e;
     e.sampleRate = 96000.f;
     e.sampleTime = 1.f / 96000.f;
     m.onSampleRateChange(e);
-    m.params[Venefica::DECAY_PARAM].setValue(1.f);
-    m.params[Venefica::TIME_PARAM].setValue(0.9f);
-    m.inputs[Venefica::TIME_UNITY_INPUT].channels = 1;
+    m.params[Venefica::CIRCULATIO_PARAM].setValue(1.f);
+    m.params[Venefica::SOLVE_PARAM].setValue(0.9f);
+    m.params[Venefica::SOLVE_ATV_PARAM].setValue(1.f);
+    m.inputs[Venefica::SOLVE_INPUT].channels = 1;
     Stats s;
     for (long i = 0; i < 96000 * 2; i++) {
-        m.inputs[Venefica::TIME_UNITY_INPUT].setVoltage(5.f * std::sin(i * 0.01f));
+        m.inputs[Venefica::SOLVE_INPUT].setVoltage(5.f * std::sin(i * 0.01f));
         m.process(makeArgs(fr++));
-        s.add(m.outputs[Venefica::OUT_OUTPUT].getVoltage());
+        s.add(m.outputs[Venefica::LAPIS_OUTPUT].getVoltage());
     }
     report("venefica", "sr96k_nans", s.nans, s.nans == 0);
     report("venefica", "sr96k_peak", s.peak, s.peak <= 10.f);
@@ -143,14 +146,14 @@ static void testSampleRate() {
 // The two lights stay in 0..1 and light on a moving patch.
 static void testLights() {
     Venefica m; long fr = 0;
-    m.params[Venefica::TONIC_PARAM].setValue(0.15f);
-    m.params[Venefica::TIME_MOD_PARAM].setValue(0.2f);
-    m.params[Venefica::DECAY_PARAM].setValue(0.7f);
+    m.params[Venefica::SOL_PARAM].setValue(0.15f);
+    m.params[Venefica::FLUXUS_PARAM].setValue(0.2f);
+    m.params[Venefica::CIRCULATIO_PARAM].setValue(0.7f);
     float cvMax = 0.f, inMax = 0.f, lo = 0.f, hi = 0.f;
     for (long i = 0; i < 48000 * 4; i++) {
         m.process(makeArgs(fr++));
-        float a = m.lights[Venefica::CV_LIGHT].getBrightness();
-        float b = m.lights[Venefica::INTERF_LIGHT].getBrightness();
+        float a = m.lights[Venefica::SPIRITUS_LIGHT].getBrightness();
+        float b = m.lights[Venefica::OMEN_LIGHT].getBrightness();
         cvMax = std::max(cvMax, a);
         inMax = std::max(inMax, b);
         lo = std::min(lo, std::min(a, b));
@@ -161,5 +164,79 @@ static void testLights() {
     report("venefica", "interf_light_lit", inMax, inMax > 0.2f);
 }
 
+// An empty essentia jack reads the ritus through its attenuverter: the
+// tones' state follows it; a cable at 0 V stops it.
+static void testRitusNormal() {
+    for (int patch = 0; patch < 2; patch++) {
+        Venefica m; long fr = 0;
+        m.params[Venefica::ESSENTIA_PARAM].setValue(0.f);
+        m.params[Venefica::ESSENTIA_ATV_PARAM].setValue(1.f);
+        m.params[Venefica::HORA_PARAM].setValue(venefica::horaKnob(0.1f));
+        if (patch) connect(m, Venefica::ESSENTIA_INPUT, 0.f);
+        float lo = 1.f, hi = 0.f, rmax = 0.f;
+        for (long i = 0; i < 24000; i++) {
+            m.process(makeArgs(fr++));
+            lo = std::min(lo, m.engine.state.tones);
+            hi = std::max(hi, m.engine.state.tones);
+            rmax = std::max(rmax, m.outputs[Venefica::RITUS_OUTPUT].getVoltage());
+        }
+        if (patch) report("venefica", "ritus_cable_breaks_normal", hi - lo, hi - lo < 1e-4f);
+        else {
+            report("venefica", "ritus_moves_empty_jack", hi - lo, hi - lo > 0.7f);
+            report("venefica", "ritus_out_reaches_vis", rmax, rmax > 7.9f);
+        }
+    }
+}
+
+// Semel: nothing until invoca, by the button or the jack; one cycle each.
+static void testInvoca() {
+    Venefica m; long fr = 0;
+    m.params[Venefica::ORBIS_PARAM].setValue(0.f);
+    m.params[Venefica::HORA_PARAM].setValue(venefica::horaKnob(0.1f));
+    connect(m, Venefica::INVOCA_INPUT, 0.f);
+    float idle = 0.f, button = 0.f, jack = 0.f;
+    for (long i = 0; i < 48000; i++) {
+        m.params[Venefica::INVOCA_PARAM].setValue(i >= 12000 && i < 12100 ? 1.f : 0.f);
+        m.inputs[Venefica::INVOCA_INPUT].setVoltage(i >= 36000 && i < 36100 ? 10.f : 0.f);
+        m.process(makeArgs(fr++));
+        float v = m.outputs[Venefica::RITUS_OUTPUT].getVoltage();
+        if (i < 12000) idle = std::max(idle, v);
+        else if (i < 24000) button = std::max(button, v);
+        else if (i >= 36000) jack = std::max(jack, v);
+    }
+    report("venefica", "semel_idle", idle, idle == 0.f);
+    report("venefica", "invoca_button", button, button > 7.9f);
+    report("venefica", "invoca_jack", jack, jack > 7.9f);
+}
+
+// The glass follows the state: a different solve shows another family, the
+// casts of a looping ritus change the symbol, and a return to the first
+// setting with the ritus stopped shows the first symbol again.
+static void testGlass() {
+    Venefica m; long fr = 0;
+    m.params[Venefica::ORBIS_PARAM].setValue(0.f);     // no casts yet
+    for (long i = 0; i < 4800; i++) m.process(makeArgs(fr++));
+    uint64_t first = m.symbol.load();
+    m.params[Venefica::SOLVE_PARAM].setValue(0.f);
+    for (long i = 0; i < 24000; i++) m.process(makeArgs(fr++));
+    uint64_t deep = m.symbol.load();
+    report("venefica", "glass_goetia_at_long_solve", double(deep >> 32), (deep >> 32) == venefica::glass::GOETIA);
+    m.params[Venefica::SOLVE_PARAM].setValue(0.5f);
+    for (long i = 0; i < 24000; i++) m.process(makeArgs(fr++));
+    report("venefica", "glass_returns_with_the_state", double(m.symbol.load() == first), m.symbol.load() == first);
+    m.params[Venefica::ORBIS_PARAM].setValue(1.f);
+    m.params[Venefica::HORA_PARAM].setValue(venefica::horaKnob(0.25f));
+    int changes = 0;
+    uint64_t last = m.symbol.load();
+    for (long i = 0; i < 48000; i++) {
+        m.process(makeArgs(fr++));
+        if (m.symbol.load() != last) {
+            changes++;
+            last = m.symbol.load();
+        }
+    }
+    report("venefica", "glass_casts_per_second", changes, changes >= 3 && changes <= 5);
+}
+
 SMOKE_MAIN(testDefaults, testSilence, testInputUnity, testInputSums, testTimeModNormal,
-           testBlendCombo, testNan, testSampleRate, testLights)
+           testBlendCombo, testRitusNormal, testInvoca, testGlass, testNan, testSampleRate, testLights)
