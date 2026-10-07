@@ -1,6 +1,7 @@
 # venefica - design doc
 
-Status: engine built 2026-10-07, module pending. The module follows this
+Status: built 2026-10-07, first audition the same day; second pass
+("witchcraft": the glass, the ritus, the names) in progress. The module follows this
 doc, `doc/venefica.md` is the manual, `src/venefica/venefica.hpp` the engine,
 and `test/venefica_probe` measures what is claimed here. Where building it
 changed a decision, the doc says what was decided and why.
@@ -257,15 +258,149 @@ ceiling, and that ceiling is under ±10 V by construction.
 
 ## Controls and jacks
 
-Knobs: TONIC, FINE, TONES (+ATV), TONIC MOD, CONSTANT, INTERF, ACT ATV,
-LEVEL, TIME, TIME FINE, TIME MOD, TIME ATV, DECAY, FILTER (+ATV),
-ABSORB (+ATV), BLEND.
+The second pass (below) renames every control. In engine terms:
 
-In: V/OCT, TONES CV, TONIC MOD, ACT CV, IN, TIME MOD (normalled to SUB),
-TIME CV, TIME UNITY (10 V the whole range, no attenuator), DECAY CV,
-FILTER CV, ABSORB CV, BLEND CV.
+Knobs: TONIC, FINE, TONES, TONIC MOD, CONSTANT, INTERF, LEVEL, TIME, TIME
+FINE, TIME MOD, DECAY, FILTER, ABSORB, BLEND; an attenuverter each for
+TONES, ACT, TIME, DECAY, FILTER, ABSORB; the ritus: HORA, FORMA, CHAOS, VIS,
+ORBIS (loop / once), INVOCA (a button).
 
-Out: CORE, SUB, CV OUT, INTERFERENCE, OUT.
+In: V/OCT, TONES, TONIC MOD, ACT, IN, TIME MOD (normalled to SUB), TIME,
+DECAY, FILTER, ABSORB (those six normalled to the ritus), BLEND, INVOCA.
+
+Out: CORE, SUB, CV OUT, INTERFERENCE, RITUS, OUT.
+
+TIME UNITY is gone. Bruxa has it because a hardware attenuverter rarely
+reaches exactly unity, so a full-scale input with no attenuator is a jack of
+its own. Here the TIME attenuverter at full is already exactly 10 V the
+whole knob, so the jack said nothing the other one did not.
+
+## Witchcraft (second pass, 2026-10-07)
+
+After the first audition the user asked for the module to look like what it
+is: a "witchcraft" module. Their brief: a screen in the middle showing a
+different symbol each time, not necessarily rectangular; symbols from
+witchcraft, runes, alchemy, the zodiac and the 72 seals of the Lesser Key of
+Solomon; the symbol depending on the parameters (so CV moves it) or on a
+change of sound; knobs radially around the screen; an internal modulator, an
+envelope with duration, curve, instability and amplitude, looping or one
+shot, with a button; esoteric names on the panel, explained in the manual and
+the tooltips; and the bottom row of jacks lower.
+
+### The glass
+
+A round scrying glass in the middle of the panel, drawn in code: black, a
+thin rim, and one symbol at a time in the house yellow, fading in when it is
+summoned and dissolving when it is replaced (300 ms each way). Round because
+the seals are round, and because a ring of knobs wants a centre.
+
+### The symbols, and where they come from
+
+| family | count | source |
+|--------|-------|--------|
+| the heavens: zodiac and planets | 23 | Noto Sans Symbols (OFL 1.1), outlines baked to SVG |
+| alchemy | 116 | Noto Sans Symbols, the Unicode alchemical block |
+| runes: the Elder Futhark | 24 | Noto Sans Runic (OFL 1.1) |
+| geomancy | 16 | drawn in code: four rows of one or two dots |
+| the I Ching | 64 | drawn in code: six broken or whole lines |
+| sigils | any | drawn in code, traced on a planetary magic square (below) |
+| the Goetia | 72 | the seals of the 1904 Mathers/Crowley *Goetia*, traced with potrace |
+
+The seals are the 72 numbered files on Wikimedia Commons ("Ars Goetia
+sigils"), each tagged public domain: 71 extracted from the 1904 edition,
+Decarabia (69) from the 1916 De Laurence edition, which the Commons series
+uses where the 1904 scan was missing. Where the book gives two seals for a
+spirit (Paimon, Beleth, Bathin, Bune, Vepar, Vual, Seere) the first is used.
+fromoldbooks.org has better scans, but asks that they not be redistributed
+without permission; the Commons files carry no such request.
+`tools/panels/gen_venefica_symbols.py` fetches all of it into a cache,
+traces and bakes, and writes `res/venefica/`, with the OFL beside the
+glyphs it came from.
+
+A **sigil** is made the way the grimoires make them: a name's letters are
+numbers, the numbers are cells of a planetary magic square (the kameas of
+Saturn 3x3 to the Moon 9x9), and the sigil is the line through those cells,
+a small circle at its start and a bar across its end. Here the "name" is the
+state of the knobs, so a setting has a sigil of its own.
+
+### What summons a symbol
+
+The **family** follows TIME, from the clean end to the avalanche: the
+heavens at the shortest times, then alchemy, runes, geomancy, the I Ching,
+sigils, and the Goetia where the chip breaks down into noise. Seven regions
+of TIME's travel, CV included.
+
+The **symbol** within the family is a function of the state: TONIC, TONES,
+ACT, DECAY, FILTER and ABSORB as they reach the engine (CV included), each
+quantised with hysteresis, hashed. Return to a setting and its symbol
+returns. A change is held for at least 150 ms so a sweep does not flicker.
+
+Each start of the ritus **casts**: the same state, a new symbol from its
+family, until the state moves.
+
+### The ritus
+
+The internal modulator, a looping or one-shot envelope:
+
+- **HORA**: the length of one cycle, 5 ms to 30 s.
+- **FORMA**: the shape, a continuum: left an instant attack and an
+  exponential fall (a strike), centre a straight rise and fall, right a slow
+  swell and an instant cut (a reversed strike).
+- **CHAOS**: instability. Each cycle draws its own length (up to 1.5 octaves
+  either way), shape and height, and a random offset for each destination.
+- **VIS**: its height, 0 to 8 V at RITUS.
+- **ORBIS**: loop, or once.
+- **INVOCA**: a button and a trigger input. Once: fire; looping: restart.
+
+It is **normalled** to the six CV inputs with attenuverters: TONES, ACT,
+TIME, DECAY, FILTER, ABSORB. With a jack empty its trimpot reads the ritus
+plus that destination's own CHAOS offset, so each trimpot is how much the
+rite moves that stage, and CHAOS reaches "any other of the parameters". All
+trimpots at zero (the default) and the ritus does nothing until asked.
+DECAY gains an attenuverter for this; on Bruxa its CV is direct.
+
+### The names
+
+Latin, as the plugin is: the alchemists' operations for the loop, the
+planets and elements for the source. The tooltip gives the plain name
+first.
+
+| panel | is |
+|-------|----|
+| sol | TONIC |
+| luna | FINE |
+| scala | V/OCT |
+| essentia | TONES |
+| mercurius | TONIC MOD (the trimpot and jack beside *sol*) |
+| ignis | ACT (activation) |
+| daemon | INTERF (the experiment into the tones' level) |
+| prima | IN (*materia prima*), and its level trimpot |
+| solve | TIME (*solve et coagula*: dissolve) |
+| mora | TIME FINE (a delay, a pause) |
+| fluxus | TIME MOD |
+| circulatio | DECAY (the alchemists' repeated distillation) |
+| separatio | FILTER |
+| terra | ABSORB ("absorbed into the earth") |
+| coniunctio | BLEND |
+| lapis | OUT (the stone, the work's result) |
+| anima | CORE |
+| umbra | SUB |
+| spiritus | CV OUT |
+| omen | INTERFERENCE |
+| ritus | the envelope, its section and its output |
+| hora, forma, chaos, vis | its length, shape, instability, height |
+| orbis / semel | loop / once |
+| invoca | its button and trigger |
+
+### The layout
+
+The six stages on a hexagon around the glass, at its vertices: *sol* and
+*essentia* (the source) upper left and left, *solve*, *circulatio*,
+*separatio*, *terra* round the rest in the order the signal takes. Each
+stage's attenuverter sits on an inner ring between its knob and the glass,
+on the same radius. The source's small knobs stand in a column on the left,
+the ritus in a column on the right, and the jacks in two rows along the
+bottom, as low as the screws and the logo allow.
 
 ## CPU
 
