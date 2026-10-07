@@ -54,8 +54,8 @@ are **mercurius**.
 
 Every other control orbits the work. **fluxus** and its jack sit between
 **essentia** and **solve**, **luna** and **mora** in the gaps beside them.
-**scala** carries **sol**'s spoke on to the left edge, **prima** carries
-**circulatio**'s on to the right. In the lower gaps are two small systems,
+**scala** and **prima** sit in the top corners. In the lower gaps are two
+small systems,
 mirrored: **ignis** with its trimpot, its jack and **daemon** around it on
 the left, **coniunctio** with its jack and **prima**'s level trimpot on the
 right.
@@ -66,9 +66,10 @@ trigger jack at the bottom, **vis**, and **orbis**, a lit latch (lit:
 looping; dark: once). The trimpots carry no labels; their tooltips name
 them.
 
-The outputs ride two yellow arcs around the bottom corners: **anima**,
-**umbra** and **ritus** on the left, **lapis**, **spiritus** and **omen**
-on the right. Every name on the panel is bent around what it names.
+The outputs sit on two white badges below the work, either side of
+**invoca**, each bent along a circle round the glass: **ritus**, **umbra**
+and **anima** on the left, **lapis**, **spiritus** and **omen** on the
+right. Every name on the panel is bent around what it names.
 
 ## The glass
 

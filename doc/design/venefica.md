@@ -412,18 +412,24 @@ tooltips are enough) with its jack at a cardinal point, and every other
 control orbiting the work like planets. So:
 
 - **the planets**: fluxus and its jack in the top gap, luna and mora in the
-  upper gaps, scala and prima carrying the two horizontal spokes on to the
-  edges, and two mirrored systems in the lower gaps (ignis, big, with its
+  upper gaps, scala and prima in the top corners, and two mirrored systems
+  in the lower gaps (ignis, big, with its
   trimpot, jack and daemon; coniunctio, big, with its jack and prima's
   level), each moon 14 mm from its planet
 - **invoca**: the bezel button at the centre, six satellites 10 mm out at
   60 degree steps, echoing the hexagram: hora, forma, chaos, the trigger
   jack (south), vis, and orbis, which became a lit latch button, since a
   toggle switch does not sit in a ring
-- **the arcs**: quarter rings around the bottom corners (13 to 34.5 mm from
-  the corner, wrapping the screw), the jacks at 25 mm on 15, 45 and 75
-  degrees, the long *spiritus* in the middle slot, the LEDs inside the arc
-  under their jacks
+- **the output badges**: first built as yellow quarter rings around the
+  bottom corners; the user wanted the house's white badges instead, rounded
+  rectangles bent the other way, along a circle round the glass, not edge
+  to edge. So two badges below the work, either side of invoca: the jacks
+  on a circle of 64 mm round the glass at 14 degree steps (108/122/136 on
+  the left, 72/58/44 on the right), each name under its jack, the badge
+  from 6 mm inside that circle to past the names, 7 mm past the outer
+  jacks, corners rounded at 2 mm. The long *spiritus* takes the middle slot.
+- **the width**: with scala and prima moved from the ends of the horizontal
+  spokes to the top corners the panel came down from 28 to 26 HP
 - **the labels**: OCR-A bent around each element by
   `tools/panels/gen_venefica_panel.py`, upright either way (standing out
   over the top, hanging in underneath). The labels are not @layout
