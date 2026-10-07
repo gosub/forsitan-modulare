@@ -1,7 +1,8 @@
 # venefica - design doc
 
 Status: built 2026-10-07, first audition the same day; second pass
-("witchcraft": the glass, the ritus, the names) in progress. The module follows this
+("witchcraft": the glass, the ritus, the names, 28HP) built the same day,
+audition pending. The module follows this
 doc, `doc/venefica.md` is the manual, `src/venefica/venefica.hpp` the engine,
 and `test/venefica_probe` measures what is claimed here. Where building it
 changed a decision, the doc says what was decided and why.

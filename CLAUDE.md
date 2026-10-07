@@ -254,7 +254,7 @@ chain. Each module is a self-contained `src/<name>.cpp`:
 | nodi | continuous-time sequencer (Discrete Map clone: eight RISE/OFF/FALL thresholds on X pick a stage, POS/LEN sliders, internal ramp normalled to X, crossings found inside the sample, polyBLEP steps with one sample of latency, poly X; A/B/C expander built in: group gates, threshold CV, sequential switch; setups, presets and transforms in the menu) | 121.92mm (24HP) |
 | rubigo | digital percussion voice + generative sequencer (Metal Fetishist clone built from DaisySP blocks, knob laws measured against the hardware's Preset Book video: osc + noise/ext into LP/HP Svf, overdrive/decimator, clipping VCA, three AdEnv decays; SKIPS + STEP MOD random generators locked by STEPS, skipped steps hold the value; external clock ratios; effect / Mod assign menus; reasoned random from five archetypes, also on Ctrl-R) | 101.6mm (20HP) |
 | spira | looper of grains (circles loop off the input line while it plays on; SPIRAL scales each lap, TAPE by speed or by cutting, FADE/TONE per first-lap length so inward spirals end in a pitch; laps are grains: SHAPE, SOFT, fwd/ping-pong/rev, JITTER; RATE/BIRTH + SKIPS (never the button), REACH, HOLD loops the last LINE s; 8 circles shown on an RGB ring over SPIRAL, brightness = level, colour = spiral; SPREAD a balance; MIX + circles LEVEL -12..+12 dB, output limited to 8 V or saturated (menu); TURN + V/oct outs, 8-channel poly, one per circle) | 132.08mm (26HP) |
-| venefica | Bruxa + Strega Tones (triangle-core oscillator morphing tri/saw/pulse+sub/fold, activation with the loop's audio as interference, into a one-bit PT2399 model read at three golden-ratio taps; TIME past the datasheet into the noise avalanche, filter LP + absorb resonant HP per tap, decay to self-oscillation; CV out = self-centring envelope, interference = tap-envelope comparator) | 121.92mm (24HP) |
+| venefica | Bruxa + Strega Tones as a witchcraft module (triangle-core oscillator morphing tri/saw/pulse+sub/fold into a one-bit PT2399 model read at three golden-ratio taps, filter LP + absorb resonant HP per tap, decay to self-oscillation; the ritus, an envelope normalled to the six attenuverted CVs, with chaos; a round scrying glass drawn in code showing a symbol per quantised state: heavens/alchemy/runes from Noto (OFL), geomancy/I Ching/kamea sigils in code, the 72 Goetia seals traced from public-domain scans; Latin panel names, stages on a hexagram) | 142.24mm (28HP) |
 
 ## limen module
 
@@ -461,7 +461,15 @@ global pip install):
   leaders from the destination switch to its three labels (same `svg=`
   hook), `gen_spira_panel.py`, the standard panel over a faint nautilus
   cross-section (a log spiral growing threefold per whorl, septa, siphuncle;
-  its `svg=` header makes the editor rerun it on save), and
+  its `svg=` header makes the editor rerun it on save),
+  `gen_venefica_panel.py`, the standard panel over an engraved hexagram,
+  the spokes and the glass's rim (same `svg=` hook; the glass itself is
+  drawn in code at the centre both files name), `gen_venefica_symbols.py`,
+  which writes `res/venefica/`: Noto glyph outlines and the Goetia seals
+  fetched from Wikimedia Commons and traced with potrace (pass
+  `--potrace "nix shell --extra-experimental-features 'nix-command flakes'
+  nixpkgs#potrace --command potrace"`; it checks every seal is public
+  domain), and
   `gen_pellicula_panel.py`, generates `res/pellicula.svg`
   (background art for the matrix panel; widgets are placed in code).
 - `tools/release/` - `sync_version.py`, repoints every `manualUrl` /

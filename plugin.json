@@ -467,7 +467,7 @@
     {
       "slug": "venefica",
       "name": "venefica",
-      "description": "Strega Tones into Bruxa's Time/Filter experiment: a crushed PT2399 loop with filters inside.",
+      "description": "Bruxa's PT2399 Time/Filter loop fed by the Strega Tones, a ritus envelope, and a scrying glass.",
       "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.0/doc/venefica.md",
       "tags": [
         "Delay",
