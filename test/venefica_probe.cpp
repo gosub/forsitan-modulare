@@ -1,8 +1,9 @@
 // venefica_probe - measurement and audition harness for the venefica engine.
 // It drives src/venefica/venefica.hpp directly and needs no Rack.
 //
-//   ./venefica_probe time      TIME's law, and an impulse's three taps landing
-//                              at 0.382, 0.618 and 1 of the delay
+//   ./venefica_probe time      TIME's law, the floor CV cannot push it under,
+//                              and an impulse's three taps landing at 0.382,
+//                              0.618 and 1 of the delay
 //   ./venefica_probe noise     the chip's own noise floor across TIME: it must
 //                              rise as the clock falls, steeply below noon
 //   ./venefica_probe decay     the level per pass across DECAY: zero repeats
@@ -80,6 +81,28 @@ static int cmdTime() {
     check(std::fabs(timeSeconds(0.f) - kTimeLong) < 1e-3f, "CCW is the longest");
     check(std::fabs(timeKnob(timeSeconds(0.3f)) - 0.3f) < 1e-4f, "timeKnob inverts timeSeconds");
 
+    {
+        // everything pushing the clock up at once: it stops at the knob's end,
+        // since the chip costs a tick per bit
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c = effectOnly();
+        c.time = 1.f;
+        c.timeFine = 1.f;
+        c.timeAtv = 1.f;
+        c.timeCv = 10.f;
+        c.patched[DEST_TIME] = true;
+        c.timeMod = 1.f;
+        float shortest = 1e9f;
+        for (int i = 0; i < 4800; i++) {
+            c.timeModIn = 5.f * std::sin(i * 0.3f);
+            c.timeModPatched = true;
+            e.process(c, 0.f);
+            shortest = std::min(shortest, e.probe.seconds);
+        }
+        printf("  every CV pushing short: %.1f ms\n", shortest * 1000.f);
+        check(shortest >= kTimeShort - 1e-6f, "nothing pushes the delay below the knob's own end");
+    }
     printf("taps: an impulse at TIME 0.5\n");
     Engine e;
     e.setSampleRate(SR);

@@ -60,7 +60,10 @@ constexpr float kTapHpHz = 300.f;          // the short tap's
 // TIME, as a delay: CW short, CCW long, exponential in the clock.
 constexpr float kTimeShort = 0.025f;       // seconds, knob full CW
 constexpr float kTimeLong = 4.f;           // seconds, knob full CCW
-constexpr float kTimeMin = 0.0125f;        // clamp with every CV added
+// The clamp with every CV added. Never shorter than the knob's own end: the
+// chip costs a tick per bit, so a delay half as long is twice the CPU, and
+// CV, mora, fluxus or the ritus pushing it to 12.5 ms put the module at 10%.
+constexpr float kTimeMin = kTimeShort;
 constexpr float kTimeMax = 8.f;
 constexpr float kFineOct = 0.5f;           // TIME FINE, octaves of clock each way
 constexpr float kTimeModOct = 1.f;         // TIME MOD at full, octaves per 5 V
