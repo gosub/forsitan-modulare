@@ -160,6 +160,52 @@ def seal_sources(cache):
     return res
 
 
+def absolute(d, tf):
+    """potrace's relative path, resolved to absolute M/C/L/Z through `tf`.
+
+    potrace writes `m`, `c` and `l` relative, with each subpath after a `z`
+    starting relative to the previous subpath's start, as the SVG spec says.
+    NanoSVG does not read it so, and every hole lands in the wrong place;
+    absolute coordinates leave nothing to read."""
+    toks = re.findall(r'[MmCcLlZz]|-?[0-9.]+', d)
+    out, i, cmd = [], 0, None
+    cx = cy = sx = sy = 0.0
+
+    def pt(x, y):
+        X, Y = tf(x, y)
+        return f'{X:.3f} {Y:.3f}'
+    while i < len(toks):
+        t = toks[i]
+        if t in 'MmCcLlZz':
+            cmd = t
+            i += 1
+            if cmd in 'Zz':
+                out.append('Z')
+                cx, cy = sx, sy
+                continue
+        rel = cmd.islower()
+        if cmd in 'Mm':
+            x, y = float(toks[i]), float(toks[i + 1])
+            i += 2
+            cx, cy = (cx + x, cy + y) if rel else (x, y)
+            sx, sy = cx, cy
+            out.append('M' + pt(cx, cy))
+            cmd = 'l' if rel else 'L'      # further pairs are lines
+        elif cmd in 'Ll':
+            x, y = float(toks[i]), float(toks[i + 1])
+            i += 2
+            cx, cy = (cx + x, cy + y) if rel else (x, y)
+            out.append('L' + pt(cx, cy))
+        elif cmd in 'Cc':
+            v = [float(t) for t in toks[i:i + 6]]
+            i += 6
+            if rel:
+                v = [v[0] + cx, v[1] + cy, v[2] + cx, v[3] + cy, v[4] + cx, v[5] + cy]
+            out.append('C' + pt(v[0], v[1]) + ' ' + pt(v[2], v[3]) + ' ' + pt(v[4], v[5]))
+            cx, cy = v[4], v[5]
+    return ' '.join(out)
+
+
 def trace_seals(cache, potrace, outdir):
     os.makedirs(outdir, exist_ok=True)
     src = seal_sources(cache)
@@ -176,23 +222,25 @@ def trace_seals(cache, potrace, outdir):
     # one potrace run for all of them: a nix shell costs seconds to enter
     traced = os.path.join(sdir, 'traced')
     os.makedirs(traced, exist_ok=True)
-    cmd = shlex.split(potrace) + ['-s', '-t', '6', '-O', '0.6', '-a', '1.0', '--flat']
+    cmd = shlex.split(potrace) + ['-s', '-t', '6', '-O', '0.6', '-a', '1.0']
     for n, pbm in pbms:
         subprocess.run(cmd + ['-o', os.path.join(traced, f'{n:02d}.svg'), pbm], check=True)
     for n, _ in pbms:
         text = open(os.path.join(traced, f'{n:02d}.svg')).read()
         vb = [float(v) for v in re.search(r'viewBox="([^"]+)"', text).group(1).split()]
-        tr = re.search(r'<g transform="([^"]+)"', text).group(1)
+        tr = re.search(r'<g transform="translate\(([^,]+),([^)]+)\) scale\(([^,]+),([^)]+)\)"', text)
+        tx, ty, kx, ky = (float(v) for v in tr.groups())
         paths = re.findall(r'<path d="([^"]+)"', text)
         s = 2.0 * SEAL_RADIUS / max(vb[2], vb[3])
         off = (SIZE - s * vb[2]) / 2, (SIZE - s * vb[3]) / 2
+
+        def tf(x, y):
+            return off[0] + s * (tx + kx * x), off[1] + s * (ty + ky * y)
         with open(os.path.join(outdir, f'{n - 1:03d}.svg'), 'w') as f:
             f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE:g}" height="{SIZE:g}" '
-                    f'viewBox="0 0 {SIZE:g} {SIZE:g}">\n'
-                    f'<g transform="translate({off[0]:.3f},{off[1]:.3f}) scale({s:.6f}) {tr}" '
-                    f'fill="{COLOUR}">\n')
+                    f'viewBox="0 0 {SIZE:g} {SIZE:g}">\n<g fill="{COLOUR}">\n')
             for d in paths:
-                f.write(f'<path d="{" ".join(d.split())}"/>\n')
+                f.write(f'<path d="{absolute(d, tf)}"/>\n')
             f.write('</g>\n</svg>\n')
     print(f'  {os.path.relpath(outdir, ROOT)}: {len(pbms)}')
     return src
