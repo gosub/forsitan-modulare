@@ -389,7 +389,7 @@ first.
 | lapis | OUT (the stone, the work's result) |
 | anima | CORE |
 | umbra | SUB |
-| spiritus | CV OUT |
+| aura | CV OUT (first *spiritus*; the user asked for a shorter word: breath, and the glow round a body) |
 | omen | INTERFERENCE |
 | ritus | the envelope, its section and its output |
 | hora, forma, chaos, vis | its length, shape, instability, height |
@@ -420,14 +420,14 @@ control orbiting the work like planets. So:
   60 degree steps, echoing the hexagram: hora, forma, chaos, the trigger
   jack (south), vis, and orbis, which became a lit latch button, since a
   toggle switch does not sit in a ring
-- **the output badges**: first built as yellow quarter rings around the
-  bottom corners; the user wanted the house's white badges instead, rounded
-  rectangles bent the other way, along a circle round the glass, not edge
-  to edge. So two badges below the work, either side of invoca: the jacks
-  on a circle of 64 mm round the glass at 14 degree steps (108/122/136 on
-  the left, 72/58/44 on the right), each name under its jack, the badge
-  from 6 mm inside that circle to past the names, 7 mm past the outer
-  jacks, corners rounded at 2 mm. The long *spiritus* takes the middle slot.
+- **the output badges**: first yellow quarter rings round the bottom
+  corners, then white rounded rectangles bent along a circle round the
+  glass; the user disliked both. Now two white triangles in the bottom
+  corners, one jack over two (anima over ritus and umbra, lapis over aura
+  and omen), the lower jacks 15 mm apart and 13 mm under the top one, each
+  name under its jack. The sides bulge 2 mm and the corners are rounded at
+  2 mm: the triangle is drawn shrunk by the corner radius and stroked at
+  twice it with round joins.
 - **the width**: with scala and prima moved from the ends of the horizontal
   spokes to the top corners the panel came down from 28 to 26 HP
 - **the labels**: OCR-A bent around each element by

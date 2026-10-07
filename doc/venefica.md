@@ -36,7 +36,7 @@ The panel speaks Latin. Every tooltip gives the plain name first.
 | **ignis** | activation (the tones' level) | | **terra** | absorb ("into the earth") |
 | **daemon** | interference into the tones | | **coniunctio** | blend |
 | **prima** | input (*materia prima*) | | **lapis** | output (the stone) |
-| **anima** | the tones' core | | **spiritus** | CV out |
+| **anima** | the tones' core | | **aura** | CV out |
 | **umbra** | sub | | **omen** | interference out |
 | **ritus** | the envelope | | **hora, forma, chaos, vis** | its length, shape, instability, height |
 | **orbis / semel** | loop / once | | **invoca** | begin the ritus |
@@ -66,10 +66,9 @@ trigger jack at the bottom, **vis**, and **orbis**, a lit latch (lit:
 looping; dark: once). The trimpots carry no labels; their tooltips name
 them.
 
-The outputs sit on two white badges below the work, either side of
-**invoca**, each bent along a circle round the glass: **ritus**, **umbra**
-and **anima** on the left, **lapis**, **spiritus** and **omen** on the
-right. Every name on the panel is bent around what it names.
+The outputs sit on two white triangles in the bottom corners, one jack
+over two: **anima** over **ritus** and **umbra** on the left, **lapis**
+over **aura** and **omen** on the right. Every name on the panel is bent around what it names.
 
 ## The glass
 
@@ -212,10 +211,10 @@ symbol in the glass.
 
 ## The control outputs
 
-**spiritus** and **omen** are lit, the T/F activity window of the
+**aura** and **omen** are lit, the T/F activity window of the
 hardware.
 
-- **spiritus** is the experiment's envelope, ±5 V, centred on 0 V: a swell
+- **aura** is the experiment's envelope, ±5 V, centred on 0 V: a swell
   goes positive, a decay negative, a steady loop sits near zero. Because it
   centres itself it can go back into **solve** without walking the delay
   off to one end: that is the wow & flutter patch.
@@ -232,11 +231,11 @@ From the hardware's manuals, adapted.
 
 - **The experiment.** Everything at noon. Sweep **solve** toward 9:00 for
   the avalanche, then turn **terra** up and sweep **separatio**.
-- **Wow & flutter.** A sound into **prima**, **ignis** down, **spiritus**
+- **Wow & flutter.** A sound into **prima**, **ignis** down, **aura**
   into **solve**'s jack, its trimpot a little off noon. Longer times are
   more like tape, and noisier.
 - **Noise.** **omen** into **terra**'s jack, **coniunctio** fully wet.
-- **Wind & wave.** **omen** into **prima**, **spiritus** into
+- **Wind & wave.** **omen** into **prima**, **aura** into
   **separatio**'s jack, **coniunctio** and **prima**'s level full, **solve**
   fully counterclockwise to begin.
 - **Echo-verb.** **solve** past noon, **circulatio** around 0.7,
