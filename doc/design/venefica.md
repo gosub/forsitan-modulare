@@ -368,8 +368,9 @@ The glass changed too fast: now at most every 0.4 s, crossfading over
 experiment's level (fast up, slow down) and flickers while omen switches;
 a halo of two wide faint strokes behind the fill; the new symbol condenses
 from 12% larger and 4 degrees turned while the old one drifts 15% out and
-6 degrees the other way; motes of smoke rise off the middle, 2 a second in
-silence to 24 as the loop swells.
+6 degrees the other way. Smoke (motes rising off the middle, more as the
+loop swelled) was built and taken out the same day: the user found it
+terrible.
 
 ### The ritus
 

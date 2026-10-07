@@ -269,7 +269,6 @@ struct Venefica : Module {
 //   - a halo: the outline stroked twice, wide and faint, behind the fill
 //   - a new symbol condenses, gathering in from a little larger and turned;
 //     the old one dissolves, drifting outward and turning the other way
-//   - smoke: motes rising off the symbol and fading, more as the loop swells
 struct VeneficaGlass : TransparentWidget {
     Venefica* module = nullptr;
     venefica::glass::Symbol current, previous;
@@ -278,11 +277,6 @@ struct VeneficaGlass : TransparentWidget {
     float glow = 0.f;                   // smoothed, 0..1
     std::map<uint64_t, venefica::glass::Outline> outlines;
 
-    struct Mote {
-        float x, y, vx, vy, age, life, size;
-    };
-    std::vector<Mote> motes;
-    float moteDebt = 0.f;
     uint32_t rng = 0x1234567u;
 
     float uniform() {                   // 0..1
@@ -348,46 +342,6 @@ struct VeneficaGlass : TransparentWidget {
         nvgRestore(vg);
     }
 
-    void smoke(const DrawArgs& args, float dt, float level) {
-        float r = box.size.x / 2.f;
-        // motes are born over the symbol's middle, rise and spread, and fade
-        moteDebt += dt * (2.f + 22.f * level);
-        while (moteDebt >= 1.f && motes.size() < 120) {
-            moteDebt -= 1.f;
-            float a = 2.f * float(M_PI) * uniform(), d = r * 0.55f * std::sqrt(uniform());
-            Mote m;
-            m.x = r + d * std::cos(a);
-            m.y = r + d * std::sin(a);
-            m.vx = (uniform() - 0.5f) * r * 0.08f;
-            m.vy = -r * (0.06f + 0.1f * uniform());
-            m.age = 0.f;
-            m.life = 1.5f + 2.5f * uniform();
-            m.size = r * (0.012f + 0.022f * uniform());
-            motes.push_back(m);
-        }
-        moteDebt = std::min(moteDebt, 1.f);
-        NVGcontext* vg = args.vg;
-        for (size_t i = 0; i < motes.size();) {
-            Mote& m = motes[i];
-            m.age += dt;
-            m.x += m.vx * dt + std::sin(m.age * 2.3f + m.size * 40.f) * r * 0.01f * dt;
-            m.y += m.vy * dt;
-            float dx = m.x - r, dy = m.y - r;
-            if (m.age >= m.life || dx * dx + dy * dy > (r - 1.5f) * (r - 1.5f)) {
-                motes[i] = motes.back();
-                motes.pop_back();
-                continue;
-            }
-            float u = m.age / m.life;
-            float a = (u < 0.2f ? u / 0.2f : 1.f - (u - 0.2f) / 0.8f) * (0.25f + 0.35f * level);
-            nvgBeginPath(vg);
-            nvgCircle(vg, m.x, m.y, m.size * (1.f + u));
-            nvgFillColor(vg, nvgRGBAf(1.f, 0.85f, 0.35f, a));
-            nvgFill(vg);
-            i++;
-        }
-    }
-
     void draw(const DrawArgs& args) override {
         float r = box.size.x / 2.f;
         nvgBeginPath(args.vg);
@@ -443,7 +397,6 @@ struct VeneficaGlass : TransparentWidget {
                                                 nvgRGBAf(0.25f, 0.19f, 0.f, 0.25f + 0.35f * glow),
                                                 nvgRGBAf(0.f, 0.f, 0.f, 0.f)));
         nvgFill(args.vg);
-        smoke(args, dt, glow);
         if (havePrevious && t < 1.f)
             drawSymbol(args, previous, (1.f - ease) * bright, 1.f + 0.15f * ease, 6.f * ease);
         drawSymbol(args, current, ease * bright, 1.f + 0.12f * (1.f - ease), -4.f * (1.f - ease));

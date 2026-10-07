@@ -97,8 +97,8 @@ over 0.6 s, so a sweep shows symbols passing, not a flicker.
 
 The glass is alive. The symbol breathes with the sound, its glow
 following the experiment's level and flickering while **omen** is
-switching. A faint halo surrounds its lines, motes of smoke rise off it, more
-as the loop swells, and a new symbol condenses as the old one dissolves.
+switching. A faint halo surrounds its lines, and a new symbol condenses as the
+old one dissolves.
 
 The seals are the plates of the 1904 Mathers/Crowley *Goetia* (Decarabia's
 from the 1916 De Laurence edition), from Wikimedia Commons, public domain.
