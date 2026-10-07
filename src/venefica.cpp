@@ -443,13 +443,13 @@ struct VeneficaWidget : ModuleWidget {
 // @elem MORA_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem SCALA_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem PRIMA_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem PRIMA_PARAM Trimpot 3.03 param "" 0.0
 // @elem IGNIS_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem IGNIS_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem IGNIS_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem DAEMON_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem CONIUNCTIO_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem CONIUNCTIO_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem PRIMA_PARAM Trimpot 3.03 param "" 0.0
 // @elem INVOCA_PARAM VCVLightBezel 3.6 param "" 0.0 light=INVOCA_LIGHT
 // @elem HORA_PARAM Trimpot 3.03 param "" 0.0
 // @elem FORMA_PARAM Trimpot 3.03 param "" 0.0
@@ -496,13 +496,13 @@ struct VeneficaWidget : ModuleWidget {
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(105.88f, 29.00f)), module, Venefica::MORA_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.50f, 17.00f)), module, Venefica::SCALA_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(122.58f, 17.00f)), module, Venefica::PRIMA_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(122.58f, 29.50f)), module, Venefica::PRIMA_PARAM));
         addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(22.92f, 74.00f)), module, Venefica::IGNIS_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(10.80f, 81.00f)), module, Venefica::IGNIS_ATV_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.04f, 67.00f)), module, Venefica::IGNIS_INPUT));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(10.80f, 67.00f)), module, Venefica::DAEMON_PARAM));
         addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(109.16f, 74.00f)), module, Venefica::CONIUNCTIO_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(97.04f, 67.00f)), module, Venefica::CONIUNCTIO_INPUT));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(121.28f, 67.00f)), module, Venefica::PRIMA_PARAM));
         addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(66.04f, 101.00f)), module, Venefica::INVOCA_PARAM, Venefica::INVOCA_LIGHT));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(66.04f, 91.00f)), module, Venefica::HORA_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(74.70f, 96.00f)), module, Venefica::FORMA_PARAM));

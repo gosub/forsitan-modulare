@@ -54,11 +54,10 @@ are **mercurius**.
 
 Every other control orbits the work. **fluxus** and its jack sit between
 **essentia** and **solve**, **luna** and **mora** in the gaps beside them.
-**scala** and **prima** sit in the top corners. In the lower gaps are two
-small systems,
-mirrored: **ignis** with its trimpot, its jack and **daemon** around it on
-the left, **coniunctio** with its jack and **prima**'s level trimpot on the
-right.
+**scala** and **prima** sit in the top corners, **prima**'s level trimpot
+under its jack. In the lower gaps are two small systems: **ignis** with its
+trimpot, its jack and **daemon** around it on the left, **coniunctio** with
+its jack on the right.
 
 Beneath the work, above the logo, is **invoca**: the button, ringed by its
 satellites. Clockwise from the top: **hora**, **forma**, **chaos**, the

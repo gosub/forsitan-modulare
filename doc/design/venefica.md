@@ -445,10 +445,11 @@ tooltips are enough) with its jack at a cardinal point, and every other
 control orbiting the work like planets. So:
 
 - **the planets**: fluxus and its jack in the top gap, luna and mora in the
-  upper gaps, scala and prima in the top corners, and two mirrored systems
-  in the lower gaps (ignis, big, with its
-  trimpot, jack and daemon; coniunctio, big, with its jack and prima's
-  level), each moon 14 mm from its planet
+  upper gaps, scala and prima in the top corners (prima's level trimpot
+  under its jack: it first orbited coniunctio, which the user found
+  disconnected from the jack it scales), and two systems in the lower gaps
+  (ignis, big, with its trimpot, jack and daemon; coniunctio, big, with its
+  jack), each moon 14 mm from its planet
 - **invoca**: the bezel button at the centre, six satellites 10 mm out at
   60 degree steps, echoing the hexagram: hora, forma, chaos, the trigger
   jack (south), vis, and orbis, which became a lit latch button, since a
