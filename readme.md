@@ -51,6 +51,7 @@ A collection of VCV Rack modules.
 | [nodi](doc/nodi.md) | Continuous-time sequencer: eight rising or falling thresholds on a moving voltage X pick one of eight stages, so the lower sliders place steps in time, map a melody onto an LFO or quantize a random voltage; a graphic VCO or waveshaper at audio rate (Discrete Map clone, A / B / C Expander built in) |
 | [rubigo](doc/rubigo.md) | Digital percussion voice played by its own random sequencer: two generators decide which steps fire and what each one carries, and one knob locks what you hear into a loop and regenerates it piece by piece (Metal Fetishist clone) |
 | [spira](doc/spira.md) | Looper of grains: short circles loop off the input while it plays on, and each turn can shrink or grow, speed up or slow down, fade, darken, pluck or swell, so a circle becomes a spiral; inward spirals end in a pitch |
+| [venefica](doc/venefica.md) | An oscillator poured into a crushed PT2399 delay with filters inside its loop: Make Noise's Bruxa Time/Filter experiment, fed by the Strega Tones, plays by itself or processes an input |
 
 ## Tools
 
@@ -122,6 +123,7 @@ Being Italian, giving the modules English names felt off, but Italian names woul
 | **nodi** | knots, nodes - Hegel's nodal lines, where a quantity changing smoothly turns into a different quality; eight thresholds, eight such knots |
 | **rubigo** | rust - the hardware's RUST / CORROSION switch, and a sound built on digital decay |
 | **spira** | a coil, a spiral - circles off a line that change as they turn |
+| **venefica** | a witch, literally a maker of potions - Strega and Bruxa both mean witch, and their manuals are written as alchemy |
 
 ## Author
 
