@@ -1,6 +1,6 @@
-// glass.hpp - venefica's scrying glass: which symbol it shows, and the three
-// families it draws itself (geomancy, the I Ching, sigils on a magic square).
-// The other four are SVG files under res/venefica/ (see
+// glass.hpp - venefica's scrying glass: which symbol it shows, and the one
+// family it draws itself (sigils on a magic square). The other four are SVG
+// files under res/venefica/ (see
 // tools/panels/gen_venefica_symbols.py). Free of Rack so the probe can test
 // it; the widget in src/venefica.cpp only draws what this decides.
 //
@@ -22,12 +22,13 @@
 namespace venefica {
 namespace glass {
 
-enum Family { HEAVENS, ALCHEMY, RUNES, GEOMANCY, ICHING, SIGIL, GOETIA, FAMILIES };
+// Geomancy and the I Ching were families once, drawn in code; the user
+// rejected both on the first look (the geomantic dots read as braille).
+enum Family { HEAVENS, ALCHEMY, RUNES, SIGIL, GOETIA, FAMILIES };
 
-constexpr int kFamilySize[FAMILIES] = {23, 116, 24, 16, 64, 0, 72};   // 0: any
-constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "alchemy", "runes", nullptr, nullptr, nullptr, "goetia"};
-constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "alchemy", "runes", "geomancy",
-                                               "the I Ching", "a sigil", "the Goetia"};
+constexpr int kFamilySize[FAMILIES] = {23, 116, 24, 0, 72};   // 0: any
+constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "alchemy", "runes", nullptr, "goetia"};
+constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "alchemy", "runes", "a sigil", "the Goetia"};
 
 constexpr float kDwell = 0.15f;         // seconds between changes, at least
 constexpr float kHysteresis = 0.25f;    // of a bin, each way
@@ -103,50 +104,13 @@ struct Point {
     float x, y;
 };
 
-// What the code-drawn families are made of, in a unit glass: -1..1 both
-// ways, y down. Lines are stroked, dots filled, bars filled rectangles.
+// What a code-drawn symbol is made of, in a unit glass: -1..1 both ways,
+// y down. Lines are stroked, rings are small open circles.
 struct Drawing {
     std::vector<std::vector<Point>> lines;
-    std::vector<Point> dots;
-    float dotRadius = 0.f;
-    struct Bar { float x0, y0, x1, y1; };
-    std::vector<Bar> bars;
     std::vector<Point> rings;           // small open circles (a sigil's start)
     float ringRadius = 0.f;
 };
-
-// A geomantic figure: four rows, each one dot (odd) or two (even), read
-// from the top: bit k of the index is row k.
-inline Drawing geomancy(uint32_t index) {
-    Drawing d;
-    d.dotRadius = 0.1f;
-    for (int row = 0; row < 4; row++) {
-        float y = -0.6f + 0.4f * row;
-        if ((index >> row) & 1u) {
-            d.dots.push_back({0.f, y});
-        } else {
-            d.dots.push_back({-0.24f, y});
-            d.dots.push_back({0.24f, y});
-        }
-    }
-    return d;
-}
-
-// A hexagram: six lines read from the bottom, bit k whole (1) or broken (0).
-inline Drawing iching(uint32_t index) {
-    Drawing d;
-    const float w = 0.56f, gap = 0.1f, h = 0.05f;
-    for (int line = 0; line < 6; line++) {
-        float y = 0.55f - 0.22f * line;
-        if ((index >> line) & 1u) {
-            d.bars.push_back({-w, y - h, w, y + h});
-        } else {
-            d.bars.push_back({-w, y - h, -gap, y + h});
-            d.bars.push_back({gap, y - h, w, y + h});
-        }
-    }
-    return d;
-}
 
 // A magic square of order n (3..9): every row, column and both diagonals sum
 // to n (n^2 + 1) / 2. The standard constructions: the Siamese method for odd
@@ -298,12 +262,7 @@ inline void markHoles(Outline& o) {
 }
 
 inline Drawing draw(const Symbol& s) {
-    switch (s.family) {
-        case GEOMANCY: return geomancy(s.index);
-        case ICHING: return iching(s.index);
-        case SIGIL: return sigil(s.index);
-        default: return Drawing();
-    }
+    return s.family == SIGIL ? sigil(s.index) : Drawing();
 }
 
 }  // namespace glass

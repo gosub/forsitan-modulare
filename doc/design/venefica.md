@@ -302,8 +302,6 @@ the seals are round, and because a ring of knobs wants a centre.
 | the heavens: zodiac and planets | 23 | Noto Sans Symbols (OFL 1.1), outlines baked to SVG |
 | alchemy | 116 | Noto Sans Symbols, the Unicode alchemical block |
 | runes: the Elder Futhark | 24 | Noto Sans Runic (OFL 1.1) |
-| geomancy | 16 | drawn in code: four rows of one or two dots |
-| the I Ching | 64 | drawn in code: six broken or whole lines |
 | sigils | any | drawn in code, traced on a planetary magic square (below) |
 | the Goetia | 72 | the seals of the 1904 Mathers/Crowley *Goetia*, traced with potrace |
 
@@ -327,9 +325,14 @@ state of the knobs, so a setting has a sigil of its own.
 ### What summons a symbol
 
 The **family** follows TIME, from the clean end to the avalanche: the
-heavens at the shortest times, then alchemy, runes, geomancy, the I Ching,
-sigils, and the Goetia where the chip breaks down into noise. Seven regions
-of TIME's travel, CV included.
+heavens at the shortest times, then alchemy, runes, sigils, and the Goetia
+where the chip breaks down into noise. Five regions of TIME's travel, CV
+included.
+
+Geomancy (the sixteen figures, drawn as dots) and the I Ching (the 64
+hexagrams) were families in the first build of the glass. The user rejected
+both on sight: the geomantic dots read as braille, and the hexagrams did
+not belong. Both are gone, code and all.
 
 The **symbol** within the family is a function of the state: TONIC, TONES,
 ACT, DECAY, FILTER and ABSORB as they reach the engine (CV included), each

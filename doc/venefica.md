@@ -73,8 +73,6 @@ avalanche of noise at the long end:
 | shortest | the heavens: the twelve signs and the planets |
 | | alchemy: the 116 alchemical symbols |
 | | runes: the Elder Futhark |
-| | geomancy: the sixteen figures |
-| | the I Ching: the 64 hexagrams |
 | | sigils, traced on a planetary magic square |
 | longest | the Goetia: the 72 seals of the Lesser Key of Solomon |
 

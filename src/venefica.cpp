@@ -321,18 +321,6 @@ struct VeneficaGlass : TransparentWidget {
                 nvgStrokeWidth(vg, 0.035f * u);
                 nvgStroke(vg);
             }
-            for (const auto& p : d.dots) {
-                nvgBeginPath(vg);
-                nvgCircle(vg, p.x * u, p.y * u, d.dotRadius * u);
-                nvgFillColor(vg, ink);
-                nvgFill(vg);
-            }
-            for (const auto& b : d.bars) {
-                nvgBeginPath(vg);
-                nvgRect(vg, b.x0 * u, b.y0 * u, (b.x1 - b.x0) * u, (b.y1 - b.y0) * u);
-                nvgFillColor(vg, ink);
-                nvgFill(vg);
-            }
         }
         nvgRestore(vg);
     }

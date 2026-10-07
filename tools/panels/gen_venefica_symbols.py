@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate res/venefica/: the symbols venefica's glass draws.
 
-Four families come from outside and are baked to SVG here; the other three
-(geomancy, the I Ching, sigils) are drawn in code (src/venefica/glass.hpp).
+Four families come from outside and are baked to SVG here; the fifth,
+sigils, is drawn in code (src/venefica/glass.hpp).
 
   heavens/  the twelve signs and eleven planets  Noto Sans Symbols (the Sun from
                                                  Noto Sans Symbols 2), OFL 1.1

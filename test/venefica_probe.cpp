@@ -17,8 +17,8 @@
 //   ./venefica_probe glass     the magic squares, the family across TIME, a
 //                              setting's symbol kept and returned to, no
 //                              flicker at a bin's edge, casts, the dwell
-//   ./venefica_probe sheet <f> the code-drawn families (geomancy, the I Ching,
-//                              sigils) as an SVG contact sheet, to look at
+//   ./venefica_probe sheet <f> the code-drawn family (sigils) as an SVG
+//                              contact sheet, to look at
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
 //   ./venefica_probe cpu       ns per sample at the shortest TIME
 //   ./venefica_probe wav <dir> scenes to listen to
@@ -576,9 +576,7 @@ static int cmdSheet(const std::string& path) {
         s.index = index;
         syms.push_back(s);
     };
-    for (uint32_t i = 0; i < 16; i++) add(glass::GEOMANCY, i);
-    for (uint32_t i = 0; i < 64; i += 4) add(glass::ICHING, i);
-    for (uint32_t i = 0; i < 16; i++) add(glass::SIGIL, glass::mix(i, 99u));
+    for (uint32_t i = 0; i < 32; i++) add(glass::SIGIL, glass::mix(i, 99u));
     int rows = ((int)syms.size() + cols - 1) / cols;
     fprintf(f, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", cols * cell, rows * cell);
     fprintf(f, "<rect width=\"100%%\" height=\"100%%\" fill=\"#111\"/>\n");
@@ -594,11 +592,6 @@ static int cmdSheet(const std::string& path) {
         for (const auto& p : d.rings)
             fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"none\" stroke=\"#ffd500\" stroke-width=\"%g\"/>\n",
                     cx + p.x * u, cy + p.y * u, d.ringRadius * u, 0.035f * u);
-        for (const auto& p : d.dots)
-            fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"#ffd500\"/>\n", cx + p.x * u, cy + p.y * u, d.dotRadius * u);
-        for (const auto& b : d.bars)
-            fprintf(f, "<rect x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" fill=\"#ffd500\"/>\n",
-                    cx + b.x0 * u, cy + b.y0 * u, (b.x1 - b.x0) * u, (b.y1 - b.y0) * u);
     }
     fprintf(f, "</svg>\n");
     fclose(f);
