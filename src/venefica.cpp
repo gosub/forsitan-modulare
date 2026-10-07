@@ -80,7 +80,7 @@ struct Venefica : Module {
         OUTPUTS_LEN
     };
     enum LightId {
-        SPIRITUS_LIGHT, OMEN_LIGHT, INVOCA_LIGHT,
+        SPIRITUS_LIGHT, OMEN_LIGHT, INVOCA_LIGHT, ORBIS_LIGHT,
         LIGHTS_LEN
     };
 
@@ -122,7 +122,7 @@ struct Venefica : Module {
         configParam(FORMA_PARAM, -1.f, 1.f, 0.f, "Forma: the ritus's shape (strike, rise and fall, swell)", "%", 0.f, 100.f);
         configParam(CHAOS_PARAM, 0.f, 1.f, 0.f, "Chaos: instability, each cycle and each destination its own", "%", 0.f, 100.f);
         configParam(VIS_PARAM, 0.f, 1.f, 1.f, "Vis: the ritus's height", " V", 0.f, 8.f);
-        configSwitch(ORBIS_PARAM, 0.f, 1.f, 1.f, "Orbis: loop, or semel: once", {"Semel (once)", "Orbis (loop)"});
+        configSwitch(ORBIS_PARAM, 0.f, 1.f, 1.f, "Orbis: loop (lit), or semel: once", {"Semel (once)", "Orbis (loop)"});
         configButton(INVOCA_PARAM, "Invoca: begin the ritus");
 
         configInput(SCALA_INPUT, "Scala: tonic V/oct");
@@ -146,6 +146,7 @@ struct Venefica : Module {
         configLight(SPIRITUS_LIGHT, "Spiritus");
         configLight(OMEN_LIGHT, "Omen");
         configLight(INVOCA_LIGHT, "The ritus");
+        configLight(ORBIS_LIGHT, "Orbis: looping");
         configBypass(PRIMA_INPUT, LAPIS_OUTPUT);
 
         lightDivider.setDivision(kLightDivision);
@@ -238,6 +239,7 @@ struct Venefica : Module {
             lights[SPIRITUS_LIGHT].setBrightnessSmooth(cvPeak / 5.f, dt);
             lights[OMEN_LIGHT].setBrightnessSmooth(omenLevel / kLightDivision, dt);
             lights[INVOCA_LIGHT].setBrightnessSmooth(ritusPeak / venefica::kRitusVolts, dt);
+            lights[ORBIS_LIGHT].setBrightness(ctl.loop ? 1.f : 0.f);
             cvPeak = 0.f;
             omenLevel = 0.f;
             ritusPeak = 0.f;
@@ -386,78 +388,48 @@ struct VeneficaWidget : ModuleWidget {
 // @elem SOL_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem MERCURIUS_PARAM Trimpot 3.03 param "" 0.0
 // @elem MERCURIUS_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_SOL label 0.0 label "sol" 0.0 34.62 63.50
 // @elem ESSENTIA_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem ESSENTIA_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem ESSENTIA_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_ESSENTIA label 0.0 label "essentia" 0.0 34.95 21.49
 // @elem SOLVE_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem SOLVE_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem SOLVE_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_SOLVE label 0.0 label "solve" 0.0 104.14 21.49
 // @elem CIRCULATIO_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem CIRCULATIO_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem CIRCULATIO_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_CIRCULATIO label 0.0 label "circulatio" 0.0 107.62 63.50
 // @elem SEPARATIO_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem SEPARATIO_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem SEPARATIO_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_SEPARATIO label 0.0 label "separatio" 0.0 108.34 84.71
 // @elem TERRA_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem TERRA_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem TERRA_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_TERRA label 0.0 label "terra" 0.0 38.10 84.71
-// @elem LUNA_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_LUNA label 0.0 label "luna" 0.0 28.00 41.50
-// @elem MORA_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_MORA label 0.0 label "mora" 0.0 114.24 41.50
 // @elem FLUXUS_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_FLUXUS label 0.0 label "fluxus" 0.0 71.12 29.50
-// @elem DAEMON_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_DAEMON label 0.0 label "daemon" 0.0 22.00 85.50
-// @elem IGNIS_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_IGNIS label 0.0 label "ignis" 0.0 71.12 92.50
+// @elem FLUXUS_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LUNA_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem MORA_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem SCALA_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem PRIMA_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem IGNIS_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem IGNIS_ATV_PARAM Trimpot 3.03 param "" 0.0
 // @elem IGNIS_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem HORA_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_HORA label 0.0 label "hora" 0.0 133.24 22.50
-// @elem FORMA_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_FORMA label 0.0 label "forma" 0.0 133.24 39.00
-// @elem CHAOS_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_CHAOS label 0.0 label "chaos" 0.0 133.24 55.50
-// @elem VIS_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_VIS label 0.0 label "vis" 0.0 133.24 72.00
-// @elem ORBIS_PARAM CKSS 2.3 param "" 0.0
-// @elem LABEL_ORBIS label 0.0 label "orbis" 0.0 133.24 78.60
-// @elem LABEL_SEMEL label 0.0 label "semel" 0.0 133.24 93.60
-// @elem INVOCA_PARAM VCVLightBezel 3.6 param "" 0.0 light=INVOCA_LIGHT
-// @elem SCALA_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_SCALA label 0.0 label "scala" 0.0 13.00 111.50
-// @elem PRIMA_PARAM Trimpot 3.03 param "" 0.0
-// @elem PRIMA_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_PRIMA label 0.0 label "prima" 0.0 28.50 111.50
-// @elem FLUXUS_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_FLUXUS_IN label 0.0 label "fluxus" 0.0 56.00 111.50
-// @elem CONIUNCTIO_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem DAEMON_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem CONIUNCTIO_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem CONIUNCTIO_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_CONIUNCTIO label 0.0 label "coniunctio" 0.0 96.00 112.50
+// @elem PRIMA_PARAM Trimpot 3.03 param "" 0.0
+// @elem INVOCA_PARAM VCVLightBezel 3.6 param "" 0.0 light=INVOCA_LIGHT
+// @elem HORA_PARAM Trimpot 3.03 param "" 0.0
+// @elem FORMA_PARAM Trimpot 3.03 param "" 0.0
+// @elem CHAOS_PARAM Trimpot 3.03 param "" 0.0
 // @elem INVOCA_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LABEL_INVOCA label 0.0 label "invoca" 0.0 127.74 112.50
+// @elem VIS_PARAM Trimpot 3.03 param "" 0.0
+// @elem ORBIS_PARAM VCVLightLatch<MediumSimpleLight<YellowLight>> 3.05 param "" 0.0 light=ORBIS_LIGHT
 // @elem ANIMA_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_ANIMA_OUT label 0.0 label "anima" 0.0 16.64 126.50
 // @elem UMBRA_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_UMBRA_OUT label 0.0 label "umbra" 0.0 29.64 126.50
 // @elem RITUS_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_RITUS_OUT label 0.0 label "ritus" 0.0 44.24 126.50
-// @elem BOX_ANIMA panel_box 7.0 box "" 0.0 31.94 120.50 box=44.6x14
-// @elem SPIRITUS_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_SPIRITUS_OUT label 0.0 label "spiritus" 0.0 98.00 126.50
-// @elem OMEN_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_OMEN_OUT label 0.0 label "omen" 0.0 112.60 126.50
 // @elem LAPIS_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_LAPIS_OUT label 0.0 label "lapis" 0.0 125.60 126.50
-// @elem BOX_SPIRITUS panel_box 7.0 box "" 0.0 110.30 120.50 box=44.6x14
+// @elem SPIRITUS_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem SPIRITUS_LIGHT SmallLight 1.0 light "" 0.0
+// @elem OMEN_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem OMEN_LIGHT SmallLight 1.0 light "" 0.0
 // @elem LOGO forsitan_logo 0.0 logo "" 0.0 71.12 122.50
 
@@ -483,34 +455,34 @@ struct VeneficaWidget : ModuleWidget {
         addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(52.87f, 83.61f)), module, Venefica::TERRA_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(59.37f, 72.35f)), module, Venefica::TERRA_ATV_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(46.12f, 95.30f)), module, Venefica::TERRA_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(28.00f, 33.00f)), module, Venefica::LUNA_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(114.24f, 33.00f)), module, Venefica::MORA_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(71.12f, 21.00f)), module, Venefica::FLUXUS_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.00f, 77.00f)), module, Venefica::DAEMON_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(71.12f, 84.00f)), module, Venefica::IGNIS_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(66.12f, 99.00f)), module, Venefica::IGNIS_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(75.62f, 99.00f)), module, Venefica::IGNIS_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(133.24f, 14.00f)), module, Venefica::HORA_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(133.24f, 30.50f)), module, Venefica::FORMA_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(133.24f, 47.00f)), module, Venefica::CHAOS_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(133.24f, 63.50f)), module, Venefica::VIS_PARAM));
-        addParam(createParamCentered<CKSS>(mm2px(Vec(133.24f, 85.00f)), module, Venefica::ORBIS_PARAM));
-        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(122.24f, 104.00f)), module, Venefica::INVOCA_PARAM, Venefica::INVOCA_LIGHT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(13.00f, 104.00f)), module, Venefica::SCALA_INPUT));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(24.00f, 104.00f)), module, Venefica::PRIMA_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(33.00f, 104.00f)), module, Venefica::PRIMA_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(56.00f, 104.00f)), module, Venefica::FLUXUS_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(86.00f, 104.00f)), module, Venefica::CONIUNCTIO_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(106.00f, 104.00f)), module, Venefica::CONIUNCTIO_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(133.24f, 104.00f)), module, Venefica::INVOCA_INPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(16.64f, 118.50f)), module, Venefica::ANIMA_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(29.64f, 118.50f)), module, Venefica::UMBRA_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(44.24f, 118.50f)), module, Venefica::RITUS_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(98.00f, 118.50f)), module, Venefica::SPIRITUS_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(112.60f, 118.50f)), module, Venefica::OMEN_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(125.60f, 118.50f)), module, Venefica::LAPIS_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(103.00f, 115.50f)), module, Venefica::SPIRITUS_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(117.60f, 115.50f)), module, Venefica::OMEN_LIGHT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(71.12f, 19.00f)), module, Venefica::FLUXUS_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.12f, 29.50f)), module, Venefica::FLUXUS_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(31.28f, 29.00f)), module, Venefica::LUNA_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(110.96f, 29.00f)), module, Venefica::MORA_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(8.50f, 52.00f)), module, Venefica::SCALA_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(133.74f, 52.00f)), module, Venefica::PRIMA_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(28.00f, 80.00f)), module, Venefica::IGNIS_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(14.84f, 84.79f)), module, Venefica::IGNIS_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(32.79f, 66.84f)), module, Venefica::IGNIS_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(18.10f, 70.10f)), module, Venefica::DAEMON_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(114.24f, 80.00f)), module, Venefica::CONIUNCTIO_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(109.45f, 66.84f)), module, Venefica::CONIUNCTIO_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(124.14f, 70.10f)), module, Venefica::PRIMA_PARAM));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(71.12f, 101.00f)), module, Venefica::INVOCA_PARAM, Venefica::INVOCA_LIGHT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(71.12f, 91.00f)), module, Venefica::HORA_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(79.78f, 96.00f)), module, Venefica::FORMA_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(79.78f, 106.00f)), module, Venefica::CHAOS_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.12f, 111.00f)), module, Venefica::INVOCA_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(62.46f, 106.00f)), module, Venefica::VIS_PARAM));
+        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<YellowLight>>>(mm2px(Vec(62.46f, 96.00f)), module, Venefica::ORBIS_PARAM, Venefica::ORBIS_LIGHT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(24.15f, 122.03f)), module, Venefica::ANIMA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(17.68f, 110.82f)), module, Venefica::UMBRA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(6.47f, 104.35f)), module, Venefica::RITUS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(118.09f, 122.03f)), module, Venefica::LAPIS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(124.56f, 110.82f)), module, Venefica::SPIRITUS_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(128.53f, 114.79f)), module, Venefica::SPIRITUS_LIGHT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(135.77f, 104.35f)), module, Venefica::OMEN_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(137.22f, 109.77f)), module, Venefica::OMEN_LIGHT));
         // @layout:end
     }
 };

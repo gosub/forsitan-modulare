@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
-"""Generate res/venefica.svg: the standard panel over a faint hexagram.
+"""Generate res/venefica.svg: the standard panel, an engraved hexagram, the
+output arcs, and every label bent around what it names.
 
-The panel is the one the panel editor draws from the @layout block in
-src/venefica.cpp (title, labels, badges, logo). Behind it, a few steps off
-the background so it reads as an engraving and never as a label:
+The panel editor draws the title and the logo from the @layout block in
+src/venefica.cpp, which holds positions only. This script adds, from the
+back forward:
 
-  - a circle through the six stages' knobs, and the hexagram on it: the two
-    triangles joining alternate knobs (Solomon's seal, the figure the
-    Goetia's ritual circle is drawn around)
-  - a spoke from the glass out to each stage's CV jack, through its
-    attenuverter and its knob
-  - the glass's rim, a ring in the house yellow at low strength; the glass
-    itself is drawn in code (VeneficaGlass), at the same centre and radius
+  - the engraving, a few steps off the background so it never reads as a
+    label: a circle through the six stages' knobs and the hexagram on it
+    (Solomon's seal, the figure the Goetia's circle is drawn around), and a
+    spoke from the glass out to each stage's jack
+  - the glass's rim; the glass itself is drawn in code (VeneficaGlass) at
+    the centre and radius named below, which src/venefica.cpp shares
+  - the two output badges, quarter arcs around the bottom corners, the jacks
+    on them at RA from the corner, their names curved along the arc
+  - every other label, curved around its knob or jack at the angle LABELS
+    gives, upright: over the top of an element the letters stand outward,
+    under it they hang inward, so both read left to right
+  - the circle of invoca's satellites, and its name over them
 
-Everything is plain stroked paths, which NanoSVG draws.
+Every glyph is its own <path>: Rack's svgDraw guesses holes by counting
+crossings against the other paths of a shape, and one glyph per shape keeps
+the guess inside the glyph. The labels are not in the @layout block, so
+panel_audit cannot see them; check() below measures them against every
+element and the glass instead, and fails the run if one is too close.
 
 Usage (from the repo root, with the fonttools venv the editor uses):
     ~/dl/audio/fonttools-venv/bin/python tools/panels/gen_venefica_panel.py
@@ -29,14 +39,113 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 CPP = os.path.join(ROOT, 'src', 'venefica.cpp')
 SVG = os.path.join(ROOT, 'res', 'venefica.svg')
 
-# the glass: src/venefica.cpp's kGlassX, kGlassY, kGlassR
-GLASS = (71.12, 52.0, 16.0)
+GLASS = (71.12, 52.0, 16.0)       # src/venefica.cpp's kGlassX, kGlassY, kGlassR
 STAGES = ['SOL_PARAM', 'ESSENTIA_PARAM', 'SOLVE_PARAM', 'CIRCULATIO_PARAM', 'SEPARATIO_PARAM', 'TERRA_PARAM']
 JACKS = ['MERCURIUS_INPUT', 'ESSENTIA_INPUT', 'SOLVE_INPUT', 'CIRCULATIO_INPUT', 'SEPARATIO_INPUT', 'TERRA_INPUT']
 
-ENGRAVE = '#2c2c2c'      # the hexagram and its circle
+ENGRAVE = '#2c2c2c'
 SPOKE = '#262626'
-RIM = '#5a4c10'          # the glass's rim: the accent, dimmed
+RIM = '#5a4c10'
+INK = '#e5e5e5'                   # labels on the panel
+ON_BADGE = '#1a1a1a'              # labels on the yellow arcs
+ACCENT = '#ffd500'
+CAP = 2.2                         # cap height, mm
+GAP = 1.2                         # from an element's edge to its label
+
+# The output arcs: centred on the bottom corners, the jacks at RA.
+RA = 25.0
+ARC_IN, ARC_OUT = 13.0, 34.5
+ARC_LABEL = RA + 4.01 + 1.3       # the labels' inner edge, outside the jacks
+ARCS = {'left': (0.0, ['ANIMA_OUTPUT', 'UMBRA_OUTPUT', 'RITUS_OUTPUT'], ['anima', 'umbra', 'ritus']),
+        'right': (None, ['LAPIS_OUTPUT', 'SPIRITUS_OUTPUT', 'OMEN_OUTPUT'], ['lapis', 'spiritus', 'omen'])}
+
+# Labels curved around an element: id -> (text, centre angle in degrees,
+# y down, 0 = right, 270 = up[, cap height]). "circulatio" is the one long
+# word with a trimpot on one side and a jack on the other: at 2.2 mm it
+# reaches one or the other wherever it is centred.
+LABELS = {
+    'SOL_PARAM': ('sol', 270),
+    'ESSENTIA_PARAM': ('essentia', 330),
+    'SOLVE_PARAM': ('solve', 210),
+    'CIRCULATIO_PARAM': ('circulatio', 265, 2.0),
+    'SEPARATIO_PARAM': ('separatio', 330),
+    'TERRA_PARAM': ('terra', 210),
+    'FLUXUS_PARAM': ('fluxus', 270),
+    'LUNA_PARAM': ('luna', 270),
+    'MORA_PARAM': ('mora', 270),
+    'DAEMON_PARAM': ('daemon', 270),
+    'IGNIS_PARAM': ('ignis', 90),
+    'CONIUNCTIO_PARAM': ('coniunctio', 90),
+    'SCALA_INPUT': ('scala', 90),
+    'PRIMA_INPUT': ('prima', 90),
+}
+INVOCA = ('INVOCA_PARAM', 'invoca', 270, 10.0 + 4.01)   # around the whole circle of satellites
+
+
+def radius_of(e):
+    from_layout = e.get('radius', 0.0)
+    return {'Trimpot': 3.03, 'PJ301MPort': 4.01, 'RoundBlackKnob': 4.8,
+            'RoundBigBlackKnob': 7.62, 'VCVLightBezel': 3.6}.get(e['cpp_type'], from_layout)
+
+
+class Font:
+    def __init__(self, pe):
+        from fontTools.ttLib import TTFont
+        self.font = TTFont(pe._find_font())
+        self.glyphs = self.font.getGlyphSet()
+        self.cap = self.font['OS/2'].sCapHeight
+        self.cmap = self.font.getBestCmap()
+
+    def glyph(self, ch):
+        return self.glyphs.get(self.cmap.get(ord(ch), ch), self.glyphs.get('.notdef'))
+
+    def width(self, ch, sz=CAP):
+        return self.glyph(ch).width * sz / self.cap
+
+    def path(self, ch, m):
+        """The glyph through the affine map m = (a, b, c, d, e, f), font units."""
+        from fontTools.pens.svgPathPen import SVGPathPen
+        from fontTools.pens.transformPen import TransformPen
+        pen = SVGPathPen(self.glyphs)
+        self.glyph(ch).draw(TransformPen(pen, m))
+        return pen.getCommands()
+
+
+def arc_text(font, text, cx, cy, r, phi, colour, sz=CAP, upright=None):
+    """`text` around (cx, cy), its inner edge at r, centred on angle phi.
+
+    Over the top (phi in the upper half) the letters stand outward and read
+    with increasing angle; underneath they hang inward and read with
+    decreasing angle, so either way they read left to right. Returns the
+    paths and, for check(), each glyph's corners.
+    """
+    if upright is None:
+        upright = math.sin(math.radians(phi)) < 0      # the upper half, y down
+    total = sum(font.width(c, sz) for c in text)
+    base = r if upright else r + sz                   # the baseline's radius
+    s = sz / font.cap
+    paths, boxes = [], []
+    pos = -total / 2
+    for ch in text:
+        w = font.width(ch, sz)
+        mid = pos + w / 2
+        th = math.radians(phi) + (mid / base if upright else -mid / base)
+        ux, uy = math.cos(th), math.sin(th)            # outward
+        if upright:
+            tx, ty = -uy, ux                           # increasing angle
+            vx, vy = ux, uy                            # the glyph's up
+        else:
+            tx, ty = uy, -ux                           # decreasing angle
+            vx, vy = -ux, -uy
+        ox, oy = cx + base * ux - tx * w / 2, cy + base * uy - ty * w / 2
+        # font units: x along t, y along v; the SVG's y is down, so v as is
+        d = font.path(ch, (s * tx, s * ty, s * vx, s * vy, ox, oy))
+        if d:
+            paths.append(f'<path d="{d}" fill="{colour}"/>')
+        for gx, gy in ((0, 0), (w, 0), (0, sz), (w, sz), (w / 2, sz / 2)):
+            boxes.append((ox + tx * gx + vx * gy, oy + ty * gx + vy * gy))
+        pos += w
+    return paths, boxes
 
 
 def line(points, colour, width, closed=False):
@@ -49,21 +158,96 @@ def circle(x, y, r, colour, width):
     return f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r:.2f}" fill="none" stroke="{colour}" stroke-width="{width}"/>'
 
 
-def art(layout):
-    pos = {e['id']: (e['x'], e['y']) for e in layout['elements']}
+def annulus_sector(cx, cy, r0, r1, a0, a1):
+    """A filled quarter-ring, angles in degrees, y down."""
+    def p(r, a):
+        t = math.radians(a)
+        return cx + r * math.cos(t), cy + r * math.sin(t)
+    (x0, y0), (x1, y1) = p(r1, a0), p(r1, a1)
+    (x2, y2), (x3, y3) = p(r0, a1), p(r0, a0)
+    return (f'<path d="M{x0:.3f} {y0:.3f} A{r1} {r1} 0 0 1 {x1:.3f} {y1:.3f} '
+            f'L{x2:.3f} {y2:.3f} A{r0} {r0} 0 0 0 {x3:.3f} {y3:.3f} Z" fill="{ACCENT}"/>')
+
+
+def art(layout, font):
+    W, H = layout['panel_w'], layout['panel_h']
+    pos = {e['id']: e for e in layout['elements']}
     gx, gy, gr = GLASS
-    knobs = [pos[k] for k in STAGES]
+    back, front, boxes = [], [], []
+
+    knobs = [(pos[k]['x'], pos[k]['y']) for k in STAGES]
     rk = sum(math.hypot(x - gx, y - gy) for x, y in knobs) / len(knobs)
-    out = [circle(gx, gy, rk, ENGRAVE, 0.35)]
-    out.append(line(knobs[0::2], ENGRAVE, 0.35, closed=True))
-    out.append(line(knobs[1::2], ENGRAVE, 0.35, closed=True))
+    back.append(circle(gx, gy, rk, ENGRAVE, 0.35))
+    back.append(line(knobs[0::2], ENGRAVE, 0.35, closed=True))
+    back.append(line(knobs[1::2], ENGRAVE, 0.35, closed=True))
     for j in JACKS:
-        x, y = pos[j]
+        x, y = pos[j]['x'], pos[j]['y']
         d = math.hypot(x - gx, y - gy)
         ux, uy = (x - gx) / d, (y - gy) / d
-        out.append(line([(gx + ux * (gr + 1.0), gy + uy * (gr + 1.0)), (x, y)], SPOKE, 0.5))
-    out.append(circle(gx, gy, gr + 0.6, RIM, 0.8))
-    return out
+        back.append(line([(gx + ux * (gr + 1.0), gy + uy * (gr + 1.0)), (x, y)], SPOKE, 0.5))
+    back.append(circle(gx, gy, gr + 0.6, RIM, 0.8))
+
+    # invoca's circle of satellites
+    ie = pos[INVOCA[0]]
+    back.append(circle(ie['x'], ie['y'], 10.0, ENGRAVE, 0.35))
+
+    # the output arcs and their labels
+    for side, (cx, ids, names) in ARCS.items():
+        cx = W if cx is None else cx
+        a0, a1 = (270.0, 360.0) if side == 'left' else (180.0, 270.0)
+        back.append(annulus_sector(cx, H, ARC_IN, ARC_OUT, a0, a1))
+        for eid, name in zip(ids, names):
+            e = pos[eid]
+            phi = math.degrees(math.atan2(e['y'] - H, e['x'] - cx))
+            p, b = arc_text(font, name, cx, H, ARC_LABEL, phi, ON_BADGE, upright=True)
+            front += p
+            boxes.append((name, b))
+
+    # the labels around their elements
+    for eid, spec in LABELS.items():
+        text, phi = spec[0], spec[1]
+        sz = spec[2] if len(spec) > 2 else CAP
+        e = pos[eid]
+        p, b = arc_text(font, text, e['x'], e['y'], radius_of(e) + GAP, phi, INK, sz=sz)
+        front += p
+        boxes.append((text, b))
+    p, b = arc_text(font, INVOCA[1], ie['x'], ie['y'], INVOCA[3] + GAP, INVOCA[2], INK)
+    front += p
+    boxes.append((INVOCA[1], b))
+    return back, front, boxes
+
+
+def check(layout, boxes):
+    """Each label's glyph corners against every element and the glass."""
+    W, H = layout['panel_w'], layout['panel_h']
+    gx, gy, gr = GLASS
+    els = [e for e in layout['elements'] if e['kind'] not in ('label', 'box')]
+    bad = 0
+    for name, pts in boxes:
+        for x, y in pts:
+            if x < 0.3 or y < 0.3 or x > W - 0.3 or y > H - 0.3:
+                print(f'  {name}: off the panel at ({x:.1f}, {y:.1f})')
+                bad += 1
+                break
+        if math.hypot(sum(p[0] for p in pts) / len(pts) - gx, sum(p[1] for p in pts) / len(pts) - gy) < gr + 2:
+            print(f'  {name}: on the glass')
+            bad += 1
+        for e in els:
+            if e['kind'] == 'logo':
+                near = any(abs(x - e['x']) < 6.25 + 1.0 and abs(y - e['y']) < 2.75 + 1.0 for x, y in pts)
+            else:
+                rr = 3.5 if e['kind'] == 'screw' else radius_of(e)
+                near = any(math.hypot(x - e['x'], y - e['y']) < rr + 0.9 for x, y in pts)
+            if near:
+                print(f'  {name}: too close to {e["id"]}')
+                bad += 1
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            a, b = boxes[i][1], boxes[j][1]
+            if min(math.hypot(p[0] - q[0], p[1] - q[1]) for p in a for q in b) < 1.0:
+                print(f'  {boxes[i][0]} and {boxes[j][0]} touch')
+                bad += 1
+    return bad
 
 
 def main():
@@ -78,17 +262,20 @@ def main():
     layout['svg_gen'] = None          # draw the standard panel, not this again
     if not pe.regen_svg(layout, SVG) and not os.path.exists(SVG):
         return 1
+    font = Font(pe)
+    back, front, boxes = art(layout, font)
     svg = open(SVG).read()
     bg = f'<rect width="{layout["panel_w"]:g}" height="{layout["panel_h"]:g}" fill="#1a1a1a"/>'
-    if bg not in svg:
+    if bg not in svg or '</svg>' not in svg:
         print('background rect not found')
         return 1
-    group = '\n  <g id="hexagram">\n    ' + '\n    '.join(art(layout)) + '\n  </g>'
-    svg = svg.replace(bg, bg + group, 1)
+    svg = svg.replace(bg, bg + '\n  <g id="engraving">\n    ' + '\n    '.join(back) + '\n  </g>', 1)
+    svg = svg.replace('</svg>', '  <g id="labels">\n    ' + '\n    '.join(front) + '\n  </g>\n</svg>')
     with open(SVG, 'w') as f:
         f.write(svg)
-    print(f'wrote {os.path.relpath(SVG, ROOT)}')
-    return 0
+    bad = check(layout, boxes)
+    print(f'wrote {os.path.relpath(SVG, ROOT)}: {bad} label issue(s)')
+    return 1 if bad else 0
 
 
 if __name__ == '__main__':
