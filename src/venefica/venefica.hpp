@@ -65,6 +65,10 @@ constexpr float kTimeMax = 8.f;
 constexpr float kFineOct = 0.5f;           // TIME FINE, octaves of clock each way
 constexpr float kTimeModOct = 1.f;         // TIME MOD at full, octaves per 5 V
 constexpr float kTimeTau = 0.005f;         // knob smoothing, seconds
+// The other knobs reach the loop through the same smoothing: Rack moves a
+// knob in steps, and a step in a cutoff or a gain inside a feedback loop is
+// a click on every pass.
+constexpr float kKnobTau = 0.005f;
 
 // FILTER and ABSORB.
 constexpr float kFilterLo = 30.f, kFilterHi = 18000.f;
@@ -198,6 +202,19 @@ struct Biquad {
         return y;
     }
     void reset() { z1 = z2 = 0.f; }
+};
+
+// A one-pole glide that starts where it is first told to be.
+struct Glide {
+    float y = 0.f;
+    bool set = false;
+    float operator()(float x, float a) {
+        if (!set) {
+            y = x;
+            set = true;
+        }
+        return y += a * (x - y);
+    }
 };
 
 struct OnePole {
@@ -477,7 +494,8 @@ struct Engine {
     float tapEnvA = 0.f;
     bool interfHigh = false;
     float envA = 0.f, envR = 0.f;
-    float timeTauA = 0.f;
+    float timeTauA = 0.f, knobA = 0.f;
+    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant;
     float timeKnobSm = -1.f;            // smoothed TIME + FINE, octaves; <0 = unset
     float loop = 0.f;                   // DECAY x a, fed back next sample
     float interference = 0.f;           // last sample's, in volts
@@ -501,6 +519,7 @@ struct Engine {
         envA = poleTau(kEnvAttack, sr);
         envR = poleTau(kEnvRelease, sr);
         timeTauA = poleTau(kTimeTau, sr);
+        knobA = poleTau(kKnobTau, sr);
     }
 
     void reset() {
@@ -516,6 +535,7 @@ struct Engine {
         for (auto& t : tapEnv) t[0] = t[1] = 0.f;
         interfHigh = false;
         timeKnobSm = -1.f;
+        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = Glide();
         loop = 0.f;
         interference = 0.f;
         wetPrev = 0.f;
@@ -552,9 +572,9 @@ struct Engine {
         o.sub = kFullScale * sub;
 
         // Activation, the input, the dry path
-        float act = clamp(c.constant + c.interf * wetPrev
+        float act = clamp(gConstant(c.constant, knobA) + c.interf * wetPrev
                           + c.actAtv * c.actCv / kFullScale, 0.f, 1.f);
-        float dry = inVolts / kFullScale * levelGain(c.level) + tone * act;
+        float dry = inVolts / kFullScale * levelGain(gLevel(c.level, knobA)) + tone * act;
 
         // the chip and its taps
         float seconds = delaySeconds(c, o.sub);
@@ -564,9 +584,10 @@ struct Engine {
         tap[2] = tapHp.hp(tap[2]);
 
         // FILTER, then ABSORB
-        float f = clamp(c.filter * filterOctaves() + c.filterAtv * c.filterCv, -2.f, filterOctaves() + 2.f);
+        float f = clamp(gFilter(c.filter * filterOctaves(), knobA) + c.filterAtv * c.filterCv, -2.f,
+                        filterOctaves() + 2.f);
         float fHz = kFilterLo * std::exp2(f);
-        float ab = clamp(c.absorb + c.absorbAtv * c.absorbCv / 10.f, 0.f, 1.f);
+        float ab = clamp(gAbsorb(c.absorb, knobA) + c.absorbAtv * c.absorbCv / 10.f, 0.f, 1.f);
         float aHz = absorbHz(ab);
         filter[0].set(fHz, kFilterQ, sr);
         absorb[0].set(aHz, absorbQ(ab), sr);
@@ -589,7 +610,7 @@ struct Engine {
         }
 
         // DECAY
-        float g = decayGain(c.decay + c.decayCv / 10.f);
+        float g = decayGain(gGain(c.decay, knobA) + c.decayCv / 10.f);
         loop = g * fb;
 
         // CV OUT and INTERFERENCE
@@ -604,7 +625,8 @@ struct Engine {
         wetPrev = wet;
 
         // BLEND
-        float b = c.blendPatched ? c.blend * clamp(c.blendCv / kFullScale, 0.f, 1.f) : c.blend;
+        float bk = gBlend(c.blend, knobA);
+        float b = c.blendPatched ? bk * clamp(c.blendCv / kFullScale, 0.f, 1.f) : bk;
         o.out = softLimit(kFullScale * (dry + b * (wet - dry)));
 
         probe.seconds = seconds;

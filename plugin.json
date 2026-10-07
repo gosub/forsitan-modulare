@@ -463,6 +463,20 @@
         "Delay",
         "Effect"
       ]
+    },
+    {
+      "slug": "venefica",
+      "name": "venefica",
+      "description": "Strega Tones into Bruxa's Time/Filter experiment: a crushed PT2399 loop with filters inside.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.0/doc/venefica.md",
+      "tags": [
+        "Delay",
+        "Oscillator",
+        "Filter",
+        "Effect",
+        "Hardware clone",
+        "Noise"
+      ]
     }
   ]
 }

@@ -49,3 +49,4 @@ extern Model* modelOlim;
 extern Model* modelNodi;
 extern Model* modelRubigo;
 extern Model* modelSpira;
+extern Model* modelVenefica;
