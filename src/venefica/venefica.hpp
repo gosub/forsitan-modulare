@@ -566,7 +566,7 @@ struct Controls {
     // FILTER, ABSORB. A jack left empty reads the ritus.
     bool patched[kDestinations] = {};
     // the ritus
-    float hora = 0.4f;          // 0..1, 5 ms .. 30 s
+    float hora = 0.7f;          // 0..1, 5 ms .. 30 s; 2.2 s
     float forma = 0.f;          // -1..1
     float chaos = 0.f;          // 0..1
     float vis = 1.f;            // 0..1, 8 V at full

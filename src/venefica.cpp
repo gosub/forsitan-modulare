@@ -118,7 +118,7 @@ struct Venefica : Module {
         configParam(TERRA_PARAM, 0.f, 1.f, 0.2f, "Terra: absorb, the lows taken into the earth", " Hz", 300.f, 10.f);
         configParam(TERRA_ATV_PARAM, -1.f, 1.f, 0.f, "Terra CV (empty jack: the ritus)", "%", 0.f, 100.f);
         configParam(CONIUNCTIO_PARAM, 0.f, 1.f, 0.5f, "Coniunctio: blend, dry to the experiment (patched, the CV's depth)", "%", 0.f, 100.f);
-        configParam(HORA_PARAM, 0.f, 1.f, 0.4f, "Hora: the ritus's length", " s", 6000.f, 0.005f);
+        configParam(HORA_PARAM, 0.f, 1.f, 0.7f, "Hora: the ritus's length", " s", 6000.f, 0.005f);   // 2.2 s
         configParam(FORMA_PARAM, -1.f, 1.f, 0.f, "Forma: the ritus's shape (strike, rise and fall, swell)", "%", 0.f, 100.f);
         configParam(CHAOS_PARAM, 0.f, 1.f, 0.f, "Chaos: instability, each cycle and each destination its own", "%", 0.f, 100.f);
         configParam(VIS_PARAM, 0.f, 1.f, 1.f, "Vis: the ritus's height", " V", 0.f, 8.f);
