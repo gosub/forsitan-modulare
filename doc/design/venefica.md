@@ -380,9 +380,10 @@ measures 55% of holds under 1 s, 17% over 2 s).
 The churn's real cause, found by the user: mercurius. It moves the pitch
 at audio rate with the loop's own output, so with it up the tonic changed
 bin with every cycle. The tonic the glass reads is now sol, luna and scala
-without it. Everything else stays in, modulation included: the user wants
-the glass to move when the ritus fires (an attempt that also took fluxus
-out of the time was undone the same day).
+without it, and the time without fluxus, which shakes it at audio rate
+from umbra the same way (left in for an hour, then out on the user's
+word). Everything else stays in, modulation included: the user wants the
+glass to move when the ritus fires.
 
 And it is drawn alive: the symbol's brightness breathes with the
 experiment's level (fast up, slow down) and flickers while omen switches;

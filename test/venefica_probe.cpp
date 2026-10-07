@@ -555,12 +555,13 @@ static int cmdGlass() {
         check(changes <= (int)(1.f / glass::kDwell) + 1, "no faster than the dwell");
     }
 
-    printf("mercurius at full: the tonic the glass reads stays put\n");
+    printf("mercurius and fluxus at full: the tonic and time the glass reads stay put\n");
     {
         Engine e;
         e.setSampleRate(SR);
         Controls c;
         c.tonicMod = 1.f;
+        c.timeMod = 1.f;
         c.decay = 0.8f;
         float tlo = 1.f, thi = 0.f, slo = 1.f, shi = 0.f;
         for (int i = 0; i < (int)(SR * 3.f); i++) {
@@ -571,8 +572,8 @@ static int cmdGlass() {
             slo = std::min(slo, e.state.time);
             shi = std::max(shi, e.state.time);
         }
-        printf("  tonic %.4f .. %.4f (of its travel)\n", tlo, thi);
-        check(thi - tlo < 1e-4f, "mercurius's audio-rate push on sol does not move the glass");
+        printf("  tonic %.4f .. %.4f, time %.4f .. %.4f (of their travel)\n", tlo, thi, slo, shi);
+        check(thi - tlo < 1e-4f && shi - slo < 1e-4f, "mercurius's and fluxus's audio-rate pushes do not move the glass");
     }
 
     printf("the holds: a cast every 10 ms for 10 minutes, the time between changes\n");

@@ -97,8 +97,9 @@ until the state moves. After each change the glass holds for a while, a
 different while each time: often under a second, sometimes a few seconds
 (0.3 to 3 s), so it sometimes moves with the sound and sometimes stays
 put. It follows everything that moves the work, the ritus and CV
-included, except **mercurius**: that shakes **sol** at audio rate with the
-loop's own output, and the glass would follow every shake. A change asked
+included, except **mercurius** and **fluxus**: they shake **sol** and
+**solve** at audio rate (the loop's own output, and **umbra**), and the
+glass would follow every shake. A change asked
 for during a hold is not lost: when the hold ends the glass shows whatever
 is wanted then. Each change crossfades over 0.6 s.
 

@@ -711,7 +711,12 @@ struct Engine {
         float mod = timeAc.hp(modIn);
         float oct = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt()
                     + c.timeMod * mod / kFullScale * kTimeModOct;
-        state.time = clamp(oct / timeOctaves(), 0.f, 1.f);
+        // The glass leaves out fluxus, as it leaves out mercurius on the
+        // pitch: normalled to umbra it shakes the time at audio rate, and the
+        // family would change with every cycle of the sub. The ritus and CV
+        // stay in, so the glass moves when they do.
+        float set = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt();
+        state.time = clamp(set / timeOctaves(), 0.f, 1.f);
         return clamp(kTimeLong * std::exp2(-oct), kTimeMin, kTimeMax);
     }
 
