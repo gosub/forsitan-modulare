@@ -81,9 +81,10 @@ avalanche of noise at the long end:
 | solve | the glass draws from |
 |-------|----------------------|
 | shortest | the heavens: the twelve signs and the planets |
-| | alchemy: the 116 alchemical symbols |
-| | runes: the Elder Futhark |
-| | sigils, traced on a planetary magic square |
+| | alchemy: 114 alchemical symbols |
+| | runes: the Elder Futhark (21 of its 24) |
+| | Theban, the witches' alphabet |
+| | Enochian, Dee's angelic alphabet |
 | longest | the Goetia: the 72 seals of the Lesser Key of Solomon |
 
 The **symbol** within the family belongs to the state of the work:
@@ -91,19 +92,20 @@ The **symbol** within the family belongs to the state of the work:
 **terra** as they reach the sound, CV and ritus included. Keep a setting and
 its symbol stays; leave it and come back, and the same symbol returns. Each
 time the ritus begins a cycle it **casts**: a new symbol for the same state,
-until the state moves. The glass changes at most about six times a second,
-so a sweep shows symbols passing, not a flicker.
+until the state moves. The glass changes at most every 0.4 s, crossfading
+over 0.6 s, so a sweep shows symbols passing, not a flicker.
 
-A **sigil** is made the way the grimoires make them: a name's letters are
-numbers, the numbers are cells of a planetary magic square (Saturn's, 3x3,
-to the Moon's, 9x9), and the sigil is the line through them, a small circle
-at the start and a bar across the end. Here the name is the state of the
-knobs.
+The glass is alive. The symbol breathes with the sound, its glow
+following the experiment's level and flickering while **omen** is
+switching. A faint halo surrounds its lines, motes of smoke rise off it, more
+as the loop swells, and a new symbol condenses as the old one dissolves.
 
 The seals are the plates of the 1904 Mathers/Crowley *Goetia* (Decarabia's
 from the 1916 De Laurence edition), from Wikimedia Commons, public domain.
 The heavens, alchemy and runes are outlines of Noto Sans Symbols and Noto
-Sans Runic, under the SIL Open Font License. `res/venefica/SOURCES.md` lists
+Sans Runic, under the SIL Open Font License. The Theban letters are public
+domain; the Enochian letters are traced from drawings by Лорд Алекс on
+Wikimedia Commons, CC BY-SA 4.0. `res/venefica/SOURCES.md` lists
 every file.
 
 ## The Tones

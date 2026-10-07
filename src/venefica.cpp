@@ -40,7 +40,7 @@
 namespace {
 
 const int kLightDivision = 32;
-const float kFade = 0.3f;           // seconds a symbol takes to come and to go
+const float kFade = 0.6f;           // seconds a symbol takes to come and to go
 
 // The glass: centre and radius in mm. tools/panels/gen_venefica_panel.py
 // draws its rim at the same place and must agree.
@@ -88,6 +88,11 @@ struct Venefica : Module {
     venefica::Controls ctl;
     venefica::glass::Chooser chooser;
     std::atomic<uint64_t> symbol{0};    // the glass's symbol, for the widget
+    // what the glass breathes with: the experiment's level, 0..1, and how
+    // busy omen has been, 0..1 (its switches per light update)
+    std::atomic<float> glow{0.f}, omenBusy{0.f};
+    float omenWas = 0.f;
+    int omenFlips = 0;
     dsp::ClockDivider lightDivider;
     dsp::SchmittTrigger invocaIn;
     dsp::BooleanTrigger invocaButton;
@@ -228,6 +233,8 @@ struct Venefica : Module {
         castPending = castPending || o.cast;
         cvPeak = std::max(cvPeak, std::fabs(o.cv));
         omenLevel += o.interference > 0.f ? 1.f : 0.f;
+        if ((o.interference > 0.f) != (omenWas > 0.f)) omenFlips++;
+        omenWas = o.interference;
         ritusPeak = std::max(ritusPeak, o.ritus);
         voxPeak = std::max(voxPeak, std::fabs(o.out));
         if (lightDivider.process()) {
@@ -237,6 +244,9 @@ struct Venefica : Module {
             const float dims[venefica::glass::kStateDims] = {s.tonic, s.tones, s.act, s.decay, s.filter, s.absorb};
             if (chooser.update(s.time, dims, castPending, dt)) symbol.store(pack(chooser.shown));
             castPending = false;
+            glow.store(clamp(engine.env * 2.5f, 0.f, 1.f));
+            omenBusy.store(clamp(omenFlips / 4.f, 0.f, 1.f));
+            omenFlips = 0;
 
             lights[AURA_LIGHT].setBrightnessSmooth(cvPeak / 5.f, dt);
             lights[OMEN_LIGHT].setBrightnessSmooth(omenLevel / kLightDivision, dt);
@@ -252,14 +262,35 @@ struct Venefica : Module {
 };
 
 // The scrying glass: black, a faint warm glow at its heart, and one symbol
-// at a time, fading in as it is summoned and out as it is replaced. It is
-// drawn on the light layer, so it shines with the room lights down.
+// at a time. It is drawn on the light layer, so it shines with the room
+// lights down, and it is alive:
+//   - the symbol breathes with the sound: its brightness follows the
+//     experiment's level, and flickers while omen is switching
+//   - a halo: the outline stroked twice, wide and faint, behind the fill
+//   - a new symbol condenses, gathering in from a little larger and turned;
+//     the old one dissolves, drifting outward and turning the other way
+//   - smoke: motes rising off the symbol and fading, more as the loop swells
 struct VeneficaGlass : TransparentWidget {
     Venefica* module = nullptr;
     venefica::glass::Symbol current, previous;
     bool haveCurrent = false, havePrevious = false;
-    double changedAt = 0.0;
+    double changedAt = 0.0, lastFrame = -1.0;
+    float glow = 0.f;                   // smoothed, 0..1
     std::map<uint64_t, venefica::glass::Outline> outlines;
+
+    struct Mote {
+        float x, y, vx, vy, age, life, size;
+    };
+    std::vector<Mote> motes;
+    float moteDebt = 0.f;
+    uint32_t rng = 0x1234567u;
+
+    float uniform() {                   // 0..1
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        return (rng >> 8) * (1.f / 16777216.f);
+    }
 
     // A file symbol's outline, read once through Rack's SVG cache and kept
     // with its holes marked.
@@ -279,17 +310,20 @@ struct VeneficaGlass : TransparentWidget {
         return o;
     }
 
-    void drawSymbol(const DrawArgs& args, const venefica::glass::Symbol& s, float alpha) {
+    // One symbol at `alpha`, scaled about the centre by `grow` and turned by
+    // `turn` degrees, with its halo.
+    void drawSymbol(const DrawArgs& args, const venefica::glass::Symbol& s, float alpha, float grow, float turn) {
         if (alpha <= 0.f) return;
         NVGcontext* vg = args.vg;
         float r = box.size.x / 2.f;
-        nvgSave(vg);
-        nvgGlobalAlpha(vg, alpha);
         const venefica::glass::Outline& o = outlineFor(s);
         // the symbols are 100 px squares fitted to a circle
-        float scale = 2.f * r * 0.94f / 100.f;
-        nvgTranslate(vg, r - 50.f * scale, r - 50.f * scale);
+        float scale = 2.f * r * 0.94f / 100.f * grow;
+        nvgSave(vg);
+        nvgTranslate(vg, r, r);
+        nvgRotate(vg, nvgDegToRad(turn));
         nvgScale(vg, scale, scale);
+        nvgTranslate(vg, -50.f, -50.f);
         nvgBeginPath(vg);
         for (size_t k = 0; k < o.paths.size(); k++) {
             const std::vector<float>& p = o.paths[k];
@@ -300,9 +334,58 @@ struct VeneficaGlass : TransparentWidget {
             nvgClosePath(vg);
             nvgPathWinding(vg, o.hole[k] ? NVG_HOLE : NVG_SOLID);
         }
-        nvgFillColor(vg, nvgRGB(0xff, 0xd5, 0x00));
+        nvgLineJoin(vg, NVG_ROUND);
+        nvgLineCap(vg, NVG_ROUND);
+        // the halo: the outline stroked wide and faint, behind the fill
+        nvgStrokeColor(vg, nvgRGBAf(1.f, 0.835f, 0.f, 0.07f * alpha));
+        nvgStrokeWidth(vg, 7.f);
+        nvgStroke(vg);
+        nvgStrokeColor(vg, nvgRGBAf(1.f, 0.835f, 0.f, 0.14f * alpha));
+        nvgStrokeWidth(vg, 3.2f);
+        nvgStroke(vg);
+        nvgFillColor(vg, nvgRGBAf(1.f, 0.835f, 0.f, alpha));
         nvgFill(vg);
         nvgRestore(vg);
+    }
+
+    void smoke(const DrawArgs& args, float dt, float level) {
+        float r = box.size.x / 2.f;
+        // motes are born over the symbol's middle, rise and spread, and fade
+        moteDebt += dt * (2.f + 22.f * level);
+        while (moteDebt >= 1.f && motes.size() < 120) {
+            moteDebt -= 1.f;
+            float a = 2.f * float(M_PI) * uniform(), d = r * 0.55f * std::sqrt(uniform());
+            Mote m;
+            m.x = r + d * std::cos(a);
+            m.y = r + d * std::sin(a);
+            m.vx = (uniform() - 0.5f) * r * 0.08f;
+            m.vy = -r * (0.06f + 0.1f * uniform());
+            m.age = 0.f;
+            m.life = 1.5f + 2.5f * uniform();
+            m.size = r * (0.012f + 0.022f * uniform());
+            motes.push_back(m);
+        }
+        moteDebt = std::min(moteDebt, 1.f);
+        NVGcontext* vg = args.vg;
+        for (size_t i = 0; i < motes.size();) {
+            Mote& m = motes[i];
+            m.age += dt;
+            m.x += m.vx * dt + std::sin(m.age * 2.3f + m.size * 40.f) * r * 0.01f * dt;
+            m.y += m.vy * dt;
+            float dx = m.x - r, dy = m.y - r;
+            if (m.age >= m.life || dx * dx + dy * dy > (r - 1.5f) * (r - 1.5f)) {
+                motes[i] = motes.back();
+                motes.pop_back();
+                continue;
+            }
+            float u = m.age / m.life;
+            float a = (u < 0.2f ? u / 0.2f : 1.f - (u - 0.2f) / 0.8f) * (0.25f + 0.35f * level);
+            nvgBeginPath(vg);
+            nvgCircle(vg, m.x, m.y, m.size * (1.f + u));
+            nvgFillColor(vg, nvgRGBAf(1.f, 0.85f, 0.35f, a));
+            nvgFill(vg);
+            i++;
+        }
     }
 
     void draw(const DrawArgs& args) override {
@@ -321,10 +404,19 @@ struct VeneficaGlass : TransparentWidget {
         }
         float r = box.size.x / 2.f;
         double now = system::getTime();
-        // the browser shows the first seal of the Goetia, Bael's
+        float dt = lastFrame < 0.0 ? 0.f : clamp(float(now - lastFrame), 0.f, 0.1f);
+        lastFrame = now;
+
+        // the browser shows the first seal of the Goetia, Bael's, lit
         venefica::glass::Symbol want;
-        if (module) want = unpack(module->symbol.load());
-        else want.family = venefica::glass::GOETIA;
+        float level = 0.6f, busy = 0.f;
+        if (module) {
+            want = unpack(module->symbol.load());
+            level = module->glow.load();
+            busy = module->omenBusy.load();
+        } else {
+            want.family = venefica::glass::GOETIA;
+        }
         if (!haveCurrent || want != current) {
             if (haveCurrent) {
                 previous = current;
@@ -335,15 +427,26 @@ struct VeneficaGlass : TransparentWidget {
             changedAt = module ? now : now - kFade;
         }
         float t = clamp(float(now - changedAt) / kFade, 0.f, 1.f);
+        float ease = t * t * (3.f - 2.f * t);
 
-        // a warm glow in the glass
+        // breathing: brightness follows the level, quickly up and slowly down,
+        // and flickers while omen is switching
+        glow += (level > glow ? 8.f : 1.5f) * dt * (level - glow);
+        if (!module) glow = level;         // the browser's still picture
+        float flicker = 1.f - 0.3f * busy * uniform();
+        float bright = (0.4f + 0.6f * glow) * flicker;
+
+        // the glass's own warmth, stronger as the work swells
         nvgBeginPath(args.vg);
         nvgCircle(args.vg, r, r, r);
-        nvgFillPaint(args.vg, nvgRadialGradient(args.vg, r, r, 0.f, r, nvgRGBA(0x40, 0x30, 0x00, 0x60),
-                                                nvgRGBA(0x00, 0x00, 0x00, 0x00)));
+        nvgFillPaint(args.vg, nvgRadialGradient(args.vg, r, r, 0.f, r,
+                                                nvgRGBAf(0.25f, 0.19f, 0.f, 0.25f + 0.35f * glow),
+                                                nvgRGBAf(0.f, 0.f, 0.f, 0.f)));
         nvgFill(args.vg);
-        if (havePrevious && t < 1.f) drawSymbol(args, previous, 1.f - t);
-        drawSymbol(args, current, t);
+        smoke(args, dt, glow);
+        if (havePrevious && t < 1.f)
+            drawSymbol(args, previous, (1.f - ease) * bright, 1.f + 0.15f * ease, 6.f * ease);
+        drawSymbol(args, current, ease * bright, 1.f + 0.12f * (1.f - ease), -4.f * (1.f - ease));
         TransparentWidget::drawLayer(args, layer);
     }
 };

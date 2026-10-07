@@ -39,7 +39,7 @@ constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "alchemy", "runes"
 // alchemy and the heavens at the clean short end.
 constexpr float kFamilyFrom[FAMILIES] = {0.80f, 0.63f, 0.37f, 0.27f, 0.17f, 0.f};   // by Family
 
-constexpr float kDwell = 0.15f;         // seconds between changes, at least
+constexpr float kDwell = 0.4f;          // seconds between changes, at least
 constexpr float kHysteresis = 0.25f;    // of a bin, each way
 constexpr int kStateDims = 6;
 constexpr int kStateBins[kStateDims] = {12, 6, 4, 6, 6, 4};   // tonic, tones, act, decay, filter, absorb

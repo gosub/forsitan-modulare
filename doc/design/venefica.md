@@ -342,6 +342,35 @@ returns. A change is held for at least 150 ms so a sweep does not flicker.
 Each start of the ritus **casts**: the same state, a new symbol from its
 family, until the state moves.
 
+### The review (2026-10-07)
+
+The user looked at every symbol on a throw-away page and decided:
+geomancy and the I Ching out (the dots read as braille); the sigils out
+(traced on magic squares, or redrawn as seals or on the Golden Dawn's
+rose, they stayed a few thin lines); five glyphs cut because they read as
+Latin letters (quintessence "QE", crucible-4, the runes Gebo, Isaz and
+Ehwaz); the Goetia kept; the Theban and Enochian alphabets in. The
+Behenian stars and the Icelandic staves were looked at and left out for now.
+
+The families now run along TIME's travel on explicit edges, not equal
+shares: the Goetia below 0.17 (the avalanche), Enochian to 0.27, Theban to
+0.37, runes to 0.63, alchemy to 0.80, the heavens above. Equal sixths put
+an edge at 0.5, TIME's default, and the glass showed runes or Theban by the
+way the knob had arrived there.
+
+The alphabets' Commons files carry guide lines, CSS classes and nested
+transforms, so the generator renders, thresholds and traces them with
+potrace like the seals. Enochian is CC BY-SA 4.0: the credit is in
+`res/venefica/SOURCES.md` and the manual.
+
+The glass changed too fast: now at most every 0.4 s, crossfading over
+0.6 s. And it is drawn alive: the symbol's brightness breathes with the
+experiment's level (fast up, slow down) and flickers while omen switches;
+a halo of two wide faint strokes behind the fill; the new symbol condenses
+from 12% larger and 4 degrees turned while the old one drifts 15% out and
+6 degrees the other way; motes of smoke rise off the middle, 2 a second in
+silence to 24 as the loop swells.
+
 ### The ritus
 
 The internal modulator, a looping or one-shot envelope:
