@@ -1,8 +1,7 @@
-// glass.hpp - venefica's scrying glass: which symbol it shows, and the one
-// family it draws itself (sigils on a magic square). The other four are SVG
-// files under res/venefica/ (see
-// tools/panels/gen_venefica_symbols.py). Free of Rack so the probe can test
-// it; the widget in src/venefica.cpp only draws what this decides.
+// glass.hpp - venefica's scrying glass: which symbol it shows, and how a
+// symbol's outline is filled. The symbols are SVG files under res/venefica/
+// (see tools/panels/gen_venefica_symbols.py). Free of Rack so the probe can
+// test it; the widget in src/venefica.cpp only draws what this decides.
 //
 // The family follows TIME, from the clean short end to the avalanche. The
 // symbol within it is a hash of the state (tonic, tones, activation, decay,
@@ -22,18 +21,49 @@
 namespace venefica {
 namespace glass {
 
-// Geomancy and the I Ching were families once, drawn in code; the user
-// rejected both on the first look (the geomantic dots read as braille).
-enum Family { HEAVENS, ALCHEMY, RUNES, SIGIL, GOETIA, FAMILIES };
+// Geomancy, the I Ching and sigils traced on planetary magic squares were
+// families once, drawn in code; the user's review dropped all three (the
+// geomantic dots read as braille, the sigils were a few thin lines) and
+// brought in the Theban and Enochian alphabets.
+enum Family { HEAVENS, ALCHEMY, RUNES, THEBAN, ENOCHIAN, GOETIA, FAMILIES };
 
-constexpr int kFamilySize[FAMILIES] = {23, 116, 24, 0, 72};   // 0: any
-constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "alchemy", "runes", nullptr, "goetia"};
-constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "alchemy", "runes", "a sigil", "the Goetia"};
+constexpr int kFamilySize[FAMILIES] = {23, 114, 21, 24, 22, 72};
+constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "alchemy", "runes", "theban", "enochian", "goetia"};
+constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "alchemy", "runes", "Theban", "Enochian",
+                                               "the Goetia"};
+
+// Where on TIME's travel each family begins, from the long end: the Goetia
+// in the avalanche (it starts near 9:00, 0.17), then Enochian, Theban, runes
+// round the default (0.5 sits in the middle of them, not on an edge, where
+// the glass would show one family or the next by the way it was reached),
+// alchemy and the heavens at the clean short end.
+constexpr float kFamilyFrom[FAMILIES] = {0.80f, 0.63f, 0.37f, 0.27f, 0.17f, 0.f};   // by Family
 
 constexpr float kDwell = 0.15f;         // seconds between changes, at least
 constexpr float kHysteresis = 0.25f;    // of a bin, each way
 constexpr int kStateDims = 6;
 constexpr int kStateBins[kStateDims] = {12, 6, 4, 6, 6, 4};   // tonic, tones, act, decay, filter, absorb
+
+// TIME's family, kept until TIME is kFamilyHyst past the family's edge.
+constexpr float kFamilyHyst = 0.02f;
+struct FamilyQuantiser {
+    int family = -1;
+    static int of(float t) {
+        for (int f = 0; f < FAMILIES; f++)
+            if (t >= kFamilyFrom[f]) return f;
+        return FAMILIES - 1;
+    }
+    int update(float t) {
+        int f = of(t);
+        if (family < 0 || f == family) family = f;
+        else {
+            float lo = kFamilyFrom[family];
+            float hi = family > 0 ? kFamilyFrom[family - 1] : 2.f;
+            if (t < lo - kFamilyHyst || t >= hi + kFamilyHyst) family = f;
+        }
+        return family;
+    }
+};
 
 // A value's bin, kept until the value is a quarter of a bin past its edge.
 struct Quantiser {
@@ -64,7 +94,8 @@ struct Symbol {
 };
 
 struct Chooser {
-    Quantiser fam, dims[kStateDims];
+    FamilyQuantiser fam;
+    Quantiser dims[kStateDims];
     uint32_t casts = 0;
     uint32_t key = 0;                   // the state's hash, before the casts
     Symbol shown, wanted;
@@ -74,7 +105,7 @@ struct Chooser {
     // `time` and `dims` on their knobs' 0..1 travel. Returns true when the
     // shown symbol changed.
     bool update(float time, const float dims_[kStateDims], bool cast, float dt) {
-        int f = FAMILIES - 1 - fam.update(time, FAMILIES);
+        int f = fam.update(time);
         uint32_t h = mix(0x51ed270bu, (uint32_t)f);
         for (int k = 0; k < kStateDims; k++) h = mix(h, (uint32_t)dims[k].update(dims_[k], kStateBins[k]));
         // a cast lasts until the state moves: a new state starts from its own
@@ -86,7 +117,7 @@ struct Chooser {
         if (cast) casts++;
         h = mix(h, casts);
         wanted.family = f;
-        wanted.index = kFamilySize[f] ? h % (uint32_t)kFamilySize[f] : h;
+        wanted.index = h % (uint32_t)kFamilySize[f];
         sinceChange += dt;
         if (!any || (wanted != shown && sinceChange >= kDwell)) {
             shown = wanted;
@@ -98,113 +129,11 @@ struct Chooser {
     }
 };
 
-// ---------------------------------------------------------------- drawings
+// ---------------------------------------------------------------- outlines
 
 struct Point {
     float x, y;
 };
-
-// What a code-drawn symbol is made of, in a unit glass: -1..1 both ways,
-// y down. Lines are stroked, rings are small open circles.
-struct Drawing {
-    std::vector<std::vector<Point>> lines;
-    std::vector<Point> rings;           // small open circles (a sigil's start)
-    float ringRadius = 0.f;
-};
-
-// A magic square of order n (3..9): every row, column and both diagonals sum
-// to n (n^2 + 1) / 2. The standard constructions: the Siamese method for odd
-// orders, the complement rule for orders divisible by four, Strachey's for
-// six. They are not Agrippa's own tables, but they are the same squares up
-// to symmetry for 3 and equally magic for the rest.
-inline std::vector<int> magicSquare(int n) {
-    std::vector<int> m(n * n, 0);
-    if (n % 2 == 1) {
-        int i = 0, j = n / 2;
-        for (int v = 1; v <= n * n; v++) {
-            m[i * n + j] = v;
-            int ni = (i - 1 + n) % n, nj = (j + 1) % n;
-            if (m[ni * n + nj]) {
-                ni = (i + 1) % n;
-                nj = j;
-            }
-            i = ni;
-            j = nj;
-        }
-    } else if (n % 4 == 0) {
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < n; j++) {
-                int v = i * n + j + 1;
-                bool flip = (i % 4 == j % 4) || ((i % 4) + (j % 4) == 3);
-                m[i * n + j] = flip ? n * n + 1 - v : v;
-            }
-    } else {
-        // Strachey: four odd squares of order h, offset by 0, 2h^2, 3h^2, h^2
-        int h = n / 2, k = (n - 2) / 4;
-        std::vector<int> a = magicSquare(h);
-        const int off[4] = {0, 2 * h * h, 3 * h * h, h * h};   // TL, TR, BL, BR
-        for (int i = 0; i < h; i++)
-            for (int j = 0; j < h; j++) {
-                m[i * n + j] = a[i * h + j] + off[0];
-                m[i * n + j + h] = a[i * h + j] + off[1];
-                m[(i + h) * n + j] = a[i * h + j] + off[2];
-                m[(i + h) * n + j + h] = a[i * h + j] + off[3];
-            }
-        for (int i = 0; i < h; i++) {
-            // the left k columns trade between top and bottom, shifted one
-            // to the right on the middle row
-            for (int c = 0; c < k; c++) {
-                int j = (i == h / 2) ? c + 1 : c;
-                std::swap(m[i * n + j], m[(i + h) * n + j]);
-            }
-            // and the right k - 1 columns
-            for (int c = 0; c < k - 1; c++) {
-                int j = n - 1 - c;
-                std::swap(m[i * n + j], m[(i + h) * n + j]);
-            }
-        }
-    }
-    return m;
-}
-
-// A sigil: a "name" of four to seven numbers, drawn from the seed, traced
-// through their cells on the planetary square the seed picks (Saturn, 3x3,
-// to the Moon, 9x9), a small circle at the start and a bar across the end.
-inline Drawing sigil(uint32_t seed, int* order = nullptr) {
-    Drawing d;
-    uint32_t h = mix(seed, 0xa5a5a5a5u);
-    int n = 3 + (int)(h % 7u);
-    if (order) *order = n;
-    std::vector<int> sq = magicSquare(n);
-    std::vector<int> where(n * n + 1);
-    for (int c = 0; c < n * n; c++) where[sq[c]] = c;
-    int letters = 4 + (int)((h >> 8) % 4u);
-    std::vector<Point> path;
-    int prev = -1;
-    for (int l = 0; l < letters; l++) {
-        h = mix(h, (uint32_t)l);
-        int v = 1 + (int)(h % (uint32_t)(n * n));
-        if (v == prev) v = v % (n * n) + 1;
-        prev = v;
-        int c = where[v];
-        float span = 1.2f, cell = span / n;
-        path.push_back({-span / 2 + cell * (c % n + 0.5f), -span / 2 + cell * (c / n + 0.5f)});
-    }
-    d.lines.push_back(path);
-    d.ringRadius = 0.06f;
-    d.rings.push_back(path.front());
-    // the bar: across the last segment, at its end
-    Point a = path[path.size() - 2], b = path.back();
-    float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
-    if (len < 1e-6f) {
-        dx = 1.f;
-        dy = 0.f;
-        len = 1.f;
-    }
-    float px = -dy / len * 0.1f, py = dx / len * 0.1f;
-    d.lines.push_back({{b.x - px, b.y - py}, {b.x + px, b.y + py}});
-    return d;
-}
 
 // An outline from an SVG, as cubic Bezier paths (x0 y0, then c1 c2 p per
 // segment, nanosvg's layout), with each path marked solid or hole by how many
@@ -259,10 +188,6 @@ inline void markHoles(Outline& o) {
             if (j != i && polys[j].size() > 2 && inside(polys[j], q)) depth++;
         o.hole[i] = depth % 2 == 1;
     }
-}
-
-inline Drawing draw(const Symbol& s) {
-    return s.family == SIGIL ? sigil(s.index) : Drawing();
 }
 
 }  // namespace glass

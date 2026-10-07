@@ -14,11 +14,10 @@
 //   ./venefica_probe cv        CV OUT centres itself, INTERFERENCE stays +-5 V
 //   ./venefica_probe ritus     the envelope: HORA's cycle, FORMA's shapes, the
 //                              one-shot, CHAOS's spread, and the normalling
-//   ./venefica_probe glass     the magic squares, the family across TIME, a
-//                              setting's symbol kept and returned to, no
-//                              flicker at a bin's edge, casts, the dwell
-//   ./venefica_probe sheet <f> the code-drawn family (sigils) as an SVG
-//                              contact sheet, to look at
+//   ./venefica_probe glass     every family's files are there, the family
+//                              across TIME, a setting's symbol kept and
+//                              returned to, no flicker at a bin's edge,
+//                              casts, the dwell
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
 //   ./venefica_probe cpu       ns per sample at the shortest TIME
 //   ./venefica_probe wav <dir> scenes to listen to
@@ -453,30 +452,18 @@ static int cmdRitus() {
 // ----------------------------------------------------------------- glass
 
 static int cmdGlass() {
-    printf("magic squares\n");
-    for (int n = 3; n <= 9; n++) {
-        std::vector<int> m = glass::magicSquare(n);
-        int want = n * (n * n + 1) / 2;
-        bool ok = true;
-        std::vector<bool> seen(n * n + 1, false);
-        for (int v : m) {
-            if (v < 1 || v > n * n || seen[v]) ok = false;
-            else seen[v] = true;
+    printf("the files: res/venefica/<family>/NNN.svg, as many as the code expects\n");
+    for (int f = 0; f < glass::FAMILIES; f++) {
+        int n = 0;
+        for (;; n++) {
+            char path[256];
+            snprintf(path, sizeof path, "../res/venefica/%s/%03d.svg", glass::kFamilyDir[f], n);
+            FILE* fp = fopen(path, "r");
+            if (!fp) break;
+            fclose(fp);
         }
-        int d1 = 0, d2 = 0;
-        for (int i = 0; i < n; i++) {
-            int r = 0, c = 0;
-            for (int j = 0; j < n; j++) {
-                r += m[i * n + j];
-                c += m[j * n + i];
-            }
-            ok = ok && r == want && c == want;
-            d1 += m[i * n + i];
-            d2 += m[i * n + n - 1 - i];
-        }
-        ok = ok && d1 == want && d2 == want;
-        printf("  %dx%d: %s\n", n, n, ok ? "magic" : "NOT magic");
-        check(ok, "every planetary square is magic");
+        printf("  %-12s %3d files, %3d expected\n", glass::kFamilyDir[f], n, glass::kFamilySize[f]);
+        check(n == glass::kFamilySize[f], "every family has exactly its files");
     }
 
     printf("the family across TIME\n");
@@ -542,61 +529,7 @@ static int cmdGlass() {
         check(changes <= (int)(1.f / glass::kDwell) + 1, "no faster than the dwell");
     }
 
-    printf("sigils: the seed picks the square, four to seven letters\n");
-    {
-        int hist[10] = {};
-        bool ok = true;
-        for (uint32_t s = 0; s < 700; s++) {
-            int n = 0;
-            glass::Drawing d = glass::sigil(glass::mix(s, 7u), &n);
-            hist[n]++;
-            size_t len = d.lines[0].size();
-            ok = ok && len >= 4 && len <= 7 && d.rings.size() == 1;
-            for (const glass::Point& p : d.lines[0]) ok = ok && std::fabs(p.x) < 1.f && std::fabs(p.y) < 1.f;
-        }
-        printf("  orders 3..9:");
-        for (int n = 3; n <= 9; n++) printf(" %d", hist[n]);
-        printf("\n");
-        check(ok, "every sigil has 4 to 7 letters, a start ring, and stays in the glass");
-        for (int n = 3; n <= 9; n++) check(hist[n] > 50, "every planet's square is used");
-    }
     return failures ? 1 : 0;
-}
-
-// ----------------------------------------------------------------- sheet
-
-static int cmdSheet(const std::string& path) {
-    FILE* f = fopen(path.c_str(), "w");
-    if (!f) return 1;
-    const int cols = 8, cell = 100;
-    std::vector<glass::Symbol> syms;
-    auto add = [&](int family, uint32_t index) {
-        glass::Symbol s;
-        s.family = family;
-        s.index = index;
-        syms.push_back(s);
-    };
-    for (uint32_t i = 0; i < 32; i++) add(glass::SIGIL, glass::mix(i, 99u));
-    int rows = ((int)syms.size() + cols - 1) / cols;
-    fprintf(f, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", cols * cell, rows * cell);
-    fprintf(f, "<rect width=\"100%%\" height=\"100%%\" fill=\"#111\"/>\n");
-    for (size_t k = 0; k < syms.size(); k++) {
-        float cx = (k % cols) * cell + cell / 2.f, cy = (k / cols) * cell + cell / 2.f, u = cell * 0.4f;
-        fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"#080808\" stroke=\"#5a4c10\"/>\n", cx, cy, cell * 0.48f);
-        glass::Drawing d = glass::draw(syms[k]);
-        for (const auto& line : d.lines) {
-            fprintf(f, "<polyline fill=\"none\" stroke=\"#ffd500\" stroke-width=\"%g\" stroke-linecap=\"round\" stroke-linejoin=\"round\" points=\"", 0.035f * u);
-            for (const auto& p : line) fprintf(f, "%g,%g ", cx + p.x * u, cy + p.y * u);
-            fprintf(f, "\"/>\n");
-        }
-        for (const auto& p : d.rings)
-            fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"none\" stroke=\"#ffd500\" stroke-width=\"%g\"/>\n",
-                    cx + p.x * u, cy + p.y * u, d.ringRadius * u, 0.035f * u);
-    }
-    fprintf(f, "</svg>\n");
-    fclose(f);
-    printf("  %s: %zu symbols\n", path.c_str(), syms.size());
-    return 0;
 }
 
 // ------------------------------------------------------------------ fuzz
@@ -732,10 +665,9 @@ int main(int argc, char** argv) {
     if (cmd == "cv") return cmdCv();
     if (cmd == "ritus") return cmdRitus();
     if (cmd == "glass") return cmdGlass();
-    if (cmd == "sheet" && argc > 2) return cmdSheet(argv[2]);
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
     if (cmd == "wav" && argc > 2) return cmdWav(argv[2]);
-    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|sheet <f>|fuzz|cpu|wav <dir>\n");
+    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|fuzz|cpu|wav <dir>\n");
     return 2;
 }

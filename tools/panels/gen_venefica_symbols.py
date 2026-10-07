@@ -8,10 +8,19 @@ sigils, is drawn in code (src/venefica/glass.hpp).
                                                  Noto Sans Symbols 2), OFL 1.1
   alchemy/  the Unicode alchemical block, 116    Noto Sans Symbols, OFL 1.1
   runes/    the Elder Futhark, 24                Noto Sans Runic, OFL 1.1
+  theban/   the Theban alphabet, 23 letters and  Wikimedia Commons, public
+            the end-of-sentence mark             domain
+  enochian/ Dee's Enochian alphabet, 21 letters  Wikimedia Commons, CC BY-SA
+            and Gon with its point               4.0 (the credit is written
+                                                 into SOURCES.md)
   goetia/   the 72 seals of the Goetia           Wikimedia Commons, public
                                                  domain (the 1904 Mathers/
                                                  Crowley edition; Decarabia
                                                  from the 1916 De Laurence)
+
+The two alphabets' files carry guide lines, CSS classes and nested
+transforms that NanoSVG reads unreliably, so they are rendered, thresholded
+and traced with potrace like the seals, into the same clean outlines.
 
 Every file is a 100 x 100 px viewBox, filled in the house yellow, centred
 and fitted to a circle so the glass can draw any of them the same way.
@@ -59,10 +68,17 @@ FONTS = {
 OFL = 'https://raw.githubusercontent.com/notofonts/symbols/main/OFL.txt'
 
 HEAVENS = list(range(0x2648, 0x2654)) + [0x2609, 0x263D] + list(range(0x263F, 0x2648))
-ALCHEMY = list(range(0x1F700, 0x1F774))
-FUTHARK = [0x16A0, 0x16A2, 0x16A6, 0x16A8, 0x16B1, 0x16B2, 0x16B7, 0x16B9,
-           0x16BA, 0x16BE, 0x16C1, 0x16C3, 0x16C7, 0x16C8, 0x16C9, 0x16CA,
-           0x16CF, 0x16D2, 0x16D6, 0x16D7, 0x16DA, 0x16DC, 0x16DE, 0x16DF]
+# Cut on the user's review (2026-10-07): they read as Latin letters in the
+# glass. Quintessence is "QE", crucible-4 a T; Gebo, Isaz and Ehwaz are X,
+# I and M.
+CUT = {0x1F700, 0x1F768, 0x16B7, 0x16C1, 0x16D6}
+ALCHEMY = [c for c in range(0x1F700, 0x1F774) if c not in CUT]
+FUTHARK = [c for c in (0x16A0, 0x16A2, 0x16A6, 0x16A8, 0x16B1, 0x16B2, 0x16B7, 0x16B9,
+                       0x16BA, 0x16BE, 0x16C1, 0x16C3, 0x16C7, 0x16C8, 0x16C9, 0x16CA,
+                       0x16CF, 0x16D2, 0x16D6, 0x16D7, 0x16DA, 0x16DC, 0x16DE, 0x16DF) if c not in CUT]
+THEBAN = 'A B C D E F G H I K L M N O P Q R S T U X Y Z end-of-sentence'.split()
+ENOCHIAN = ['Un', 'Pa', 'Veh', 'Gal', 'Or', 'Graph', 'Ged', 'Na', 'Ur', 'Gon', 'Gon (with point)', 'Med',
+            'Drux', 'Pal', 'Mals', 'Ger', 'Tal', 'Ceph', 'Van', 'Fam', 'Gisg', 'Don']
 
 COMMONS = 'https://commons.wikimedia.org/w/api.php'
 SEAL_CATEGORY = 'Category:Ars_Goetia_sigils'
@@ -77,6 +93,7 @@ def fetch(url, path):
             data = urllib.request.urlopen(req, timeout=60).read()
             with open(path, 'wb') as f:
                 f.write(data)
+            time.sleep(1.0)            # Commons answers 429 to anything faster
             return path
         except Exception as e:  # 429 from Commons, mostly: back off
             print(f'  retry {url}: {e}', file=sys.stderr)
@@ -206,43 +223,117 @@ def absolute(d, tf):
     return ' '.join(out)
 
 
+def pbm_of(src, pbm, density=None):
+    """An image (PNG, or SVG rendered) as a thresholded bitmap for potrace."""
+    cmd = ['magick']
+    if density:
+        cmd += ['-density', str(density)]
+    cmd += [src, '-background', 'white', '-alpha', 'remove', '-colorspace', 'gray', '-threshold', '55%', pbm]
+    subprocess.run(cmd, check=True)
+
+
+def potrace_all(potrace, jobs):
+    """potrace each (pbm, svg) pair, in one shell: entering a nix shell costs seconds."""
+    script = ' && '.join(f'potrace -s -t 6 -O 0.6 -a 1.0 -o {shlex.quote(o)} {shlex.quote(i)}' for i, o in jobs)
+    prog = shlex.split(potrace)
+    if prog[-1] == 'potrace':      # a wrapper ending in the program: run the loop through it
+        subprocess.run(prog[:-1] + ['sh', '-c', script], check=True)
+    else:
+        for i, o in jobs:
+            subprocess.run(prog + ['-s', '-t', '6', '-O', '0.6', '-a', '1.0', '-o', o, i], check=True)
+
+
+def write_traced(traced_svg, out_svg, fit_bbox, radius):
+    """potrace's output, resolved to absolute paths in the 100 x 100 frame:
+    either its page fitted to `radius` (a round seal), or the drawing's own
+    bounding box fitted to a circle of `radius` (a letter)."""
+    text = open(traced_svg).read()
+    vb = [float(v) for v in re.search(r'viewBox="([^"]+)"', text).group(1).split()]
+    tr = re.search(r'<g transform="translate\(([^,]+),([^)]+)\) scale\(([^,]+),([^)]+)\)"', text)
+    tx, ty, kx, ky = (float(v) for v in tr.groups())
+    paths = re.findall(r'<path d="([^"]+)"', text)
+    if fit_bbox:
+        pts = []
+        for d in paths:
+            absolute(d, lambda x, y: pts.append((tx + kx * x, ty + ky * y)) or (0, 0))
+        x0 = min(p[0] for p in pts); x1 = max(p[0] for p in pts)
+        y0 = min(p[1] for p in pts); y1 = max(p[1] for p in pts)
+        s = 2.0 * radius / max(1e-6, ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5)
+        off = SIZE / 2 - s * (x0 + x1) / 2, SIZE / 2 - s * (y0 + y1) / 2
+    else:
+        s = 2.0 * radius / max(vb[2], vb[3])
+        off = (SIZE - s * vb[2]) / 2, (SIZE - s * vb[3]) / 2
+
+    def tf(x, y):
+        return off[0] + s * (tx + kx * x), off[1] + s * (ty + ky * y)
+    with open(out_svg, 'w') as f:
+        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE:g}" height="{SIZE:g}" '
+                f'viewBox="0 0 {SIZE:g} {SIZE:g}">\n<g fill="{COLOUR}">\n')
+        for d in paths:
+            f.write(f'<path d="{absolute(d, tf)}"/>\n')
+        f.write('</g>\n</svg>\n')
+
+
+def commons_files(titles):
+    """title -> (url, licence, author) for each Commons file."""
+    out = {}
+    for i in range(0, len(titles), 40):
+        r = api({'action': 'query', 'titles': '|'.join(titles[i:i + 40]), 'prop': 'imageinfo',
+                 'iiprop': 'url|extmetadata'})
+        norm = {n['to']: n['from'] for n in r['query'].get('normalized', [])}
+        for p in r['query']['pages'].values():
+            if 'imageinfo' not in p:
+                raise SystemExit(f'not on Commons: {p["title"]}')
+            ii = p['imageinfo'][0]
+            meta = ii['extmetadata']
+            author = re.sub(r'<[^>]+>', '', meta.get('Artist', {}).get('value', '')).strip()
+            out[norm.get(p['title'], p['title'])] = (ii['url'].split('?')[0],
+                                                     meta.get('LicenseShortName', {}).get('value', ''), author)
+    return out
+
+
+def trace_alphabet(cache, potrace, outdir, titles, licences, prep=None):
+    """Fetch, render, trace and fit each letter; returns the credits."""
+    os.makedirs(outdir, exist_ok=True)
+    src = commons_files(titles)
+    work = os.path.join(cache, os.path.basename(outdir))
+    os.makedirs(work, exist_ok=True)
+    jobs = []
+    for k, t in enumerate(titles):
+        url, lic, author = src[t]
+        if lic not in licences:
+            raise SystemExit(f'{t} is "{lic}", not one of {licences}')
+        raw = fetch(url, os.path.join(work, f'{k:03d}.svg'))
+        if prep:
+            clean = os.path.join(work, f'{k:03d}.clean.svg')
+            with open(clean, 'w') as f:
+                f.write(prep(open(raw).read()))
+            raw = clean
+        pbm = os.path.join(work, f'{k:03d}.pbm')
+        pbm_of(raw, pbm, density=300)
+        jobs.append((pbm, os.path.join(work, f'{k:03d}.traced.svg')))
+    potrace_all(potrace, jobs)
+    for k, (_, traced) in enumerate(jobs):
+        write_traced(traced, os.path.join(outdir, f'{k:03d}.svg'), True, GLYPH_RADIUS)
+    print(f'  {os.path.relpath(outdir, ROOT)}: {len(titles)}')
+    return [(t, src[t]) for t in titles]
+
+
 def trace_seals(cache, potrace, outdir):
     os.makedirs(outdir, exist_ok=True)
     src = seal_sources(cache)
     sdir = os.path.join(cache, 'seals')
     os.makedirs(sdir, exist_ok=True)
-    pbms = []
+    jobs = []
     for n, (title, url, lic) in sorted(src.items()):
         png = fetch(url, os.path.join(sdir, f'{n:02d}.png'))
-        time.sleep(1.0)
         pbm = os.path.join(sdir, f'{n:02d}.pbm')
-        subprocess.run(['magick', png, '-background', 'white', '-alpha', 'remove', '-colorspace',
-                        'gray', '-threshold', '55%', pbm], check=True)
-        pbms.append((n, pbm))
-    # one potrace run for all of them: a nix shell costs seconds to enter
-    traced = os.path.join(sdir, 'traced')
-    os.makedirs(traced, exist_ok=True)
-    cmd = shlex.split(potrace) + ['-s', '-t', '6', '-O', '0.6', '-a', '1.0']
-    for n, pbm in pbms:
-        subprocess.run(cmd + ['-o', os.path.join(traced, f'{n:02d}.svg'), pbm], check=True)
-    for n, _ in pbms:
-        text = open(os.path.join(traced, f'{n:02d}.svg')).read()
-        vb = [float(v) for v in re.search(r'viewBox="([^"]+)"', text).group(1).split()]
-        tr = re.search(r'<g transform="translate\(([^,]+),([^)]+)\) scale\(([^,]+),([^)]+)\)"', text)
-        tx, ty, kx, ky = (float(v) for v in tr.groups())
-        paths = re.findall(r'<path d="([^"]+)"', text)
-        s = 2.0 * SEAL_RADIUS / max(vb[2], vb[3])
-        off = (SIZE - s * vb[2]) / 2, (SIZE - s * vb[3]) / 2
-
-        def tf(x, y):
-            return off[0] + s * (tx + kx * x), off[1] + s * (ty + ky * y)
-        with open(os.path.join(outdir, f'{n - 1:03d}.svg'), 'w') as f:
-            f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE:g}" height="{SIZE:g}" '
-                    f'viewBox="0 0 {SIZE:g} {SIZE:g}">\n<g fill="{COLOUR}">\n')
-            for d in paths:
-                f.write(f'<path d="{absolute(d, tf)}"/>\n')
-            f.write('</g>\n</svg>\n')
-    print(f'  {os.path.relpath(outdir, ROOT)}: {len(pbms)}')
+        pbm_of(png, pbm)
+        jobs.append((pbm, os.path.join(sdir, f'{n:02d}.traced.svg')))
+    potrace_all(potrace, jobs)
+    for n, (_, traced) in zip(sorted(src), jobs):
+        write_traced(traced, os.path.join(outdir, f'{n - 1:03d}.svg'), False, SEAL_RADIUS)
+    print(f'  {os.path.relpath(outdir, ROOT)}: {len(jobs)}')
     return src
 
 
@@ -262,6 +353,11 @@ def main():
     bake_font_family(sym, ALCHEMY, os.path.join(OUT, 'alchemy'))
     bake_font_family([fonts['runic']], FUTHARK, os.path.join(OUT, 'runes'))
     shutil.copy(fetch(OFL, os.path.join(a.cache, 'OFL.txt')), os.path.join(OUT, 'OFL.txt'))
+    theban = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'theban'),
+                            [f'File:Theban glyph {l}.svg' for l in THEBAN], {'Public domain'},
+                            prep=lambda t: t.replace('style="fill:#59f', 'style="display:none;fill:#59f'))
+    enochian = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'enochian'),
+                              [f'File:Enochian - {l}.svg' for l in ENOCHIAN], {'CC BY-SA 4.0'})
     seals = trace_seals(a.cache, a.potrace, os.path.join(OUT, 'goetia'))
 
     with open(os.path.join(OUT, 'SOURCES.md'), 'w') as f:
@@ -270,7 +366,16 @@ def main():
                 '- `heavens/`, `alchemy/`: glyph outlines from Noto Sans Symbols and Noto Sans '
                 'Symbols 2, and `runes/` from Noto Sans Runic, Copyright 2022 The Noto Project Authors, licensed under the SIL '
                 'Open Font License 1.1 (`OFL.txt`).\n'
-                '- `goetia/`: traced from the public-domain scans on Wikimedia Commons, '
+                '- `theban/`: the Theban alphabet, traced from the public-domain drawings on '
+                'Wikimedia Commons (`Theban glyph X.svg`), letters in the order A B C D E F G H I K L M N '
+                'O P Q R S T U X Y Z, then the end-of-sentence mark.\n'
+                '- `enochian/`: the Enochian alphabet, traced from drawings on Wikimedia Commons, '
+                'licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); the traced '
+                'outlines are under the same licence:\n\n')
+        for t, (url, lic, author) in enochian:
+            f.write(f'  - [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
+                    f'by {author or "unknown"} ({lic})\n')
+        f.write('\n- `goetia/`: traced from the public-domain scans on Wikimedia Commons, '
                 f'`{SEAL_CATEGORY}`, of the seals in *The Book of the Goetia of Solomon the King* '
                 '(1904); file `NNN.svg` is spirit NNN + 1:\n\n')
         for n, (title, url, lic) in sorted(seals.items()):

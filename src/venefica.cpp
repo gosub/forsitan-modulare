@@ -285,49 +285,23 @@ struct VeneficaGlass : TransparentWidget {
         float r = box.size.x / 2.f;
         nvgSave(vg);
         nvgGlobalAlpha(vg, alpha);
-        if (venefica::glass::kFamilyDir[s.family]) {
-            const venefica::glass::Outline& o = outlineFor(s);
-            // the symbols are 100 px squares fitted to a circle
-            float scale = 2.f * r * 0.94f / 100.f;
-            nvgTranslate(vg, r - 50.f * scale, r - 50.f * scale);
-            nvgScale(vg, scale, scale);
-            nvgBeginPath(vg);
-            for (size_t k = 0; k < o.paths.size(); k++) {
-                const std::vector<float>& p = o.paths[k];
-                if (p.size() < 8) continue;
-                nvgMoveTo(vg, p[0], p[1]);
-                for (size_t i = 2; i + 5 < p.size(); i += 6)
-                    nvgBezierTo(vg, p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]);
-                nvgClosePath(vg);
-                nvgPathWinding(vg, o.hole[k] ? NVG_HOLE : NVG_SOLID);
-            }
-            nvgFillColor(vg, nvgRGB(0xff, 0xd5, 0x00));
-            nvgFill(vg);
-        } else {
-            venefica::glass::Drawing d = venefica::glass::draw(s);
-            float u = r * 0.8f;
-            NVGcolor ink = nvgRGB(0xff, 0xd5, 0x00);
-            nvgTranslate(vg, r, r);
-            nvgLineCap(vg, NVG_ROUND);
-            nvgLineJoin(vg, NVG_ROUND);
-            for (const auto& line : d.lines) {
-                nvgBeginPath(vg);
-                for (size_t i = 0; i < line.size(); i++) {
-                    if (i == 0) nvgMoveTo(vg, line[i].x * u, line[i].y * u);
-                    else nvgLineTo(vg, line[i].x * u, line[i].y * u);
-                }
-                nvgStrokeColor(vg, ink);
-                nvgStrokeWidth(vg, 0.035f * u);
-                nvgStroke(vg);
-            }
-            for (const auto& p : d.rings) {
-                nvgBeginPath(vg);
-                nvgCircle(vg, p.x * u, p.y * u, d.ringRadius * u);
-                nvgStrokeColor(vg, ink);
-                nvgStrokeWidth(vg, 0.035f * u);
-                nvgStroke(vg);
-            }
+        const venefica::glass::Outline& o = outlineFor(s);
+        // the symbols are 100 px squares fitted to a circle
+        float scale = 2.f * r * 0.94f / 100.f;
+        nvgTranslate(vg, r - 50.f * scale, r - 50.f * scale);
+        nvgScale(vg, scale, scale);
+        nvgBeginPath(vg);
+        for (size_t k = 0; k < o.paths.size(); k++) {
+            const std::vector<float>& p = o.paths[k];
+            if (p.size() < 8) continue;
+            nvgMoveTo(vg, p[0], p[1]);
+            for (size_t i = 2; i + 5 < p.size(); i += 6)
+                nvgBezierTo(vg, p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]);
+            nvgClosePath(vg);
+            nvgPathWinding(vg, o.hole[k] ? NVG_HOLE : NVG_SOLID);
         }
+        nvgFillColor(vg, nvgRGB(0xff, 0xd5, 0x00));
+        nvgFill(vg);
         nvgRestore(vg);
     }
 
