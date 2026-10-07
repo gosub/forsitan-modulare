@@ -259,9 +259,9 @@ struct OnePole {
 struct Chip {
     std::vector<uint32_t> ram;
     int write = 0;                      // the oldest bit, next to be replaced
-    int offMid = 0, offShort = 0;       // ticks back from the write head
+    int readMid = 0, readShort = 0;     // the two shorter taps, kept in step with it
     float i1 = 0.f, i2 = 0.f;
-    int bit = 0;
+    float fb = -kDacLevel;              // the last bit, as the DAC puts it back
     float demod[3] = {};
     float smooth[3] = {};               // the output filter's first pole, per tick
     float prevIn = 0.f;
@@ -269,13 +269,13 @@ struct Chip {
     float sr = 48000.f;
     uint32_t rng = 0x9e3779b9u;
     float ditherPrev = 0.f;
+    double lastRate = -1.0;             // the coefficients below are for this clock
+    float alpha = 0.f, beta = 0.f;
     Biquad pre, postTap[3];             // the output low-pass, per tap
     OnePole prePole;
 
     Chip() {
         ram.assign((kRamBits + 31) / 32, 0u);
-        offMid = (int)std::lround(kTapMid * kRamBits);
-        offShort = (int)std::lround(kTapShort * kRamBits);
         reset();
     }
 
@@ -291,22 +291,27 @@ struct Chip {
     void reset() {
         std::fill(ram.begin(), ram.end(), 0x55555555u);
         write = 0;
+        readMid = kRamBits - (int)std::lround(kTapMid * kRamBits);
+        readShort = kRamBits - (int)std::lround(kTapShort * kRamBits);
         i1 = i2 = 0.f;
-        bit = 0;
+        fb = -kDacLevel;
         for (float& d : demod) d = 0.f;
         for (float& d : smooth) d = 0.f;
         prevIn = 0.f;
         phase = 0.0;
         ditherPrev = 0.f;
+        lastRate = -1.0;
         pre.reset();
         for (Biquad& b : postTap) b.reset();
         prePole.y = 0.f;
     }
 
-    int readBack(int ticks) const {
-        int i = write - ticks;
-        if (i < 0) i += kRamBits;
-        return (ram[(size_t)(i >> 5)] >> (i & 31)) & 1u;
+    int bitAt(int i) const { return (ram[(size_t)(i >> 5)] >> (i & 31)) & 1u; }
+    // A bit as the DAC puts it out. A table, not `b ? +l : -l`: the bits are
+    // close to random, and a branch on them is mispredicted half the time.
+    static float level(int b) {
+        static const float l[2] = {-kDacLevel, kDacLevel};
+        return l[b];
     }
 
     float dither() {
@@ -321,25 +326,33 @@ struct Chip {
 
     // The textbook second-order loop (Candy), noise shaped by (1 - z^-1)^2,
     // so its in-band noise falls 15 dB per doubling of the bit rate: clean at
-    // the short end, an avalanche once the bit rate nears the band. The
-    // leak keeps a loop driven past its range from winding up for good.
-    void tick(float in, float alpha, float beta) {
-        const float leak = 0.9999f;
-        float fb = bit ? kDacLevel : -kDacLevel;
-        i1 = (i1 + in - fb + dither()) * leak;
-        i2 = (i2 + i1 - fb) * leak;
-        bit = i2 >= 0.f ? 1 : 0;
+    // the short end, an avalanche once the bit rate nears the band.
+    //
+    // It is the costly part: up to 37 ticks a sample, each waiting on the
+    // last. So no branch on the bit (the feedback is the sign of i2, copied
+    // onto the DAC level), and the integrators' leak, which keeps a loop
+    // driven past its range from winding up for good, is applied once a
+    // sample in process() rather than here.
+    void tick(float in) {
+        i1 += (in + dither()) - fb;
+        i2 += i1 - fb;
+        fb = std::copysign(kDacLevel, i2);
+        int bit = i2 >= 0.f;
         // the short and mid taps, then the oldest bit swapped for the newest
-        int bs = readBack(offShort), bm = readBack(offMid);
+        int bs = bitAt(readShort), bm = bitAt(readMid);
         uint32_t& word = ram[(size_t)(write >> 5)];
         int sh = write & 31;
         int bl = (word >> sh) & 1u;
         word = (word & ~(1u << sh)) | (uint32_t(bit) << sh);
-        if (++write >= kRamBits) write = 0;
-        demod[0] += alpha * ((bl ? kDacLevel : -kDacLevel) - demod[0]);
-        demod[1] += alpha * ((bm ? kDacLevel : -kDacLevel) - demod[1]);
-        demod[2] += alpha * ((bs ? kDacLevel : -kDacLevel) - demod[2]);
-        for (int k = 0; k < 3; k++) smooth[k] += beta * (demod[k] - smooth[k]);
+        if (++write == kRamBits) write = 0;
+        if (++readMid == kRamBits) readMid = 0;
+        if (++readShort == kRamBits) readShort = 0;
+        demod[0] += alpha * (level(bl) - demod[0]);
+        demod[1] += alpha * (level(bm) - demod[1]);
+        demod[2] += alpha * (level(bs) - demod[2]);
+        smooth[0] += beta * (demod[0] - smooth[0]);
+        smooth[1] += beta * (demod[1] - smooth[1]);
+        smooth[2] += beta * (demod[2] - smooth[2]);
     }
 
     // One sample in, three taps out (full, mid, short), each scaled back to
@@ -353,21 +366,45 @@ struct Chip {
         // The chip's output is analog: the demodulator and the first pole of
         // the output filter run at the bit rate, so the modulator's noise
         // above the sample rate is filtered before it is decimated, not
-        // folded into the band.
-        float alpha = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kDemodHz / rate);
-        float beta = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kChipFilterHz / rate);
-        float acc[3] = {0.f, 0.f, 0.f};
+        // folded into the band. The poles are worked out again only when the
+        // clock moves.
+        if (rate != lastRate) {
+            alpha = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kDemodHz / rate);
+            beta = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kChipFilterHz / rate);
+            lastRate = rate;
+        }
+        float acc0 = 0.f, acc1 = 0.f, acc2 = 0.f;
         int n = 0;
         phase += step;
-        while (phase >= 1.0) {
-            phase -= 1.0;
-            float t = clamp(float(1.0 - phase / step), 0.f, 1.f);
-            tick(prevIn + t * (u - prevIn), alpha, beta);
-            for (int k = 0; k < 3; k++) acc[k] += smooth[k];
-            n++;
+        if (phase >= 1.0) {
+            // The input is interpolated across the sample: the first tick
+            // falls at (step - phase + 1) / step of the way from the last
+            // sample to this one, and each tick after it 1 / step further.
+            float slope = float(1.0 / step) * (u - prevIn);
+            float in = u - float(phase - 1.0) * slope;
+            while (phase >= 1.0) {
+                phase -= 1.0;
+                tick(in);
+                acc0 += smooth[0];
+                acc1 += smooth[1];
+                acc2 += smooth[2];
+                in += slope;
+                n++;
+            }
+            // the leak, 0.9999 a tick, for this sample's ticks at once
+            float leak = 1.f - 1e-4f * float(n);
+            i1 *= leak;
+            i2 *= leak;
         }
         prevIn = u;
-        for (int k = 0; k < 3; k++) out[k] = (n ? acc[k] / float(n) : smooth[k]) / kChipGain;
+        if (n) {
+            float k = 1.f / (float(n) * kChipGain);
+            out[0] = acc0 * k;
+            out[1] = acc1 * k;
+            out[2] = acc2 * k;
+        } else {
+            for (int k = 0; k < 3; k++) out[k] = smooth[k] / kChipGain;
+        }
     }
 };
 
