@@ -17,6 +17,8 @@
 //   ./venefica_probe glass     the magic squares, the family across TIME, a
 //                              setting's symbol kept and returned to, no
 //                              flicker at a bin's edge, casts, the dwell
+//   ./venefica_probe sheet <f> the code-drawn families (geomancy, the I Ching,
+//                              sigils) as an SVG contact sheet, to look at
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
 //   ./venefica_probe cpu       ns per sample at the shortest TIME
 //   ./venefica_probe wav <dir> scenes to listen to
@@ -561,6 +563,49 @@ static int cmdGlass() {
     return failures ? 1 : 0;
 }
 
+// ----------------------------------------------------------------- sheet
+
+static int cmdSheet(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "w");
+    if (!f) return 1;
+    const int cols = 8, cell = 100;
+    std::vector<glass::Symbol> syms;
+    auto add = [&](int family, uint32_t index) {
+        glass::Symbol s;
+        s.family = family;
+        s.index = index;
+        syms.push_back(s);
+    };
+    for (uint32_t i = 0; i < 16; i++) add(glass::GEOMANCY, i);
+    for (uint32_t i = 0; i < 64; i += 4) add(glass::ICHING, i);
+    for (uint32_t i = 0; i < 16; i++) add(glass::SIGIL, glass::mix(i, 99u));
+    int rows = ((int)syms.size() + cols - 1) / cols;
+    fprintf(f, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", cols * cell, rows * cell);
+    fprintf(f, "<rect width=\"100%%\" height=\"100%%\" fill=\"#111\"/>\n");
+    for (size_t k = 0; k < syms.size(); k++) {
+        float cx = (k % cols) * cell + cell / 2.f, cy = (k / cols) * cell + cell / 2.f, u = cell * 0.4f;
+        fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"#080808\" stroke=\"#5a4c10\"/>\n", cx, cy, cell * 0.48f);
+        glass::Drawing d = glass::draw(syms[k]);
+        for (const auto& line : d.lines) {
+            fprintf(f, "<polyline fill=\"none\" stroke=\"#ffd500\" stroke-width=\"%g\" stroke-linecap=\"round\" stroke-linejoin=\"round\" points=\"", 0.035f * u);
+            for (const auto& p : line) fprintf(f, "%g,%g ", cx + p.x * u, cy + p.y * u);
+            fprintf(f, "\"/>\n");
+        }
+        for (const auto& p : d.rings)
+            fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"none\" stroke=\"#ffd500\" stroke-width=\"%g\"/>\n",
+                    cx + p.x * u, cy + p.y * u, d.ringRadius * u, 0.035f * u);
+        for (const auto& p : d.dots)
+            fprintf(f, "<circle cx=\"%g\" cy=\"%g\" r=\"%g\" fill=\"#ffd500\"/>\n", cx + p.x * u, cy + p.y * u, d.dotRadius * u);
+        for (const auto& b : d.bars)
+            fprintf(f, "<rect x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" fill=\"#ffd500\"/>\n",
+                    cx + b.x0 * u, cy + b.y0 * u, (b.x1 - b.x0) * u, (b.y1 - b.y0) * u);
+    }
+    fprintf(f, "</svg>\n");
+    fclose(f);
+    printf("  %s: %zu symbols\n", path.c_str(), syms.size());
+    return 0;
+}
+
 // ------------------------------------------------------------------ fuzz
 
 static int cmdFuzz() {
@@ -694,9 +739,10 @@ int main(int argc, char** argv) {
     if (cmd == "cv") return cmdCv();
     if (cmd == "ritus") return cmdRitus();
     if (cmd == "glass") return cmdGlass();
+    if (cmd == "sheet" && argc > 2) return cmdSheet(argv[2]);
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
     if (cmd == "wav" && argc > 2) return cmdWav(argv[2]);
-    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|fuzz|cpu|wav <dir>\n");
+    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|sheet <f>|fuzz|cpu|wav <dir>\n");
     return 2;
 }

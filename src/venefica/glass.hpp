@@ -119,14 +119,14 @@ struct Drawing {
 // from the top: bit k of the index is row k.
 inline Drawing geomancy(uint32_t index) {
     Drawing d;
-    d.dotRadius = 0.075f;
+    d.dotRadius = 0.1f;
     for (int row = 0; row < 4; row++) {
-        float y = -0.54f + 0.36f * row;
+        float y = -0.6f + 0.4f * row;
         if ((index >> row) & 1u) {
             d.dots.push_back({0.f, y});
         } else {
-            d.dots.push_back({-0.2f, y});
-            d.dots.push_back({0.2f, y});
+            d.dots.push_back({-0.24f, y});
+            d.dots.push_back({0.24f, y});
         }
     }
     return d;
@@ -135,9 +135,9 @@ inline Drawing geomancy(uint32_t index) {
 // A hexagram: six lines read from the bottom, bit k whole (1) or broken (0).
 inline Drawing iching(uint32_t index) {
     Drawing d;
-    const float w = 0.56f, gap = 0.1f, h = 0.075f;
+    const float w = 0.56f, gap = 0.1f, h = 0.05f;
     for (int line = 0; line < 6; line++) {
-        float y = 0.5f - 0.2f * line;
+        float y = 0.55f - 0.22f * line;
         if ((index >> line) & 1u) {
             d.bars.push_back({-w, y - h, w, y + h});
         } else {
@@ -240,6 +240,61 @@ inline Drawing sigil(uint32_t seed, int* order = nullptr) {
     float px = -dy / len * 0.1f, py = dx / len * 0.1f;
     d.lines.push_back({{b.x - px, b.y - py}, {b.x + px, b.y + py}});
     return d;
+}
+
+// An outline from an SVG, as cubic Bezier paths (x0 y0, then c1 c2 p per
+// segment, nanosvg's layout), with each path marked solid or hole by how many
+// of the others enclose it: an odd count is a hole. Rack's own svgDraw finds
+// holes by counting crossings on a short segment it does not bound on the
+// other path's side, and on the seals' concentric rings the count comes out
+// wrong and the glass fills solid; this is the even-odd rule done properly.
+struct Outline {
+    std::vector<std::vector<float>> paths;
+    std::vector<bool> hole;
+};
+
+// A path's points as a polygon: each Bezier sampled at a few steps.
+inline std::vector<Point> polygon(const std::vector<float>& p, int steps = 6) {
+    std::vector<Point> out;
+    if (p.size() < 2) return out;
+    out.push_back({p[0], p[1]});
+    for (size_t i = 2; i + 5 < p.size(); i += 6) {
+        float x0 = p[i - 2], y0 = p[i - 1];
+        for (int k = 1; k <= steps; k++) {
+            float t = float(k) / steps, u = 1.f - t;
+            float a = u * u * u, b = 3.f * u * u * t, c = 3.f * u * t * t, d = t * t * t;
+            out.push_back({a * x0 + b * p[i] + c * p[i + 2] + d * p[i + 4],
+                           a * y0 + b * p[i + 1] + c * p[i + 3] + d * p[i + 5]});
+        }
+    }
+    return out;
+}
+
+inline bool inside(const std::vector<Point>& poly, Point q) {
+    bool in = false;
+    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const Point& a = poly[i];
+        const Point& b = poly[j];
+        if ((a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) in = !in;
+    }
+    return in;
+}
+
+inline void markHoles(Outline& o) {
+    std::vector<std::vector<Point>> polys;
+    for (const auto& p : o.paths) polys.push_back(polygon(p));
+    o.hole.assign(o.paths.size(), false);
+    for (size_t i = 0; i < polys.size(); i++) {
+        if (polys[i].empty()) continue;
+        // a point just inside the path's first segment, not on any outline
+        Point q = polys[i].size() > 1 ? Point{0.5f * (polys[i][0].x + polys[i][1].x),
+                                              0.5f * (polys[i][0].y + polys[i][1].y)}
+                                      : polys[i][0];
+        int depth = 0;
+        for (size_t j = 0; j < polys.size(); j++)
+            if (j != i && polys[j].size() > 2 && inside(polys[j], q)) depth++;
+        o.hole[i] = depth % 2 == 1;
+    }
 }
 
 inline Drawing draw(const Symbol& s) {

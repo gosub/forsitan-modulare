@@ -202,7 +202,7 @@ smoke_olim: ../src/olim/olim.hpp ../src/imber/imber_worker.hpp
 smoke_nodi: ../src/nodi/nodi.hpp ../src/nodi/shapes.hpp ../src/position_switch.hpp
 smoke_rubigo: ../src/rubigo/rubigo.hpp ../src/rubigo/reasoned.hpp ../src/position_switch.hpp
 smoke_spira: ../src/spira/spira.hpp ../src/imber/imber_worker.hpp ../src/position_switch.hpp
-smoke_venefica: ../src/venefica/venefica.hpp
+smoke_venefica: ../src/venefica/venefica.hpp ../src/venefica/glass.hpp
 
 # Run every smoke test, printing one CSV header for the lot.
 # Fails if any binary does.
