@@ -35,7 +35,7 @@ The panel speaks Latin. Every tooltip gives the plain name first.
 | **mercurius** | tonic modulation | | **separatio** | filter |
 | **ignis** | activation (the tones' level) | | **terra** | absorb ("into the earth") |
 | **daemon** | interference into the tones | | **coniunctio** | blend |
-| **prima** | input (*materia prima*) | | **lapis** | output (the stone) |
+| **prima** | input (*materia prima*) | | **vox** | output (the voice) |
 | **anima** | the tones' core | | **aura** | CV out |
 | **umbra** | sub | | **omen** | interference out |
 | **ritus** | the envelope | | **hora, forma, chaos, vis** | its length, shape, instability, height |
@@ -67,7 +67,7 @@ looping; dark: once). The trimpots carry no labels; their tooltips name
 them.
 
 The outputs sit on two white triangles in the bottom corners, one jack
-over two: **anima** over **ritus** and **umbra** on the left, **lapis**
+over two: **anima** over **ritus** and **umbra** on the left, **vox**
 over **aura** and **omen** on the right. Every name on the panel is bent around what it names.
 
 ## The glass
@@ -183,7 +183,7 @@ corner: sweep **separatio** through it.
 
 **coniunctio** is the mix, dry (the input and the tones) to the
 experiment. It is a combo, as on Bruxa: with a cable in its jack, the knob
-scales the CV, and 5 V is the knob's setting. **lapis** is modular level,
+scales the CV, and 5 V is the knob's setting. **vox** is modular level,
 softly limited to 10 V.
 
 ## The ritus

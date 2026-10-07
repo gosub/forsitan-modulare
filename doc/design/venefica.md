@@ -386,7 +386,7 @@ first.
 | separatio | FILTER |
 | terra | ABSORB ("absorbed into the earth") |
 | coniunctio | BLEND |
-| lapis | OUT (the stone, the work's result) |
+| vox | OUT, the voice (first *lapis*, the stone; the user did not like it) |
 | anima | CORE |
 | umbra | SUB |
 | aura | CV OUT (first *spiritus*; the user asked for a shorter word: breath, and the glow round a body) |
@@ -423,7 +423,7 @@ control orbiting the work like planets. So:
 - **the output badges**: first yellow quarter rings round the bottom
   corners, then white rounded rectangles bent along a circle round the
   glass; the user disliked both. Now two white triangles in the bottom
-  corners, one jack over two (anima over ritus and umbra, lapis over aura
+  corners, one jack over two (anima over ritus and umbra, vox over aura
   and omen), the lower jacks 15 mm apart and 13 mm under the top one, each
   name under its jack. The sides bulge 2 mm and the corners are rounded at
   2 mm: the triangle is drawn shrunk by the corner radius and stroked at

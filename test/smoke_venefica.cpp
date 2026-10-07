@@ -22,7 +22,7 @@ static Stats run(Venefica& m, long& fr, long n, long skip = 0, float (*in)(long)
     for (long i = 0; i < n; i++) {
         if (in) m.inputs[Venefica::PRIMA_INPUT].setVoltage(in(fr));
         m.process(makeArgs(fr++));
-        if (i >= skip) s.add(m.outputs[Venefica::LAPIS_OUTPUT].getVoltage());
+        if (i >= skip) s.add(m.outputs[Venefica::VOX_OUTPUT].getVoltage());
     }
     return s;
 }
@@ -137,7 +137,7 @@ static void testSampleRate() {
     for (long i = 0; i < 96000 * 2; i++) {
         m.inputs[Venefica::SOLVE_INPUT].setVoltage(5.f * std::sin(i * 0.01f));
         m.process(makeArgs(fr++));
-        s.add(m.outputs[Venefica::LAPIS_OUTPUT].getVoltage());
+        s.add(m.outputs[Venefica::VOX_OUTPUT].getVoltage());
     }
     report("venefica", "sr96k_nans", s.nans, s.nans == 0);
     report("venefica", "sr96k_peak", s.peak, s.peak <= 10.f);
