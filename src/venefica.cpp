@@ -44,7 +44,7 @@ const float kFade = 0.3f;           // seconds a symbol takes to come and to go
 
 // The glass: centre and radius in mm. tools/panels/gen_venefica_panel.py
 // draws its rim at the same place and must agree.
-const float kGlassX = 71.12f, kGlassY = 52.f, kGlassR = 16.f;
+const float kGlassX = 66.04f, kGlassY = 52.f, kGlassR = 16.f;
 
 // A non-finite voltage reads as zero.
 float finite(float v) { return std::isfinite(v) ? v : 0.f; }
@@ -380,7 +380,7 @@ struct VeneficaWidget : ModuleWidget {
         glass->module = module;
         addChild(glass);
 
-        // @layout:begin venefica 142.24 128.5 svg=tools/panels/gen_venefica_panel.py
+        // @layout:begin venefica 132.08 128.5 svg=tools/panels/gen_venefica_panel.py
 // @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
@@ -431,58 +431,58 @@ struct VeneficaWidget : ModuleWidget {
 // @elem SPIRITUS_LIGHT SmallLight 1.0 light "" 0.0
 // @elem OMEN_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem OMEN_LIGHT SmallLight 1.0 light "" 0.0
-// @elem LOGO forsitan_logo 0.0 logo "" 0.0 71.12 122.50
+// @elem LOGO forsitan_logo 0.0 logo "" 0.0 66.04 122.50
 
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
-        addChild(createWidget<ScrewSilver>(mm2px(Vec(134.62f, 0.00f)))); // SCREW_TR
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(124.46f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
-        addChild(createWidget<ScrewSilver>(mm2px(Vec(134.62f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(34.62f, 52.00f)), module, Venefica::SOL_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(47.62f, 52.00f)), module, Venefica::MERCURIUS_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.12f, 52.00f)), module, Venefica::MERCURIUS_INPUT));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(52.87f, 20.39f)), module, Venefica::ESSENTIA_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.37f, 31.65f)), module, Venefica::ESSENTIA_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(46.12f, 8.70f)), module, Venefica::ESSENTIA_INPUT));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(89.37f, 20.39f)), module, Venefica::SOLVE_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(82.87f, 31.65f)), module, Venefica::SOLVE_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(96.12f, 8.70f)), module, Venefica::SOLVE_INPUT));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(107.62f, 52.00f)), module, Venefica::CIRCULATIO_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(94.62f, 52.00f)), module, Venefica::CIRCULATIO_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(121.12f, 52.00f)), module, Venefica::CIRCULATIO_INPUT));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(89.37f, 83.61f)), module, Venefica::SEPARATIO_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(82.87f, 72.35f)), module, Venefica::SEPARATIO_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(96.12f, 95.30f)), module, Venefica::SEPARATIO_INPUT));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(52.87f, 83.61f)), module, Venefica::TERRA_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.37f, 72.35f)), module, Venefica::TERRA_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(46.12f, 95.30f)), module, Venefica::TERRA_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(71.12f, 19.00f)), module, Venefica::FLUXUS_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.12f, 29.50f)), module, Venefica::FLUXUS_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(31.28f, 29.00f)), module, Venefica::LUNA_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(110.96f, 29.00f)), module, Venefica::MORA_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(8.50f, 52.00f)), module, Venefica::SCALA_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(133.74f, 52.00f)), module, Venefica::PRIMA_INPUT));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(28.00f, 80.00f)), module, Venefica::IGNIS_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(14.84f, 84.79f)), module, Venefica::IGNIS_ATV_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(32.79f, 66.84f)), module, Venefica::IGNIS_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(18.10f, 70.10f)), module, Venefica::DAEMON_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(114.24f, 80.00f)), module, Venefica::CONIUNCTIO_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(109.45f, 66.84f)), module, Venefica::CONIUNCTIO_INPUT));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(124.14f, 70.10f)), module, Venefica::PRIMA_PARAM));
-        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(71.12f, 101.00f)), module, Venefica::INVOCA_PARAM, Venefica::INVOCA_LIGHT));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(71.12f, 91.00f)), module, Venefica::HORA_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(79.78f, 96.00f)), module, Venefica::FORMA_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(79.78f, 106.00f)), module, Venefica::CHAOS_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.12f, 111.00f)), module, Venefica::INVOCA_INPUT));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(62.46f, 106.00f)), module, Venefica::VIS_PARAM));
-        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<YellowLight>>>(mm2px(Vec(62.46f, 96.00f)), module, Venefica::ORBIS_PARAM, Venefica::ORBIS_LIGHT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(24.15f, 122.03f)), module, Venefica::ANIMA_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(17.68f, 110.82f)), module, Venefica::UMBRA_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(6.47f, 104.35f)), module, Venefica::RITUS_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(118.09f, 122.03f)), module, Venefica::LAPIS_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(124.56f, 110.82f)), module, Venefica::SPIRITUS_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(128.53f, 114.79f)), module, Venefica::SPIRITUS_LIGHT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(135.77f, 104.35f)), module, Venefica::OMEN_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(137.22f, 109.77f)), module, Venefica::OMEN_LIGHT));
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(124.46f, 123.42f)))); // SCREW_BR
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(29.54f, 52.00f)), module, Venefica::SOL_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(42.54f, 52.00f)), module, Venefica::MERCURIUS_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(16.04f, 52.00f)), module, Venefica::MERCURIUS_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(47.79f, 20.39f)), module, Venefica::ESSENTIA_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(54.29f, 31.65f)), module, Venefica::ESSENTIA_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(41.04f, 8.70f)), module, Venefica::ESSENTIA_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(84.29f, 20.39f)), module, Venefica::SOLVE_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(77.79f, 31.65f)), module, Venefica::SOLVE_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(91.04f, 8.70f)), module, Venefica::SOLVE_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(102.54f, 52.00f)), module, Venefica::CIRCULATIO_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(89.54f, 52.00f)), module, Venefica::CIRCULATIO_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(116.04f, 52.00f)), module, Venefica::CIRCULATIO_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(84.29f, 83.61f)), module, Venefica::SEPARATIO_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(77.79f, 72.35f)), module, Venefica::SEPARATIO_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(91.04f, 95.30f)), module, Venefica::SEPARATIO_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(47.79f, 83.61f)), module, Venefica::TERRA_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(54.29f, 72.35f)), module, Venefica::TERRA_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(41.04f, 95.30f)), module, Venefica::TERRA_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(66.04f, 19.00f)), module, Venefica::FLUXUS_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(66.04f, 29.50f)), module, Venefica::FLUXUS_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(26.20f, 29.00f)), module, Venefica::LUNA_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(105.88f, 29.00f)), module, Venefica::MORA_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.50f, 17.00f)), module, Venefica::SCALA_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(122.58f, 17.00f)), module, Venefica::PRIMA_INPUT));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(22.92f, 74.00f)), module, Venefica::IGNIS_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(10.80f, 81.00f)), module, Venefica::IGNIS_ATV_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.04f, 67.00f)), module, Venefica::IGNIS_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(10.80f, 67.00f)), module, Venefica::DAEMON_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(109.16f, 74.00f)), module, Venefica::CONIUNCTIO_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(97.04f, 67.00f)), module, Venefica::CONIUNCTIO_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(121.28f, 67.00f)), module, Venefica::PRIMA_PARAM));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(66.04f, 101.00f)), module, Venefica::INVOCA_PARAM, Venefica::INVOCA_LIGHT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(66.04f, 91.00f)), module, Venefica::HORA_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(74.70f, 96.00f)), module, Venefica::FORMA_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(74.70f, 106.00f)), module, Venefica::CHAOS_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(66.04f, 111.00f)), module, Venefica::INVOCA_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(57.38f, 106.00f)), module, Venefica::VIS_PARAM));
+        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<YellowLight>>>(mm2px(Vec(57.38f, 96.00f)), module, Venefica::ORBIS_PARAM, Venefica::ORBIS_LIGHT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(46.26f, 112.87f)), module, Venefica::ANIMA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(32.13f, 106.28f)), module, Venefica::UMBRA_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(20.00f, 96.46f)), module, Venefica::RITUS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(85.82f, 112.87f)), module, Venefica::LAPIS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(99.95f, 106.28f)), module, Venefica::SPIRITUS_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(104.95f, 103.28f)), module, Venefica::SPIRITUS_LIGHT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(112.08f, 96.46f)), module, Venefica::OMEN_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(117.08f, 93.46f)), module, Venefica::OMEN_LIGHT));
         // @layout:end
     }
 };

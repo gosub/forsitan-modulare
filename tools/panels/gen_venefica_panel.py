@@ -12,8 +12,9 @@ back forward:
     spoke from the glass out to each stage's jack
   - the glass's rim; the glass itself is drawn in code (VeneficaGlass) at
     the centre and radius named below, which src/venefica.cpp shares
-  - the two output badges, quarter arcs around the bottom corners, the jacks
-    on them at RA from the corner, their names curved along the arc
+  - the two output badges, white like the house badges, but each a rounded
+    rectangle bent along a circle round the glass: the jacks sit on that
+    circle below the work, either side of invoca, their names under them
   - every other label, curved around its knob or jack at the angle LABELS
     gives, upright: over the top of an element the letters stand outward,
     under it they hang inward, so both read left to right
@@ -39,7 +40,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 CPP = os.path.join(ROOT, 'src', 'venefica.cpp')
 SVG = os.path.join(ROOT, 'res', 'venefica.svg')
 
-GLASS = (71.12, 52.0, 16.0)       # src/venefica.cpp's kGlassX, kGlassY, kGlassR
+GLASS = (66.04, 52.0, 16.0)       # src/venefica.cpp's kGlassX, kGlassY, kGlassR
 STAGES = ['SOL_PARAM', 'ESSENTIA_PARAM', 'SOLVE_PARAM', 'CIRCULATIO_PARAM', 'SEPARATIO_PARAM', 'TERRA_PARAM']
 JACKS = ['MERCURIUS_INPUT', 'ESSENTIA_INPUT', 'SOLVE_INPUT', 'CIRCULATIO_INPUT', 'SEPARATIO_INPUT', 'TERRA_INPUT']
 
@@ -47,17 +48,21 @@ ENGRAVE = '#2c2c2c'
 SPOKE = '#262626'
 RIM = '#5a4c10'
 INK = '#e5e5e5'                   # labels on the panel
-ON_BADGE = '#1a1a1a'              # labels on the yellow arcs
+ON_BADGE = '#1a1a1a'              # labels on the badges
+BADGE = '#e4e4e4'                 # the house badge
 ACCENT = '#ffd500'
 CAP = 2.2                         # cap height, mm
 GAP = 1.2                         # from an element's edge to its label
 
-# The output arcs: centred on the bottom corners, the jacks at RA.
-RA = 25.0
-ARC_IN, ARC_OUT = 13.0, 34.5
-ARC_LABEL = RA + 4.01 + 1.3       # the labels' inner edge, outside the jacks
-ARCS = {'left': (0.0, ['ANIMA_OUTPUT', 'UMBRA_OUTPUT', 'RITUS_OUTPUT'], ['anima', 'umbra', 'ritus']),
-        'right': (None, ['LAPIS_OUTPUT', 'SPIRITUS_OUTPUT', 'OMEN_OUTPUT'], ['lapis', 'spiritus', 'omen'])}
+# The output badges: groups of jacks on one circle round the glass. Each
+# badge runs from BADGE_IN inside the jacks' circle to past their labels,
+# and a little past the outer jacks either way, its corners rounded.
+OUTPUTS = [['ANIMA_OUTPUT', 'UMBRA_OUTPUT', 'RITUS_OUTPUT'], ['LAPIS_OUTPUT', 'SPIRITUS_OUTPUT', 'OMEN_OUTPUT']]
+OUTPUT_NAMES = {'ANIMA_OUTPUT': 'anima', 'UMBRA_OUTPUT': 'umbra', 'RITUS_OUTPUT': 'ritus',
+                'LAPIS_OUTPUT': 'lapis', 'SPIRITUS_OUTPUT': 'spiritus', 'OMEN_OUTPUT': 'omen'}
+BADGE_IN = 6.0                    # inside the jacks' circle
+BADGE_PAD = 7.0                   # mm past the outer jacks' centres, along the circle
+BADGE_CORNER = 2.0
 
 # Labels curved around an element: id -> (text, centre angle in degrees,
 # y down, 0 = right, 270 = up[, cap height]). "circulatio" is the one long
@@ -158,15 +163,39 @@ def circle(x, y, r, colour, width):
     return f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r:.2f}" fill="none" stroke="{colour}" stroke-width="{width}"/>'
 
 
-def annulus_sector(cx, cy, r0, r1, a0, a1):
-    """A filled quarter-ring, angles in degrees, y down."""
-    def p(r, a):
-        t = math.radians(a)
-        return cx + r * math.cos(t), cy + r * math.sin(t)
-    (x0, y0), (x1, y1) = p(r1, a0), p(r1, a1)
-    (x2, y2), (x3, y3) = p(r0, a1), p(r0, a0)
-    return (f'<path d="M{x0:.3f} {y0:.3f} A{r1} {r1} 0 0 1 {x1:.3f} {y1:.3f} '
-            f'L{x2:.3f} {y2:.3f} A{r0} {r0} 0 0 0 {x3:.3f} {y3:.3f} Z" fill="{ACCENT}"/>')
+def polar(r, a):
+    gx, gy, _ = GLASS
+    t = math.radians(a)
+    return gx + r * math.cos(t), gy + r * math.sin(t)
+
+
+def bent_badge(r0, r1, a0, a1):
+    """A rounded rectangle bent along the circle round the glass: radii r0 to
+    r1, angles a0 < a1 (degrees, y down), corners rounded by BADGE_CORNER."""
+    c = BADGE_CORNER
+    o, i = math.degrees(c / r1), math.degrees(c / r0)
+    def pt(r, a):
+        x, y = polar(r, a)
+        return f'{x:.3f} {y:.3f}'
+    return (f'<path d="M{pt(r1, a0 + o)} A{r1} {r1} 0 0 1 {pt(r1, a1 - o)} '
+            f'Q{pt(r1, a1)} {pt(r1 - c, a1)} L{pt(r0 + c, a1)} '
+            f'Q{pt(r0, a1)} {pt(r0, a1 - i)} A{r0} {r0} 0 0 0 {pt(r0, a0 + i)} '
+            f'Q{pt(r0, a0)} {pt(r0 + c, a0)} L{pt(r1 - c, a0)} '
+            f'Q{pt(r1, a0)} {pt(r1, a0 + o)} Z" fill="{BADGE}"/>')
+
+
+def badges(layout):
+    """Each group's badge as (r0, r1, a0, a1), from where its jacks are."""
+    gx, gy, _ = GLASS
+    pos = {e['id']: e for e in layout['elements']}
+    out = []
+    for ids in OUTPUTS:
+        rs = [math.hypot(pos[i]['x'] - gx, pos[i]['y'] - gy) for i in ids]
+        angs = [math.degrees(math.atan2(pos[i]['y'] - gy, pos[i]['x'] - gx)) % 360 for i in ids]
+        r = sum(rs) / len(rs)
+        pad = math.degrees(BADGE_PAD / r)
+        out.append((ids, r, r - BADGE_IN, r + 4.01 + 1.0 + CAP + 1.3, min(angs) - pad, max(angs) + pad, angs))
+    return out
 
 
 def art(layout, font):
@@ -191,17 +220,13 @@ def art(layout, font):
     ie = pos[INVOCA[0]]
     back.append(circle(ie['x'], ie['y'], 10.0, ENGRAVE, 0.35))
 
-    # the output arcs and their labels
-    for side, (cx, ids, names) in ARCS.items():
-        cx = W if cx is None else cx
-        a0, a1 = (270.0, 360.0) if side == 'left' else (180.0, 270.0)
-        back.append(annulus_sector(cx, H, ARC_IN, ARC_OUT, a0, a1))
-        for eid, name in zip(ids, names):
-            e = pos[eid]
-            phi = math.degrees(math.atan2(e['y'] - H, e['x'] - cx))
-            p, b = arc_text(font, name, cx, H, ARC_LABEL, phi, ON_BADGE, upright=True)
+    # the output badges and their names, under each jack
+    for ids, r, r0, r1, a0, a1, angs in badges(layout):
+        back.append(bent_badge(r0, r1, a0, a1))
+        for eid, a in zip(ids, angs):
+            p, b = arc_text(font, OUTPUT_NAMES[eid], gx, gy, r + 4.01 + 1.0, a, ON_BADGE, upright=False)
             front += p
-            boxes.append((name, b))
+            boxes.append((OUTPUT_NAMES[eid], b))
 
     # the labels around their elements
     for eid, spec in LABELS.items():
@@ -241,6 +266,28 @@ def check(layout, boxes):
             if near:
                 print(f'  {name}: too close to {e["id"]}')
                 bad += 1
+    # the badges against everything that is not theirs
+    for ids, r, r0, r1, a0, a1, angs in badges(layout):
+        own = set(ids) | {'SPIRITUS_LIGHT', 'OMEN_LIGHT'}
+        for e in els:
+            if e['id'] in own:
+                continue
+            er = math.hypot(e['x'] - gx, e['y'] - gy)
+            ea = math.degrees(math.atan2(e['y'] - gy, e['x'] - gx)) % 360
+            # the nearest point of the badge: clamp the angle, then the radius
+            na = min(max(ea, a0), a1)
+            nr = min(max(er, r0), r1)
+            nx, ny = polar(nr, na)
+            rr = 3.5 if e['kind'] == 'screw' else (6.25 if e['kind'] == 'logo' else radius_of(e))
+            if math.hypot(e['x'] - nx, e['y'] - ny) < rr + 1.0:
+                print(f'  the badge of {ids[0]} is too close to {e["id"]}')
+                bad += 1
+        for a in (a0, a1):
+            for rr_ in (r0, r1):
+                x, y = polar(rr_, a)
+                if x < 0.3 or y < 0.3 or x > W - 0.3 or y > H - 0.3:
+                    print(f'  the badge of {ids[0]} leaves the panel')
+                    bad += 1
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):
             a, b = boxes[i][1], boxes[j][1]
