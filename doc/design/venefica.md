@@ -399,12 +399,35 @@ first.
 ### The layout
 
 The six stages on a hexagon around the glass, at its vertices: *sol* and
-*essentia* (the source) upper left and left, *solve*, *circulatio*,
+*essentia* (the source) left and upper left, *solve*, *circulatio*,
 *separatio*, *terra* round the rest in the order the signal takes. Each
-stage's attenuverter sits on an inner ring between its knob and the glass,
-on the same radius. The source's small knobs stand in a column on the left,
-the ritus in a column on the right, and the jacks in two rows along the
-bottom, as low as the screws and the logo allow.
+stage is a spoke: attenuverter, knob, jack, outward from the glass.
+
+The first build put the source's small knobs in a column on the left, the
+ritus in a column on the right and the jacks in two rows of badges along
+the bottom. The user's second brief, for space and symmetry: the outputs
+as arcs in the bottom corners, the text around the knobs, invoca in the
+middle under the work ringed by trimpots for the ritus (no labels, the
+tooltips are enough) with its jack at a cardinal point, and every other
+control orbiting the work like planets. So:
+
+- **the planets**: fluxus and its jack in the top gap, luna and mora in the
+  upper gaps, scala and prima carrying the two horizontal spokes on to the
+  edges, and two mirrored systems in the lower gaps (ignis, big, with its
+  trimpot, jack and daemon; coniunctio, big, with its jack and prima's
+  level), each moon 14 mm from its planet
+- **invoca**: the bezel button at the centre, six satellites 10 mm out at
+  60 degree steps, echoing the hexagram: hora, forma, chaos, the trigger
+  jack (south), vis, and orbis, which became a lit latch button, since a
+  toggle switch does not sit in a ring
+- **the arcs**: quarter rings around the bottom corners (13 to 34.5 mm from
+  the corner, wrapping the screw), the jacks at 25 mm on 15, 45 and 75
+  degrees, the long *spiritus* in the middle slot, the LEDs inside the arc
+  under their jacks
+- **the labels**: OCR-A bent around each element by
+  `tools/panels/gen_venefica_panel.py`, upright either way (standing out
+  over the top, hanging in underneath). The labels are not @layout
+  elements, so the generator checks their clearance itself.
 
 ## CPU
 

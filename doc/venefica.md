@@ -52,13 +52,23 @@ knob, and a jack at the outer end. The trimpot is the jack's attenuverter,
 and with the jack empty it reads the ritus (below). On **sol**'s spoke they
 are **mercurius**.
 
-**luna** and **mora** stand beside **sol** and **solve**, **fluxus**
-between **essentia** and **solve**, **daemon** to the left. **ignis** is the
-fire beneath the vessel, at the bottom of the glass, with its trimpot and
-jack under it. The ritus has its own column on the right. Along the bottom:
-**scala**, **prima** with its level trimpot, **fluxus**'s jack, **coniunctio**
-with its jack, **invoca**'s button and jack, and the outputs either side of
-the logo.
+Every other control orbits the work. **fluxus** and its jack sit between
+**essentia** and **solve**, **luna** and **mora** in the gaps beside them.
+**scala** carries **sol**'s spoke on to the left edge, **prima** carries
+**circulatio**'s on to the right. In the lower gaps are two small systems,
+mirrored: **ignis** with its trimpot, its jack and **daemon** around it on
+the left, **coniunctio** with its jack and **prima**'s level trimpot on the
+right.
+
+Beneath the work, above the logo, is **invoca**: the button, ringed by its
+satellites. Clockwise from the top: **hora**, **forma**, **chaos**, the
+trigger jack at the bottom, **vis**, and **orbis**, a lit latch (lit:
+looping; dark: once). The trimpots carry no labels; their tooltips name
+them.
+
+The outputs ride two yellow arcs around the bottom corners: **anima**,
+**umbra** and **ritus** on the left, **lapis**, **spiritus** and **omen**
+on the right. Every name on the panel is bent around what it names.
 
 ## The glass
 
