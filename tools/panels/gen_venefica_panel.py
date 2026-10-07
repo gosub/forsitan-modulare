@@ -63,7 +63,7 @@ OUTPUTS = [['ANIMA_OUTPUT', 'RITUS_OUTPUT', 'UMBRA_OUTPUT'], ['VOX_OUTPUT', 'AUR
 OUTPUT_NAMES = {'ANIMA_OUTPUT': 'anima', 'UMBRA_OUTPUT': 'umbra', 'RITUS_OUTPUT': 'ritus',
                 'VOX_OUTPUT': 'vox', 'AURA_OUTPUT': 'aura', 'OMEN_OUTPUT': 'omen'}
 TRI_UP, TRI_DOWN, TRI_HALF = 12.0, 9.5, 21.0
-TRI_CORNER = 1.2
+TRI_CORNER = 3.0
 LABEL_DROP = 7.5                  # a jack's label baseline under its centre
 
 # Labels curved around an element: id -> (text, centre angle in degrees,
@@ -185,11 +185,23 @@ def badge_shape(ids, pos):
     corners = triangle(ids, pos)
     cx = sum(c[0] for c in corners) / 3
     cy = sum(c[1] for c in corners) / 3
+    # each side moved in by the corner radius, and the new corners where the
+    # moved sides meet: stroking that at twice the radius puts the sides back
+    # where they were and rounds only the corners
+    lines = []
+    for i in range(3):
+        (x1, y1), (x2, y2) = corners[i], corners[(i + 1) % 3]
+        L = math.hypot(x2 - x1, y2 - y1)
+        nx, ny = -(y2 - y1) / L, (x2 - x1) / L
+        if (cx - x1) * nx + (cy - y1) * ny < 0:
+            nx, ny = -nx, -ny
+        lines.append(((x1 + nx * TRI_CORNER, y1 + ny * TRI_CORNER), (x2 - x1, y2 - y1)))
     inner = []
-    for x, y in corners:
-        d = math.hypot(x - cx, y - cy)
-        k = 2 * TRI_CORNER / d                 # an equilateral corner moves in by twice the radius
-        inner.append((x + (cx - x) * k, y + (cy - y) * k))
+    for i in range(3):
+        (p, u), (q, v) = lines[i - 1], lines[i]
+        den = u[0] * v[1] - u[1] * v[0]
+        t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den
+        inner.append((p[0] + u[0] * t, p[1] + u[1] * t))
     d = 'M' + ' L'.join(f'{x:.3f} {y:.3f}' for x, y in inner) + ' Z'
     poly = []
     for i in range(3):
@@ -322,10 +334,14 @@ def check(layout, boxes):
                 bad += 1
         for eid in ids + [l for l in lights if l in pos]:
             e = pos[eid]
-            if eid in lights and not inside(poly, e['x'], e['y']) and to_poly(poly, e['x'], e['y']) > 3.0:
+            if eid in lights and not inside(poly, e['x'], e['y']) and to_poly(poly, e['x'], e['y']) > TRI_CORNER + 3.0:
                 continue                      # the other badge's light
             need = 4.01 + 1.0 if eid in ids else 1.0 + 0.5
-            if not inside(poly, e['x'], e['y']) or to_poly(poly, e['x'], e['y']) + TRI_CORNER < need:
+            # the badge is the shrunk triangle grown back by the corner radius:
+            # how far inside its edge the centre is
+            d = to_poly(poly, e['x'], e['y'])
+            margin = d + TRI_CORNER if inside(poly, e['x'], e['y']) else TRI_CORNER - d
+            if margin < need:
                 print(f'  {eid} is not well inside its badge')
                 bad += 1
         for x, y in poly:

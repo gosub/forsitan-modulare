@@ -425,9 +425,11 @@ control orbiting the work like planets. So:
   glass; the user disliked both. Now two white triangles in the bottom
   corners, one jack over two (anima over ritus and umbra, vox over aura
   and omen), the lower jacks 15 mm apart and 13 mm under the top one, each
-  name under its jack. The sides bulge 2 mm and the corners are rounded at
-  2 mm: the triangle is drawn shrunk by the corner radius and stroked at
-  twice it with round joins.
+  name under its jack. The sides are straight (bulging ones were tried and
+  dropped) and the corners rounded at 3 mm: each side is moved in by the
+  radius, the moved sides' crossings are the drawn corners, and a stroke of
+  twice the radius with round joins puts the sides back. The lit jacks'
+  LEDs (vox, aura, omen) sit on the line out from the triangle's centre.
 - **the width**: with scala and prima moved from the ends of the horizontal
   spokes to the top corners the panel came down from 28 to 26 HP
 - **the labels**: OCR-A bent around each element by
