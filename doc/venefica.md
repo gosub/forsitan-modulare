@@ -69,6 +69,47 @@ The outputs sit on two white triangles in the bottom corners, one jack
 over two: **anima** over **ritus** and **umbra** on the left, **vox**
 over **aura** and **omen** on the right. Every name on the panel is bent around what it names.
 
+## Signal flow
+
+The sound: the tones and the input are summed, poured into the chip, read
+at three taps, filtered, and fed back; what comes round is blended with
+what went in.
+
+```mermaid
+flowchart TB
+    PITCH["sol · luna · scala"] --> CORE["the Tones: triangle core"]
+    CORE --> SHAPE["essentia: the shape"]
+    SHAPE --> IGNIS["× ignis: the tones' level"]
+    PRIMA["prima: the input × its level"] --> SUM(("+"))
+    IGNIS --> SUM
+    SUM --> FEED(("+"))
+    FEED --> CHIP["PT2399, one bit per tick<br/>solve · mora: the clock, so the delay"]
+    CHIP --> TAPS["three taps: 1 · 0.618 · 0.382"]
+    TAPS --> FILT["each tap: separatio, low-pass, then terra, high-pass"]
+    FILT -- "0.7 · 0.2 · 0.1" --> DECAY["× circulatio: decay"]
+    DECAY --> FEED
+    FILT -- "wet" --> BLEND["coniunctio: dry .. wet"]
+    SUM -- "dry" --> BLEND
+    BLEND --> VOX[["vox"]]
+    CORE --> ANIMA[["anima"]]
+    CORE --> UMBRA[["umbra"]]
+    FILT --> AURA[["aura: the wet's envelope"]]
+    FILT --> OMEN[["omen: full tap vs short tap"]]
+```
+
+What moves what, besides the knobs: the ritus, the two normals, and the
+loop playing its own source.
+
+```mermaid
+flowchart LR
+    RITUS["the ritus<br/>hora · forma · chaos · vis"] -- "into each empty jack,<br/>scaled by its trimpot" --> SIX["essentia · ignis · solve<br/>circulatio · separatio · terra"]
+    RITUS --> RITUSOUT[["ritus"]]
+    UMBRA[["umbra"]] -- "fluxus, its jack empty" --> TIME["solve"]
+    WET["the wet"] -- "mercurius" --> PITCH["sol"]
+    WET -- "daemon" --> LEVEL["ignis"]
+    STATE["the state, ritus and CV included,<br/>without mercurius and fluxus"] --> GLASS(("the glass"))
+```
+
 ## The glass
 
 A round glass in the middle shows one symbol at a time. It fades in when it
