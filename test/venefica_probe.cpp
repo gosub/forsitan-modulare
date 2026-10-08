@@ -19,6 +19,9 @@
 //                              across TIME, a setting's symbol kept and
 //                              returned to, no flicker at a bin's edge,
 //                              casts, the dwell
+//   ./venefica_probe menu      the two menu options: tracking chip filters leave
+//                              the short end alone and quiet the long end;
+//                              terra parallel cannot make the loop run away
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
 //   ./venefica_probe cpu       ns per sample at the shortest TIME
 //   ./venefica_probe wav <dir> scenes to listen to
@@ -605,6 +608,69 @@ static int cmdGlass() {
     return failures ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ menu
+
+// The noise floor as in cmdNoise, with the chip's filters fixed or tracking.
+static float floorWith(float knob, bool tracking) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c = effectOnly();
+    c.time = knob;
+    c.chipTracking = tracking;
+    int n = (int)(SR * 3.f) + (int)(timeSeconds(knob) * SR);
+    size_t from = (size_t)(timeSeconds(knob) * SR * 1.2f);
+    double r = 0.0;
+    for (int i = 0; i < n; i++) {
+        float y = e.process(c, 0.05f * std::sin(2.f * kPi * 220.f * i / SR)).out;
+        // the 220 Hz goes through at about unity; what is left is the floor
+        float d = y - 0.f;
+        if ((size_t)i >= from) r += double(d) * d;
+    }
+    return (float)std::sqrt(r / double(n - from));
+}
+
+// The loop's RMS over the last 2 s of 6, after a burst, terra in the loop or
+// parallel: does it ring on its own?
+static float tailWith(float absorb, bool parallel) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c = effectOnly();
+    c.time = 0.5f;
+    c.decay = 0.8f;
+    c.filter = 0.6f;
+    c.absorb = absorb;
+    c.absorbParallel = parallel;
+    double r = 0.0;
+    int n = (int)(SR * 6.f), from = (int)(SR * 4.f);
+    for (int i = 0; i < n; i++) {
+        float in = i < (int)(0.05f * SR) ? 3.f * std::sin(2.f * kPi * 330.f * i / SR) : 0.f;
+        float y = e.process(c, in).out;
+        if (i >= from) r += double(y) * y;
+    }
+    return (float)std::sqrt(r / double(n - from));
+}
+
+static int cmdMenu() {
+    printf("chip filters, fixed and tracking: the level with a 50 mV sine in, no feedback\n");
+    const float knobs[] = {1.f, 0.5f, 0.25f, 0.1667f};
+    for (float k : knobs) {
+        float fx = floorWith(k, false), tr = floorWith(k, true);
+        printf("  %7.1f ms: fixed %6.1f dBFS, tracking %6.1f dBFS\n", timeSeconds(k) * 1000.f,
+               dB(fx / kFullScale), dB(tr / kFullScale));
+        if (k == 1.f) check(std::fabs(dB(fx) - dB(tr)) < 0.1f, "tracking leaves the short end alone");
+        if (k == 0.1667f) check(dB(fx) - dB(tr) > 6.f, "tracking quiets the long end");
+    }
+    printf("terra in the loop and parallel: what still rings 4 s after a burst\n");
+    const float ab[] = {0.f, 0.3f, 0.55f, 0.8f};
+    for (float a : ab) {
+        float in = tailWith(a, false), par = tailWith(a, true);
+        printf("  terra %.2f: in the loop %5.2f V, parallel %5.2f V\n", a, in, par);
+        check(par < 0.5f, "parallel, terra cannot make the loop ring on its own");
+    }
+    check(tailWith(0.55f, false) > 1.f, "in the loop, terra's peak can (as built)");
+    return failures ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ fuzz
 
 static int cmdFuzz() {
@@ -625,6 +691,8 @@ static int cmdFuzz() {
         c.timeAtv = b(rng); c.timeCv = v(rng); c.decayAtv = b(rng);
         for (int d = 0; d < kDestinations; d++) c.patched[d] = u(rng) < 0.5f;
         c.hora = u(rng); c.forma = b(rng); c.chaos = u(rng); c.vis = u(rng); c.loop = u(rng) < 0.7f;
+        c.absorbParallel = u(rng) < 0.5f;
+        c.chipTracking = u(rng) < 0.5f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);
@@ -738,9 +806,10 @@ int main(int argc, char** argv) {
     if (cmd == "cv") return cmdCv();
     if (cmd == "ritus") return cmdRitus();
     if (cmd == "glass") return cmdGlass();
+    if (cmd == "menu") return cmdMenu();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
     if (cmd == "wav" && argc > 2) return cmdWav(argv[2]);
-    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|fuzz|cpu|wav <dir>\n");
+    fprintf(stderr, "usage: venefica_probe time|noise|decay|filter|tones|cv|ritus|glass|menu|fuzz|cpu|wav <dir>\n");
     return 2;
 }

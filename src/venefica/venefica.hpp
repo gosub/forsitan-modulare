@@ -49,6 +49,12 @@ constexpr float kTapOut[3] = {0.5f, 0.45f, 0.45f};
 constexpr float kDacLevel = 0.7f;          // what a bit decodes to
 constexpr float kDemodHz = 2200.f;         // the chip's demodulator pole
 constexpr float kChipFilterHz = 7000.f;    // its input and output low-passes
+// The menu's tracking chip filters: the low-passes, and the demodulator with
+// them, close with the clock to this share of the bit rate, never above
+// their fixed settings. A real PT2399 circuit does not do this (its filters
+// are fixed resistors and capacitors, which is why it hisses at long
+// delays); it is offered for long repeats that darken instead.
+constexpr float kTrackShare = 0.08f;
 constexpr float kChipDrive = 0.9f;         // the soft clip before the ADC
 constexpr float kChipHeadroom = 0.8f;      // its ceiling, as a share of the DAC level
 // Gain from the loop's input to a tap, for small signals: the clip's slope
@@ -260,6 +266,8 @@ struct OnePole {
 // a ring of kRamBits bits, read at three places, each with its own one-pole
 // demodulator. The clock is the delay: kRamBits / seconds bits a second.
 struct Chip {
+    bool tracking = false;              // the filters follow the clock (menu)
+    float lastFc = -1.f;                // the low-passes are set for this
     std::vector<uint32_t> ram;
     int write = 0;                      // the oldest bit, next to be replaced
     int readMid = 0, readShort = 0;     // the two shorter taps, kept in step with it
@@ -284,9 +292,22 @@ struct Chip {
 
     void setSampleRate(float s) {
         sr = s;
-        pre.lowpass(kChipFilterHz, 0.9f, sr);
-        for (Biquad& b : postTap) b.lowpass(kChipFilterHz, 0.707f, sr);
-        prePole.a = poleHz(kChipFilterHz, sr);
+        setLowpasses(kChipFilterHz);
+        lastRate = -1.0;
+    }
+
+    void setLowpasses(float fc) {
+        if (fc == lastFc) return;
+        pre.lowpass(fc, 0.9f, sr);
+        for (Biquad& b : postTap) b.lowpass(fc, 0.707f, sr);
+        prePole.a = poleHz(fc, sr);
+        lastFc = fc;
+    }
+
+    void setTracking(bool t) {
+        if (t == tracking) return;
+        tracking = t;
+        lastRate = -1.0;                // work the filters out again
     }
 
     // An idle modulator writes ones and zeros in turn; a RAM of zeros would
@@ -304,6 +325,7 @@ struct Chip {
         phase = 0.0;
         ditherPrev = 0.f;
         lastRate = -1.0;
+        lastFc = -1.f;
         pre.reset();
         for (Biquad& b : postTap) b.reset();
         prePole.y = 0.f;
@@ -361,9 +383,6 @@ struct Chip {
     // One sample in, three taps out (full, mid, short), each scaled back to
     // the loop's units. `seconds` is the delay at this sample.
     void process(float x, float seconds, float out[3]) {
-        float u = pre.process(x);
-        u = prePole.lp(u);
-        u = kDacLevel * kChipHeadroom * std::tanh(kChipDrive * u);
         double rate = double(kRamBits) / double(seconds);
         double step = rate / double(sr);
         // The chip's output is analog: the demodulator and the first pole of
@@ -372,10 +391,15 @@ struct Chip {
         // folded into the band. The poles are worked out again only when the
         // clock moves.
         if (rate != lastRate) {
-            alpha = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kDemodHz / rate);
-            beta = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * kChipFilterHz / rate);
+            float fc = tracking ? std::min(kChipFilterHz, kTrackShare * float(rate)) : kChipFilterHz;
+            setLowpasses(fc);
+            alpha = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * std::min(kDemodHz, fc) / rate);
+            beta = 1.f - (float)std::exp(-2.0 * 3.14159265358979 * fc / rate);
             lastRate = rate;
         }
+        float u = pre.process(x);
+        u = prePole.lp(u);
+        u = kDacLevel * kChipHeadroom * std::tanh(kChipDrive * u);
         float acc0 = 0.f, acc1 = 0.f, acc2 = 0.f;
         int n = 0;
         phase += step;
@@ -612,6 +636,9 @@ struct Controls {
     float vis = 1.f;            // 0..1, 8 V at full
     bool loop = false;          // semel: once, until invoca
     bool invoca = false;        // a trigger, this sample
+    // the context menu
+    bool absorbParallel = false;    // terra on the heard path only, not in the loop
+    bool chipTracking = false;      // the chip's filters follow the clock
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
@@ -754,6 +781,7 @@ struct Engine {
         // the chip and its taps
         float seconds = delaySeconds(c, o.sub);
         float tap[3];
+        chip.setTracking(c.chipTracking);
         chip.process(dry + loop, seconds, tap);
         tap[1] = tapLp.lp(tap[1]);
         tap[2] = tapHp.hp(tap[2]);
@@ -780,7 +808,11 @@ struct Engine {
                 e[0] += tapEnvA * (std::fabs(a) - e[0]);
                 e[1] += tapEnvA * (e[0] - e[1]);
             }
-            fb += kTapFeedback[k] * a;
+            // In the loop (as built) terra shapes what comes round, and its
+            // resonance can build pass after pass; parallel, the loop takes
+            // separatio's output and terra shapes only what is heard (the
+            // manual's "presented for blending").
+            fb += kTapFeedback[k] * (c.absorbParallel ? lp : a);
             wet += kTapOut[k] * a;
         }
 
