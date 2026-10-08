@@ -99,6 +99,10 @@ struct Venefica : Module {
     float cvPeak = 0.f, omenLevel = 0.f, ritusPeak = 0.f, voxPeak = 0.f;
     bool castPending = false;
 
+    // the context menu
+    bool absorbParallel = false;    // terra: in the loop (as built) or on the heard path only
+    bool chipTracking = false;      // the chip's filters: fixed (PT2399) or following the clock
+
     Venefica() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         // one literal line per control: tools/audition/modspec reads the
@@ -169,6 +173,21 @@ struct Venefica : Module {
         engine.reset();
         chooser = venefica::glass::Chooser();
         chooser.rng = random::u32() | 1u;
+        absorbParallel = false;
+        chipTracking = false;
+    }
+
+    json_t* dataToJson() override {
+        json_t* root = json_object();
+        json_object_set_new(root, "absorbParallel", json_boolean(absorbParallel));
+        json_object_set_new(root, "chipTracking", json_boolean(chipTracking));
+        return root;
+    }
+
+    void dataFromJson(json_t* root) override {
+        json_t* j;
+        absorbParallel = (j = json_object_get(root, "absorbParallel")) && json_boolean_value(j);
+        chipTracking = (j = json_object_get(root, "chipTracking")) && json_boolean_value(j);
     }
 
     float in(int id) { return finite(inputs[id].getVoltage()); }
@@ -216,6 +235,8 @@ struct Venefica : Module {
         ctl.chaos = knob(CHAOS_PARAM);
         ctl.vis = knob(VIS_PARAM);
         ctl.loop = knob(ORBIS_PARAM) > 0.5f;
+        ctl.absorbParallel = absorbParallel;
+        ctl.chipTracking = chipTracking;
     }
 
     void process(const ProcessArgs& args) override {
@@ -522,6 +543,18 @@ struct VeneficaWidget : ModuleWidget {
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(117.58f, 111.50f)), module, Venefica::OMEN_OUTPUT));
         addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(123.21f, 113.00f)), module, Venefica::OMEN_LIGHT));
         // @layout:end
+    }
+
+    void appendContextMenu(Menu* menu) override {
+        Venefica* m = dynamic_cast<Venefica*>(module);
+        if (!m) return;
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createIndexSubmenuItem("Terra (absorb)", {"In the loop", "Parallel: what is heard only"},
+            [=]() { return m->absorbParallel ? 1 : 0; },
+            [=](int i) { m->absorbParallel = i == 1; }));
+        menu->addChild(createIndexSubmenuItem("Chip filters", {"Fixed (PT2399)", "Tracking the clock"},
+            [=]() { return m->chipTracking ? 1 : 0; },
+            [=](int i) { m->chipTracking = i == 1; }));
     }
 };
 
