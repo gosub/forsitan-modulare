@@ -287,6 +287,25 @@ hardware.
   loop, or into **prima** for a sound of its own.
 - **ritus** is the envelope, 0 to 8 V.
 
+## Context menu
+
+- **Terra**: *In the loop* (the default) puts **terra** inside the feedback,
+  after **separatio**: it shapes what comes round, and its resonance builds
+  pass after pass, so turned up past noon with **circulatio** high the loop
+  rings and can take off on its own. *Parallel* takes it out of the loop:
+  the repeats keep **separatio**'s shape, and **terra** shapes only what
+  is heard, "presented for blending" as the manual puts it. Neither is known
+  to be the hardware's; the manuals and reviews support both readings.
+- **Chip filters**: *Fixed (PT2399)* (the default) is the real chip's
+  behaviour: its filters are fixed, so the longer **solve** gets, the more
+  of the modulator's hiss gets through. *Tracking the clock* closes the
+  chip's own filters as the clock slows (to 0.08 of the bit rate, never
+  above 7 kHz): long repeats darken instead of hissing. At 1.7 s the hiss
+  falls from about -14 to -31 dBFS; up to about 0.5 s nothing changes. The
+  hardware does not do this.
+
+Both are saved with the patch.
+
 ## Patches
 
 From the hardware's manuals, adapted.

@@ -269,6 +269,34 @@ a saw, where noon was the pulse+sub) and BLEND at 0.7. A menu choice of a
 Bruxa-style dry side (input only) and a fixed low-pass on the dry tones
 were offered and not taken.
 
+## The two menu options (2026-10-08)
+
+Asked whether separatio had two duties (taming the chip's hiss at long
+times and shaping the sound), the answer was that the chip's filters are
+fixed in the hardware too: nothing tracks the clock in a PT2399 circuit,
+which is why it hisses at long delays, and the manuals treat that as the
+voice. A render with the chip's filters tracking the clock (a fifth of the
+bit rate changed nothing audible, since that stays above the fixed 7 kHz
+until 1.3 s; 0.08 of it was heard) convinced the user to offer both.
+
+Looking for anything published on the filters found only reviewers' ears:
+Sonic State hears "a 2-pole with no resonance" in the feedback path, which
+separatio (Q 0.8) matches; Sound On Sound guesses "a parallel filter
+arrangement, one of which feeds back", which with the manual's "absorbed
+... and presented for blending" suggested Absorb on the heard path only.
+Renders of three versions (terra in the loop, parallel, and in the loop
+with its peak scaled to unity, which only shortened every echo and was
+dropped) made the user ask for the first two as a menu choice.
+
+- **Terra**: in the loop (default, as built) or parallel: the feedback
+  takes separatio's output and terra acts on the wet output only. The probe
+  measures what rings 4 s after a burst at circulatio 0.8: in the loop
+  5.1 V at terra 0.55 (the loop runs away), parallel 0.23 V.
+- **Chip filters**: fixed (default) or tracking: the input and output
+  low-passes and the demodulator close to 0.08 of the bit rate, never above
+  their fixed 7 and 2.2 kHz. The probe: identical at 25 ms and 316 ms,
+  -21 to -31 dBFS at 1.1 s, -14 to -31 at 1.7 s.
+
 ## Controls and jacks
 
 The second pass (below) renames every control. In engine terms:
