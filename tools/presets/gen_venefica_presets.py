@@ -61,11 +61,18 @@ DEFAULTS = {
 }
 
 # (file name, what it is after or None, knobs, menu)
+# Every preset moves on its own, with nothing patched: a steady tone poured
+# into a delay comes back as the same steady tone, so each one has the ritus
+# looping (or daemon, fluxus) plucking the tones or moving the filter, the
+# time or the level. Strega runs its agitation generator from power-on,
+# normalled to the filter, for the same reason.
+#
+# (file name, what it is after or None, knobs, menu)
 PRESETS = [
     # after Strega's Patch Corner
     ("exordium", "Welcome (Alessandro Cortini)", {
         SOL: sol(156), ESSENTIA: 0.67, SOLVE: 0.33, IGNIS: 0.15, DAEMON: 0.39,
-        CIRCULATIO: 0.1, CIRCULATIO_ATV: 0.9, SEPARATIO: separatio(120), SEPARATIO_ATV: 0.6,
+        CIRCULATIO: 0.1, CIRCULATIO_ATV: 0.9, SEPARATIO: separatio(120), SEPARATIO_ATV: 0.8,
         TERRA: terra(60), CONIUNCTIO: 0.67,
         ORBIS: LOOP, HORA: hora(6.0), FORMA: 0.0, CHAOS: 0.1,
     }, {}),
@@ -84,53 +91,58 @@ PRESETS = [
         CIRCULATIO: 0.5, SEPARATIO: 0.83, CONIUNCTIO: 0.7,
         ORBIS: LOOP, HORA: hora(5.0), FORMA: 0.3, CHAOS: 0.25,
     }, {}),
-    ("crypta", "Echo-Verb (Pete)", {
+    ("crypta", "Echo-Verb (Pete)", {          # irregular notes into a dark tail
         SOL: sol(220), ESSENTIA: 0.3, SOLVE: 0.33, IGNIS: 0.0, IGNIS_ATV: 0.8,
-        CIRCULATIO: 0.83, SEPARATIO: separatio(700), TERRA: terra(25), CONIUNCTIO: 0.65,
-        ORBIS: SEMEL, HORA: hora(1.5), FORMA: -1.0,     # invoca plays a note
+        CIRCULATIO: 0.7, SEPARATIO: separatio(700), TERRA: terra(25), CONIUNCTIO: 0.65,
+        ORBIS: LOOP, HORA: hora(1.0), FORMA: -1.0, CHAOS: 0.5,
     }, {}),
-    ("lassa", "Wow and Flutter (Pete)", {
-        SOL: sol(220), ESSENTIA: 0.25, SOLVE: 0.5, CIRCULATIO: 0.75, SEPARATIO: 0.7,
-        TERRA: terra(55), FLUXUS: 0.15, CONIUNCTIO: 0.6,
+    ("lassa", "Wow and Flutter (Pete)", {      # plucked notes on tired tape
+        SOL: sol(220), ESSENTIA: 0.25, IGNIS: 0.0, IGNIS_ATV: 0.8, SOLVE: 0.5,
+        CIRCULATIO: 0.75, SEPARATIO: 0.7, TERRA: terra(55), FLUXUS: 0.15, CONIUNCTIO: 0.6,
+        ORBIS: LOOP, HORA: hora(1.2), FORMA: -1.0, CHAOS: 0.3,
     }, {}),
-    ("strepitus", "Noise patch (Walker)", {
-        SOL: sol(6900), ESSENTIA: 0.8, SOLVE: 0.83, IGNIS: 0.4, DAEMON: 0.6,
+    ("strepitus", "Noise patch (Walker)", {      # bursts of high tones into the crunch
+        SOL: sol(6900), ESSENTIA: 0.8, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.6, SOLVE: 0.83,
         CIRCULATIO: 0.5, SEPARATIO: 0.9, CONIUNCTIO: 0.7,
+        ORBIS: LOOP, HORA: hora(0.4), FORMA: -0.6, CHAOS: 0.5,
     }, {}),
-    ("spelunca", "Bat Cave (Jake)", {
-        SOL: sol(3000), ESSENTIA: 0.55, SOLVE: 0.28, IGNIS: 0.35, DAEMON: 0.5, FLUXUS: 0.3,
-        CIRCULATIO: 0.65, SEPARATIO: 0.45, TERRA: terra(80), CONIUNCTIO: 0.85,
+    ("spelunca", "Bat Cave (Jake)", {           # irregular chirps in a cave
+        SOL: sol(3000), ESSENTIA: 0.55, ESSENTIA_ATV: 0.3, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.3,
+        FLUXUS: 0.3, SOLVE: 0.28, CIRCULATIO: 0.65, SEPARATIO: 0.6, TERRA: terra(80), CONIUNCTIO: 0.85,
+        ORBIS: LOOP, HORA: hora(0.15), FORMA: -1.0, CHAOS: 0.7,
     }, {}),
     # venefica's own
-    ("vigilia", None, {            # a plain effect: patch something into prima
-        IGNIS: 0.0, PRIMA: 0.5, SOLVE: 0.55, CIRCULATIO: 0.45, SEPARATIO: 0.7, TERRA: terra(30),
-        CONIUNCTIO: 0.5,
+    ("vigilia", None, {            # an effect: light plucks of its own, and whatever is in prima
+        IGNIS: 0.0, IGNIS_ATV: 0.5, PRIMA: 0.5, SOLVE: 0.55, CIRCULATIO: 0.45, SEPARATIO: 0.7,
+        TERRA: terra(30), CONIUNCTIO: 0.5, ORBIS: LOOP, HORA: hora(1.5), FORMA: -1.0,
     }, {}),
-    ("diluvium", None, {           # the avalanche as the voice
-        ESSENTIA: 0.5, IGNIS: 0.4, SOLVE: solve(3.0), CIRCULATIO: 0.85, SEPARATIO: 0.8,
-        TERRA: terra(30), CONIUNCTIO: 0.9,
+    ("diluvium", None, {           # the avalanche as the voice, its clock drifting
+        ESSENTIA: 0.5, IGNIS: 0.1, IGNIS_ATV: 0.8, SOLVE: solve(3.0), SOLVE_ATV: 0.08, CIRCULATIO: 0.75,
+        SEPARATIO: 0.75, SEPARATIO_ATV: 0.3, TERRA: terra(30), CONIUNCTIO: 0.9,
+        ORBIS: LOOP, HORA: hora(4.0), FORMA: 0.3, CHAOS: 0.5,
     }, {"chipTracking": False}),
     ("nox", None, {                # the same long times, the chip's filters tracking
         ESSENTIA: 0.3, IGNIS: 0.35, IGNIS_ATV: 0.5, SOLVE: solve(2.0), CIRCULATIO: 0.8,
         SEPARATIO: 0.6, CONIUNCTIO: 0.85, ORBIS: LOOP, HORA: hora(8.0), FORMA: 0.4,
     }, {"chipTracking": True}),
-    ("campana", None, {            # the chip rung like a bell
+    ("campana", None, {            # the chip struck like a bell, and let ring out
         SOL: sol(330), ESSENTIA: 0.6, IGNIS: 0.0, IGNIS_ATV: 0.9, SOLVE: solve(0.03),
-        CIRCULATIO: 0.85, SEPARATIO: 0.9, TERRA: terra(300), CONIUNCTIO: 0.8,
-        ORBIS: LOOP, HORA: hora(2.0), FORMA: -1.0,
+        CIRCULATIO: 0.6, SEPARATIO: 0.9, TERRA: terra(300), CONIUNCTIO: 0.8,
+        ORBIS: LOOP, HORA: hora(1.6), FORMA: -1.0, CHAOS: 0.25,
     }, {}),
     ("silentium", None, {          # an endless cloud terra colours and cannot break
-        IGNIS: 0.25, SOLVE: 0.4, CIRCULATIO: 0.9, SEPARATIO: 0.55, TERRA: terra(200),
-        CONIUNCTIO: 0.9,
+        IGNIS: 0.25, IGNIS_ATV: 0.3, SOLVE: 0.4, CIRCULATIO: 0.9, SEPARATIO: 0.55, SEPARATIO_ATV: 0.3,
+        TERRA: terra(200), CONIUNCTIO: 0.9, ORBIS: LOOP, HORA: hora(10.0), FORMA: 0.0,
     }, {"absorbParallel": True}),
     ("somnium", None, {            # every breath different
         ESSENTIA: 0.35, ESSENTIA_ATV: 0.3, IGNIS: 0.4, SOLVE: 0.45, SOLVE_ATV: 0.08,
         CIRCULATIO: 0.65, SEPARATIO: 0.5, SEPARATIO_ATV: 0.4, CONIUNCTIO: 0.8,
         ORBIS: LOOP, HORA: hora(8.0), FORMA: 0.0, CHAOS: 0.6,
     }, {}),
-    ("chorus_daemonum", None, {    # the loop playing its own source
-        ESSENTIA: 0.5, MERCURIUS: 0.6, IGNIS: 0.35, DAEMON: 0.7, SOLVE: 0.6, CIRCULATIO: 0.7,
-        SEPARATIO: 0.7, CONIUNCTIO: 0.7,
+    ("chorus_daemonum", None, {    # the loop playing its own source, breathing
+        ESSENTIA: 0.5, MERCURIUS: 0.6, IGNIS: 0.35, IGNIS_ATV: 0.5, DAEMON: 0.7, SOLVE: 0.6,
+        CIRCULATIO: 0.7, SEPARATIO: 0.7, SEPARATIO_ATV: 0.3, CONIUNCTIO: 0.7,
+        ORBIS: LOOP, HORA: hora(4.0), FORMA: 0.0, CHAOS: 0.4,
     }, {}),
 ]
 

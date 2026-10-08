@@ -333,6 +333,9 @@ In the right-click menu, under Preset. The first eight are after patches in
 the Patch Corner of Make Noise's Strega manual: read from its diagrams and
 translated, the shape of each patch rather than a copy, with venefica's own
 normals standing in for Strega's cables. The rest are venefica's own.
+Every one moves on its own, with nothing patched: the ritus loops in all
+of them, plucking the tones or moving the filter, the time or the level,
+as Strega's agitation generator runs from power-on.
 
 | preset | after | what it does |
 |--------|-------|--------------|
@@ -340,11 +343,11 @@ normals standing in for Strega's cables. The rest are venefica's own.
 | unda | Movement, Alessandro Cortini | a droning mass pulsed by a looping strike on the filter, terra at zero |
 | pulsus | Rhythm, Alessandro Cortini | low kick-like strikes and their echoes in a rhythm |
 | anima mundi | Breathing, Alessandro Cortini | a slow rite on the delay time and the tones' level: a creature breathing |
-| crypta | Echo-Verb, Pete | a dark tail; press **invoca** to play a note into it |
-| lassa | Wow and Flutter, Pete | worn tape: the repeats waver and age |
-| strepitus | Noise patch, Walker | high tones thrown into the crunch |
-| spelunca | Bat Cave, Jake | high chirps in a cave whose size is **circulatio** |
-| vigilia | | venefica as a plain effect, the tones off: patch something into **prima** |
+| crypta | Echo-Verb, Pete | irregular notes into a dark tail |
+| lassa | Wow and Flutter, Pete | plucked notes on worn tape: the repeats waver and age |
+| strepitus | Noise patch, Walker | bursts of high tones thrown into the crunch |
+| spelunca | Bat Cave, Jake | irregular high chirps in a cave whose size is **circulatio** |
+| vigilia | | an effect: light plucks of its own, and whatever you patch into **prima** |
 | diluvium | | deep in the avalanche, the chip's noise as the voice |
 | nox | | long times with the chip's filters tracking: dark, clean repeats |
 | campana | | the chip struck like a bell at a 30 ms delay |
