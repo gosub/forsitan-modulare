@@ -240,6 +240,13 @@ experiment. It is a combo, as on Bruxa: with a cable in its jack, the knob
 scales the CV, and 5 V is the knob's setting. **vox** is modular level,
 softly limited to 10 V.
 
+The dry side is never filtered, as on Strega: the tones reach **vox**
+through **coniunctio** as they are, while only the experiment is darkened.
+So a fresh module starts toward the experiment (**coniunctio** at 0.7) with
+**essentia** on the soft side, a triangle leaning toward a saw; turn
+**essentia** up for the brighter shapes, and **coniunctio** toward wet when
+they pierce.
+
 ## The ritus
 
 An envelope of the module's own, and the hand that moves the work.

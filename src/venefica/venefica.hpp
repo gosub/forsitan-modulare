@@ -579,7 +579,7 @@ struct Controls {
     // the Tones
     float tonic = 0.49738333f;  // 0..1, 20 Hz .. 10 kHz; 440 Hz
     float fine = 0.f;           // -1..1, +-6 semitones
-    float tones = 0.5f;         // 0..1 over the three shapes
+    float tones = 0.2f;         // 0..1 over the three shapes; the soft side
     float tonesAtv = 0.f;       // -1..1
     float tonicMod = 0.f;       // 0..1, the combo
     float voct = 0.f, tonesCv = 0.f, tonicModIn = 0.f;
@@ -600,7 +600,7 @@ struct Controls {
     float decay = 0.5f, decayAtv = 0.f, decayCv = 0.f;
     float filter = 0.75f, filterAtv = 0.f, filterCv = 0.f;
     float absorb = 0.2f, absorbAtv = 0.f, absorbCv = 0.f;
-    float blend = 0.5f, blendCv = 0.f;
+    float blend = 0.7f, blendCv = 0.f;    // toward the experiment
     bool blendPatched = false;
     // The six attenuverted CVs, in this order: TONES, ACT, TIME, DECAY,
     // FILTER, ABSORB. A jack left empty reads the ritus.

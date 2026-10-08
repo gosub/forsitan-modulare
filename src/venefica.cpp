@@ -105,7 +105,7 @@ struct Venefica : Module {
         // defaults from them
         configParam(SOL_PARAM, 0.f, 1.f, 0.49738333f, "Sol: tonic", " Hz", 500.f, 20.f);   // 440 Hz: ln 22 / ln 500
         configParam(LUNA_PARAM, -1.f, 1.f, 0.f, "Luna: tonic fine", " semitones", 0.f, 6.f);
-        configParam(ESSENTIA_PARAM, 0.f, 1.f, 0.5f, "Essentia: tones (triangle, saw, pulse+sub, folded square)", "%", 0.f, 100.f);
+        configParam(ESSENTIA_PARAM, 0.f, 1.f, 0.2f, "Essentia: tones (triangle, saw, pulse+sub, folded square)", "%", 0.f, 100.f);
         configParam(ESSENTIA_ATV_PARAM, -1.f, 1.f, 0.f, "Essentia CV (empty jack: the ritus)", "%", 0.f, 100.f);
         configParam(MERCURIUS_PARAM, 0.f, 1.f, 0.f, "Mercurius: tonic mod (the experiment into the pitch; patched, the jack's depth)", "%", 0.f, 100.f);
         configParam(IGNIS_PARAM, 0.f, 1.f, 0.5f, "Ignis: activation, the tones' level", "%", 0.f, 100.f);
@@ -122,7 +122,7 @@ struct Venefica : Module {
         configParam(SEPARATIO_ATV_PARAM, -1.f, 1.f, 0.f, "Separatio CV, 1 V/oct at full (empty jack: the ritus)", "%", 0.f, 100.f);
         configParam(TERRA_PARAM, 0.f, 1.f, 0.2f, "Terra: absorb, the lows taken into the earth", " Hz", 300.f, 10.f);
         configParam(TERRA_ATV_PARAM, -1.f, 1.f, 0.f, "Terra CV (empty jack: the ritus)", "%", 0.f, 100.f);
-        configParam(CONIUNCTIO_PARAM, 0.f, 1.f, 0.5f, "Coniunctio: blend, dry to the experiment (patched, the CV's depth)", "%", 0.f, 100.f);
+        configParam(CONIUNCTIO_PARAM, 0.f, 1.f, 0.7f, "Coniunctio: blend, dry to the experiment (patched, the CV's depth)", "%", 0.f, 100.f);
         configParam(HORA_PARAM, 0.f, 1.f, 0.7f, "Hora: the ritus's length", " s", 6000.f, 0.005f);   // 2.2 s
         configParam(FORMA_PARAM, -1.f, 1.f, 0.f, "Forma: the ritus's shape (strike, rise and fall, swell)", "%", 0.f, 100.f);
         configParam(CHAOS_PARAM, 0.f, 1.f, 0.f, "Chaos: instability, each cycle and each destination its own", "%", 0.f, 100.f);

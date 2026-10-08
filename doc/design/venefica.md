@@ -260,6 +260,15 @@ patched, it scales the CV (0 to 5 V). OUT is modular level, through a
 soft limit to 10 V: with DECAY above unity the loop can sit at the chip's
 ceiling, and that ceiling is under ±10 V by construction.
 
+The dry side is unfiltered on both instruments (Bruxa's is the input
+alone; Strega's Blend recombines "the original external substances and
+Strega Tones" with the experiment's results, and its Filter acts on those
+results only), so the raw tones can pierce the mix. The user kept that and
+asked for softer defaults instead: TONES at 0.2 (a triangle leaning toward
+a saw, where noon was the pulse+sub) and BLEND at 0.7. A menu choice of a
+Bruxa-style dry side (input only) and a fixed low-pass on the dry tones
+were offered and not taken.
+
 ## Controls and jacks
 
 The second pass (below) renames every control. In engine terms:
