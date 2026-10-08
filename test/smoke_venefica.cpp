@@ -12,6 +12,11 @@
 #include "smoke_harness.hpp"
 #include "../src/venefica.cpp"
 
+#include <algorithm>
+#include <dirent.h>
+#include <string>
+#include <vector>
+
 static void connect(Venefica& m, int input, float v) {
     m.inputs[input].channels = 1;
     m.inputs[input].setVoltage(v);
@@ -263,5 +268,48 @@ static void testMenu() {
            !c.absorbParallel && !c.chipTracking);
 }
 
+// Every factory preset loads and plays 10 s, a 220 Hz sine into prima (for
+// the effect presets) and invoca pressed at 0.5 s (for the one-shot ones):
+// finite, within the rails, and heard.
+static void testPresets() {
+    const std::string dir = "../presets/venefica/";
+    std::vector<std::string> files;
+    if (DIR* d = opendir(dir.c_str())) {
+        while (dirent* e = readdir(d)) {
+            std::string n = e->d_name;
+            if (n.size() > 5 && n.substr(n.size() - 5) == ".vcvm") files.push_back(n);
+        }
+        closedir(d);
+    }
+    std::sort(files.begin(), files.end());
+    int bad = 0;
+    for (const std::string& f : files) {
+        json_t* root = json_load_file((dir + f).c_str(), 0, nullptr);
+        if (!root) { bad++; continue; }
+        Venefica m; long fr = 0;
+        json_t* ps = json_object_get(root, "params");
+        for (size_t i = 0; i < json_array_size(ps); i++) {
+            json_t* p = json_array_get(ps, i);
+            int id = (int)json_integer_value(json_object_get(p, "id"));
+            if (id >= 0 && id < Venefica::PARAMS_LEN)
+                m.params[id].setValue((float)json_number_value(json_object_get(p, "value")));
+        }
+        m.dataFromJson(json_object_get(root, "data"));
+        json_decref(root);
+        connect(m, Venefica::PRIMA_INPUT, 0.f);
+        Stats s;
+        for (long i = 0; i < (long)(10.f * SR); i++) {
+            m.inputs[Venefica::PRIMA_INPUT].setVoltage(sine220(fr));
+            m.params[Venefica::INVOCA_PARAM].setValue(i >= 24000 && i < 24100 ? 1.f : 0.f);
+            m.process(makeArgs(fr++));
+            s.add(m.outputs[Venefica::VOX_OUTPUT].getVoltage());
+        }
+        printf("# %-24s rms %.2f V, peak %.2f V\n", f.c_str(), s.rms(), s.peak);
+        if (s.nans || s.peak > 10.f || s.rms() < 0.05) bad++;
+    }
+    report("venefica", "presets_found", files.size(), files.size() == 15);
+    report("venefica", "presets_run", bad, bad == 0);
+}
+
 SMOKE_MAIN(testDefaults, testSilence, testInputUnity, testInputSums, testTimeModNormal,
-           testBlendCombo, testRitusNormal, testInvoca, testGlass, testMenu, testNan, testSampleRate, testLights)
+           testBlendCombo, testRitusNormal, testInvoca, testGlass, testMenu, testPresets, testNan, testSampleRate, testLights)

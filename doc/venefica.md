@@ -327,6 +327,31 @@ From the hardware's manuals, adapted.
   **ignis** turned up: the work swells and settles on its own, each breath
   different, and the glass casts at every one.
 
+## Presets
+
+In the right-click menu, under Preset. The first eight are after patches in
+the Patch Corner of Make Noise's Strega manual: read from its diagrams and
+translated, the shape of each patch rather than a copy, with venefica's own
+normals standing in for Strega's cables. The rest are venefica's own.
+
+| preset | after | what it does |
+|--------|-------|--------------|
+| exordium | Welcome, Alessandro Cortini | a low pitched mass under a slow rite that opens the filter and swells the decay |
+| unda | Movement, Alessandro Cortini | a droning mass pulsed by a looping strike on the filter, terra at zero |
+| pulsus | Rhythm, Alessandro Cortini | low kick-like strikes and their echoes in a rhythm |
+| anima mundi | Breathing, Alessandro Cortini | a slow rite on the delay time and the tones' level: a creature breathing |
+| crypta | Echo-Verb, Pete | a dark tail; press **invoca** to play a note into it |
+| lassa | Wow and Flutter, Pete | worn tape: the repeats waver and age |
+| strepitus | Noise patch, Walker | high tones thrown into the crunch |
+| spelunca | Bat Cave, Jake | high chirps in a cave whose size is **circulatio** |
+| vigilia | | venefica as a plain effect, the tones off: patch something into **prima** |
+| diluvium | | deep in the avalanche, the chip's noise as the voice |
+| nox | | long times with the chip's filters tracking: dark, clean repeats |
+| campana | | the chip struck like a bell at a 30 ms delay |
+| silentium | | terra parallel, circulatio near hold: an endless cloud |
+| somnium | | a long rite with chaos: every breath different |
+| chorus daemonum | | mercurius and daemon high: the loop playing its own source |
+
 ## Left out
 
 Strega's Agitation generator (a looping AD) became the ritus. Its
