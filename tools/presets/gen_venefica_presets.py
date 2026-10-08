@@ -103,6 +103,7 @@ PRESETS = [
     }, {}),
     ("strepitus", "Noise patch (Walker)", {      # bursts of high tones into the crunch
         SOL: sol(6900), ESSENTIA: 0.8, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.6, SOLVE: 0.83,
+        MERCURIUS: 0.75, FLUXUS: 0.75,                # the user's: both up
         CIRCULATIO: 0.5, SEPARATIO: 0.9, CONIUNCTIO: 0.7,
         ORBIS: LOOP, HORA: hora(0.4), FORMA: -0.6, CHAOS: 0.5,
     }, {}),
