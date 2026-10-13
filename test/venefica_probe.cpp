@@ -494,18 +494,32 @@ static int cmdRitus() {
 // ----------------------------------------------------------------- glass
 
 static int cmdGlass() {
-    printf("the files: res/venefica/<family>/NNN.svg, as many as the code expects\n");
+    printf("the files: res/venefica/<family>.svgs, one SVG a line, as many as the code expects\n");
     for (int f = 0; f < glass::FAMILIES; f++) {
-        int n = 0;
-        for (;; n++) {
-            char path[256];
-            snprintf(path, sizeof path, "../res/venefica/%s/%03d.svg", glass::kFamilyDir[f], n);
-            FILE* fp = fopen(path, "r");
-            if (!fp) break;
+        char path[256];
+        snprintf(path, sizeof path, "../res/venefica/%s.svgs", glass::kFamilyDir[f]);
+        FILE* fp = fopen(path, "r");
+        int n = 0, whole = 0;
+        if (fp) {
+            std::string line;
+            for (int ch; (ch = fgetc(fp)) != EOF;) {
+                if (ch != '\n') {
+                    line += (char)ch;
+                    continue;
+                }
+                if (line.empty()) continue;
+                n++;
+                // a whole document with a path in it
+                if (line.rfind("<svg", 0) == 0 && line.find("<path") != std::string::npos &&
+                    line.size() >= 6 && line.compare(line.size() - 6, 6, "</svg>") == 0)
+                    whole++;
+                line.clear();
+            }
             fclose(fp);
         }
-        printf("  %-12s %3d files, %3d expected\n", glass::kFamilyDir[f], n, glass::kFamilySize[f]);
-        check(n == glass::kFamilySize[f], "every family has exactly its files");
+        printf("  %-12s %3d symbols, %3d expected\n", glass::kFamilyDir[f], n, glass::kFamilySize[f]);
+        check(n == glass::kFamilySize[f], "every family has exactly its symbols");
+        check(whole == n, "every line is a whole SVG with a path");
     }
 
     printf("the family across TIME\n");

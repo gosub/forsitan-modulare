@@ -1,6 +1,6 @@
 // glass.hpp - venefica's scrying glass: which symbol it shows, and how a
-// symbol's outline is filled. The symbols are SVG files under res/venefica/
-// (see tools/panels/gen_venefica_symbols.py). Free of Rack so the probe can
+// symbol's outline is filled. The symbols are in res/venefica/<family>.svgs,
+// one SVG document a line (see tools/panels/gen_venefica_symbols.py). Free of Rack so the probe can
 // test it; the widget in src/venefica.cpp only draws what this decides.
 //
 // The family follows TIME, from the clean short end to the avalanche. The

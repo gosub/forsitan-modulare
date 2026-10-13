@@ -4,16 +4,16 @@
 Four families come from outside and are baked to SVG here; the fifth,
 sigils, is drawn in code (src/venefica/glass.hpp).
 
-  heavens/  the twelve signs and eleven planets  Noto Sans Symbols (the Sun from
+  heavens   the twelve signs and eleven planets  Noto Sans Symbols (the Sun from
                                                  Noto Sans Symbols 2), OFL 1.1
-  alchemy/  the Unicode alchemical block, 116    Noto Sans Symbols, OFL 1.1
-  runes/    the Elder Futhark, 24                Noto Sans Runic, OFL 1.1
-  theban/   the Theban alphabet, 23 letters and  Wikimedia Commons, public
+  alchemy   the Unicode alchemical block, 116    Noto Sans Symbols, OFL 1.1
+  runes     the Elder Futhark, 24                Noto Sans Runic, OFL 1.1
+  theban    the Theban alphabet, 23 letters and  Wikimedia Commons, public
             the end-of-sentence mark             domain
-  enochian/ Dee's Enochian alphabet, 21 letters  Wikimedia Commons, CC BY-SA
+  enochian  Dee's Enochian alphabet, 21 letters  Wikimedia Commons, CC BY-SA
             and Gon with its point               4.0 (the credit is written
                                                  into SOURCES.md)
-  goetia/   the 72 seals of the Goetia           Wikimedia Commons, public
+  goetia    the 72 seals of the Goetia           Wikimedia Commons, public
                                                  domain (the 1904 Mathers/
                                                  Crowley edition; Decarabia
                                                  from the 1916 De Laurence)
@@ -22,8 +22,13 @@ The two alphabets' files carry guide lines, CSS classes and nested
 transforms that NanoSVG reads unreliably, so they are rendered, thresholded
 and traced with potrace like the seals, into the same clean outlines.
 
-Every file is a 100 x 100 px viewBox, filled in the house yellow, centred
+Every symbol is a 100 x 100 px viewBox, filled in the house yellow, centred
 and fitted to a circle so the glass can draw any of them the same way.
+
+Each family ships as one file, res/venefica/<family>.svgs: a whole SVG
+document per line, line N + 1 holding symbol N, coordinates to 0.01 px.
+The symbols are written one file each into a staging folder in the cache
+first, which is where to look at them one by one.
 Fonts and scans are fetched once into a cache; seals are traced with potrace
 (not in the venv: pass --potrace, e.g. a nix shell command).
 
@@ -159,7 +164,7 @@ def bake_font_family(fonts, cps, outdir):
     os.makedirs(outdir, exist_ok=True)
     for i, cp in enumerate(cps):
         write_svg(os.path.join(outdir, f'{i:03d}.svg'), glyph_svg(fonts, cp))
-    print(f'  {os.path.relpath(outdir, ROOT)}: {len(cps)}')
+    print(f'  {os.path.basename(outdir)}: {len(cps)}')
 
 
 # ------------------------------------------------------------------- seals
@@ -338,7 +343,7 @@ def trace_alphabet(cache, potrace, outdir, titles, licences, prep=None, radius=G
     potrace_all(potrace, jobs)
     for k, (_, traced) in enumerate(jobs):
         write_traced(traced, os.path.join(outdir, f'{k:03d}.svg'), True, radius)
-    print(f'  {os.path.relpath(outdir, ROOT)}: {len(titles)}')
+    print(f'  {os.path.basename(outdir)}: {len(titles)}')
     return [(t, src[t]) for t in titles]
 
 
@@ -356,8 +361,26 @@ def trace_seals(cache, potrace, outdir):
     potrace_all(potrace, jobs)
     for n, (_, traced) in zip(sorted(src), jobs):
         write_traced(traced, os.path.join(outdir, f'{n - 1:03d}.svg'), False, SEAL_RADIUS)
-    print(f'  {os.path.relpath(outdir, ROOT)}: {len(jobs)}')
+    print(f'  {os.path.basename(outdir)}: {len(jobs)}')
     return src
+
+
+FAMILIES = ['heavens', 'stars', 'alchemy', 'runes', 'staves', 'theban', 'enochian', 'goetia']
+NUMBER = re.compile(r'-?\d+\.\d+')
+
+
+def pack(stage, out):
+    """Each staged family folder into out/<family>.svgs, one SVG a line."""
+    for fam in FAMILIES:
+        d = os.path.join(stage, fam)
+        lines = []
+        for name in sorted(os.listdir(d)):
+            text = open(os.path.join(d, name)).read()
+            text = NUMBER.sub(lambda m: f'{float(m.group()):.2f}'.rstrip('0').rstrip('.'), text)
+            lines.append(' '.join(text.split()).replace('> <', '><'))
+        with open(os.path.join(out, f'{fam}.svgs'), 'w') as f:
+            f.write('\n'.join(lines) + '\n')
+        print(f'  {fam}.svgs: {len(lines)}')
 
 
 def main():
@@ -368,56 +391,60 @@ def main():
     os.makedirs(a.cache, exist_ok=True)
 
     fonts = {k: TTFont(fetch(u, os.path.join(a.cache, os.path.basename(u)))) for k, u in FONTS.items()}
-    if os.path.isdir(OUT):
-        shutil.rmtree(OUT)
-    os.makedirs(OUT)
+    STAGE = os.path.join(a.cache, 'staging')
+    for d in (OUT, STAGE):
+        if os.path.isdir(d):
+            shutil.rmtree(d)
+        os.makedirs(d)
     sym = [fonts['symbols'], fonts['symbols2']]
-    bake_font_family(sym, HEAVENS, os.path.join(OUT, 'heavens'))
-    bake_font_family(sym, ALCHEMY, os.path.join(OUT, 'alchemy'))
-    bake_font_family([fonts['runic']], FUTHARK, os.path.join(OUT, 'runes'))
+    bake_font_family(sym, HEAVENS, os.path.join(STAGE, 'heavens'))
+    bake_font_family(sym, ALCHEMY, os.path.join(STAGE, 'alchemy'))
+    bake_font_family([fonts['runic']], FUTHARK, os.path.join(STAGE, 'runes'))
     shutil.copy(fetch(OFL, os.path.join(a.cache, 'OFL.txt')), os.path.join(OUT, 'OFL.txt'))
-    theban = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'theban'),
+    theban = trace_alphabet(a.cache, a.potrace, os.path.join(STAGE, 'theban'),
                             [f'File:Theban glyph {l}.svg' for l in THEBAN], {'Public domain'},
                             prep=lambda t: t.replace('style="fill:#59f', 'style="display:none;fill:#59f'))
-    enochian = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'enochian'),
+    enochian = trace_alphabet(a.cache, a.potrace, os.path.join(STAGE, 'enochian'),
                               [f'File:Enochian - {l}.svg' for l in ENOCHIAN], {'CC BY-SA 4.0'})
-    stars = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'stars'),
+    stars = trace_alphabet(a.cache, a.potrace, os.path.join(STAGE, 'stars'),
                            [f'File:Agrippa Behenian star {t}.svg' for t in STARS], {'CC BY 4.0'})
-    staves = trace_alphabet(a.cache, a.potrace, os.path.join(OUT, 'staves'), [f'File:{t}' for t in STAVES],
+    staves = trace_alphabet(a.cache, a.potrace, os.path.join(STAGE, 'staves'), [f'File:{t}' for t in STAVES],
                             {'Public domain', 'CC0', 'CC BY 3.0', 'CC BY-SA 4.0'}, radius=STAVE_RADIUS)
-    seals = trace_seals(a.cache, a.potrace, os.path.join(OUT, 'goetia'))
+    seals = trace_seals(a.cache, a.potrace, os.path.join(STAGE, 'goetia'))
+    pack(STAGE, OUT)
 
     with open(os.path.join(OUT, 'SOURCES.md'), 'w') as f:
         f.write('# venefica symbols: sources\n\n'
                 'Generated by `tools/panels/gen_venefica_symbols.py`; do not edit.\n\n'
-                '- `heavens/`, `alchemy/`: glyph outlines from Noto Sans Symbols and Noto Sans '
-                'Symbols 2, and `runes/` from Noto Sans Runic, Copyright 2022 The Noto Project Authors, licensed under the SIL '
+                'Each `<family>.svgs` holds one SVG document a line; line N + 1 is symbol N.\n\n'
+                '- `heavens`, `alchemy`: glyph outlines from Noto Sans Symbols and Noto Sans '
+                'Symbols 2, and `runes` from Noto Sans Runic, Copyright 2022 The Noto Project Authors, licensed under the SIL '
                 'Open Font License 1.1 (`OFL.txt`).\n'
-                '- `theban/`: the Theban alphabet, traced from the public-domain drawings on '
+                '- `theban`: the Theban alphabet, traced from the public-domain drawings on '
                 'Wikimedia Commons (`Theban glyph X.svg`), letters in the order A B C D E F G H I K L M N '
                 'O P Q R S T U X Y Z, then the end-of-sentence mark.\n'
-                '- `enochian/`: the Enochian alphabet, traced from drawings on Wikimedia Commons, '
+                '- `enochian`: the Enochian alphabet, traced from drawings on Wikimedia Commons, '
                 'licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); the traced '
                 'outlines are under the same licence:\n\n')
         for t, (url, lic, author) in enochian:
             f.write(f'  - [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
                     f'by {author or "unknown"} ({lic})\n')
-        f.write('\n- `stars/`: the sigils of the fifteen Behenian stars, after Agrippa\'s *De occulta '
+        f.write('\n- `stars`: the sigils of the fifteen Behenian stars, after Agrippa\'s *De occulta '
                 'philosophia* (1531), traced from drawings on Wikimedia Commons licensed CC BY 4.0 '
                 '(https://creativecommons.org/licenses/by/4.0/):\n\n')
         for t, (url, lic, author) in stars:
             f.write(f'  - [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
                     f'by {author or "unknown"} ({lic})\n')
-        f.write('\n- `staves/`: Icelandic magical staves, traced from drawings on Wikimedia Commons under '
+        f.write('\n- `staves`: Icelandic magical staves, traced from drawings on Wikimedia Commons under '
                 'the licences given for each (CC BY 3.0: https://creativecommons.org/licenses/by/3.0/, '
                 'CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/); a traced outline is under '
                 'its source\'s licence:\n\n')
         for k, (t, (url, lic, author)) in enumerate(staves):
             f.write(f'  - {k:03d}: [{t[5:]}](https://commons.wikimedia.org/wiki/{urllib.parse.quote(t.replace(" ", "_"))}) '
                     f'by {author or "unknown"} ({lic})\n')
-        f.write('\n- `goetia/`: traced from the public-domain scans on Wikimedia Commons, '
+        f.write('\n- `goetia`: traced from the public-domain scans on Wikimedia Commons, '
                 f'`{SEAL_CATEGORY}`, of the seals in *The Book of the Goetia of Solomon the King* '
-                '(1904); file `NNN.svg` is spirit NNN + 1:\n\n')
+                '(1904); symbol N is spirit N + 1:\n\n')
         for n, (title, url, lic) in sorted(seals.items()):
             f.write(f'  - {n:02d}: [{title[5:]}](https://commons.wikimedia.org/wiki/'
                     f'{urllib.parse.quote(title.replace(" ", "_"))}) ({lic})\n')

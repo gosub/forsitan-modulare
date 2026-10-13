@@ -314,16 +314,43 @@ struct VeneficaGlass : TransparentWidget {
         return (rng >> 8) * (1.f / 16777216.f);
     }
 
-    // A file symbol's outline, read once through Rack's SVG cache and kept
-    // with its holes marked.
+    // A family's symbols: res/venefica/<family>.svgs, one SVG document a
+    // line, read once for every glass.
+    static const std::vector<std::string>& family(int f) {
+        static std::vector<std::string> lines[venefica::glass::FAMILIES];
+        static bool read[venefica::glass::FAMILIES] = {};
+        if (!read[f]) {
+            read[f] = true;
+            // system::readFile, not a stream: it takes the UTF-8 path on Windows too
+            std::vector<uint8_t> data;
+            try {
+                data = system::readFile(asset::plugin(pluginInstance,
+                    string::f("res/venefica/%s.svgs", venefica::glass::kFamilyDir[f])));
+            } catch (Exception& e) {
+                WARN("venefica: %s", e.what());
+            }
+            std::string all(data.begin(), data.end());
+            for (size_t at = 0; at < all.size();) {
+                size_t end = all.find('\n', at);
+                if (end == std::string::npos) end = all.size();
+                if (end > at) lines[f].push_back(all.substr(at, end - at));
+                at = end + 1;
+            }
+        }
+        return lines[f];
+    }
+
+    // A symbol's outline, parsed once and kept with its holes marked.
     const venefica::glass::Outline& outlineFor(const venefica::glass::Symbol& s) {
         uint64_t key = pack(s);
         auto it = outlines.find(key);
         if (it != outlines.end()) return it->second;
         venefica::glass::Outline& o = outlines[key];
-        std::shared_ptr<window::Svg> svg = window::Svg::load(asset::plugin(
-            pluginInstance, string::f("res/venefica/%s/%03u.svg", venefica::glass::kFamilyDir[s.family], s.index)));
-        if (svg && svg->handle) {
+        const std::vector<std::string>& lines = family(s.family);
+        if (s.index >= lines.size()) return o;
+        auto svg = std::make_shared<window::Svg>();
+        svg->loadString(lines[s.index]);
+        if (svg->handle) {
             for (NSVGshape* sh = svg->handle->shapes; sh; sh = sh->next)
                 for (NSVGpath* p = sh->paths; p; p = p->next)
                     o.paths.emplace_back(p->pts, p->pts + 2 * p->npts);
