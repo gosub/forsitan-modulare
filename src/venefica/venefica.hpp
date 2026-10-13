@@ -67,9 +67,12 @@ constexpr float kTapHpHz = 300.f;          // the short tap's
 constexpr float kTimeShort = 0.025f;       // seconds, knob full CW
 constexpr float kTimeLong = 4.f;           // seconds, knob full CCW
 // The clamp with every CV added. Never shorter than the knob's own end: the
-// chip costs a tick per bit, so a delay half as long is twice the CPU, and
-// CV, mora, fluxus or the ritus pushing it to 12.5 ms put the module at 10%.
+// chip costs a tick per bit, so a delay half as long is twice the CPU.
 constexpr float kTimeMin = kTimeShort;
+// The menu's short delays: CV, mora, fluxus and the ritus may take it down
+// to this, as far as they did before the clamp. Twice the ticks at the
+// floor, 1.5 times the module's CPU since the tick lost its branches.
+constexpr float kTimeShortest = 0.0125f;
 constexpr float kTimeMax = 8.f;
 constexpr float kFineOct = 0.5f;           // TIME FINE, octaves of clock each way
 constexpr float kTimeModOct = 1.f;         // TIME MOD at full, octaves per 5 V
@@ -639,6 +642,7 @@ struct Controls {
     // the context menu
     bool absorbParallel = false;    // terra on the heard path only, not in the loop
     bool chipTracking = false;      // the chip's filters follow the clock
+    bool shortDelays = false;       // CV may take the delay under solve's end
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
@@ -744,7 +748,7 @@ struct Engine {
         // stay in, so the glass moves when they do.
         float set = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt();
         state.time = clamp(set / timeOctaves(), 0.f, 1.f);
-        return clamp(kTimeLong * std::exp2(-oct), kTimeMin, kTimeMax);
+        return clamp(kTimeLong * std::exp2(-oct), c.shortDelays ? kTimeShortest : kTimeMin, kTimeMax);
     }
 
     Output process(const Controls& c, float inVolts) {

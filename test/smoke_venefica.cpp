@@ -247,7 +247,7 @@ static void testGlass() {
     report("venefica", "glass_casts_in_20_s", changes, changes >= 6 && changes <= 40);
 }
 
-// The two menu options are saved with the patch and read back; a patch
+// The three menu options are saved with the patch and read back; a patch
 // without the keys loads the defaults. (Initialize is not tried here: Rack's
 // own Module::onReset resets the knobs through ParamQuantity, which crashes
 // without a running Rack.)
@@ -255,17 +255,19 @@ static void testMenu() {
     Venefica a;
     a.absorbParallel = true;
     a.chipTracking = true;
+    a.shortDelays = true;
     json_t* j = a.dataToJson();
     Venefica b;
     b.dataFromJson(j);
     json_decref(j);
-    report("venefica", "menu_saved_and_read", b.absorbParallel && b.chipTracking, b.absorbParallel && b.chipTracking);
+    bool all = b.absorbParallel && b.chipTracking && b.shortDelays;
+    report("venefica", "menu_saved_and_read", all, all);
     Venefica c;
     json_t* empty = json_object();
     c.dataFromJson(empty);
     json_decref(empty);
-    report("venefica", "menu_defaults_without_keys", !c.absorbParallel && !c.chipTracking,
-           !c.absorbParallel && !c.chipTracking);
+    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays;
+    report("venefica", "menu_defaults_without_keys", none, none);
 }
 
 // Every factory preset loads and plays 10 s, a 220 Hz sine into prima (for

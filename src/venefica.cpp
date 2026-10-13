@@ -102,6 +102,7 @@ struct Venefica : Module {
     // the context menu
     bool absorbParallel = false;    // terra: in the loop (as built) or on the heard path only
     bool chipTracking = false;      // the chip's filters: fixed (PT2399) or following the clock
+    bool shortDelays = false;       // CV may take the delay to 12.5 ms, under solve's own end
 
     Venefica() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
@@ -175,12 +176,14 @@ struct Venefica : Module {
         chooser.rng = random::u32() | 1u;
         absorbParallel = false;
         chipTracking = false;
+        shortDelays = false;
     }
 
     json_t* dataToJson() override {
         json_t* root = json_object();
         json_object_set_new(root, "absorbParallel", json_boolean(absorbParallel));
         json_object_set_new(root, "chipTracking", json_boolean(chipTracking));
+        json_object_set_new(root, "shortDelays", json_boolean(shortDelays));
         return root;
     }
 
@@ -188,6 +191,7 @@ struct Venefica : Module {
         json_t* j;
         absorbParallel = (j = json_object_get(root, "absorbParallel")) && json_boolean_value(j);
         chipTracking = (j = json_object_get(root, "chipTracking")) && json_boolean_value(j);
+        shortDelays = (j = json_object_get(root, "shortDelays")) && json_boolean_value(j);
     }
 
     float in(int id) { return finite(inputs[id].getVoltage()); }
@@ -237,6 +241,7 @@ struct Venefica : Module {
         ctl.loop = knob(ORBIS_PARAM) > 0.5f;
         ctl.absorbParallel = absorbParallel;
         ctl.chipTracking = chipTracking;
+        ctl.shortDelays = shortDelays;
     }
 
     void process(const ProcessArgs& args) override {
@@ -555,6 +560,9 @@ struct VeneficaWidget : ModuleWidget {
         menu->addChild(createIndexSubmenuItem("Chip filters", {"Fixed (PT2399)", "Tracking the clock"},
             [=]() { return m->chipTracking ? 1 : 0; },
             [=](int i) { m->chipTracking = i == 1; }));
+        menu->addChild(createIndexSubmenuItem("Shortest delay", {"25 ms, solve's end", "12.5 ms, CV past solve (more CPU)"},
+            [=]() { return m->shortDelays ? 1 : 0; },
+            [=](int i) { m->shortDelays = i == 1; }));
     }
 };
 

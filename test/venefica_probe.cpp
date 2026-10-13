@@ -1,8 +1,8 @@
 // venefica_probe - measurement and audition harness for the venefica engine.
 // It drives src/venefica/venefica.hpp directly and needs no Rack.
 //
-//   ./venefica_probe time      TIME's law, the floor CV cannot push it under,
-//                              and an impulse's three taps landing at 0.382,
+//   ./venefica_probe time      TIME's law, the floor CV cannot push it under
+//                              (and the menu's lower one), and an impulse's three taps landing at 0.382,
 //                              0.618 and 1 of the delay
 //   ./venefica_probe noise     the chip's own noise floor across TIME: it must
 //                              rise as the clock falls, steeply below noon
@@ -23,7 +23,8 @@
 //                              the short end alone and quiet the long end;
 //                              terra parallel cannot make the loop run away
 //   ./venefica_probe fuzz      random controls and CV: finite, under 10 V
-//   ./venefica_probe cpu       ns per sample at the shortest TIME
+//   ./venefica_probe cpu       ns per sample at the shortest TIME, and with
+//                              the menu's short delays at their floor
 //   ./venefica_probe wav <dir> scenes to listen to
 //
 // Every command but `cpu` and `wav` exits nonzero on a failed check.
@@ -106,6 +107,18 @@ static int cmdTime() {
         }
         printf("  every CV pushing short: %.1f ms\n", shortest * 1000.f);
         check(shortest >= kTimeShort - 1e-6f, "nothing pushes the delay below the knob's own end");
+        // the menu's short delays: the same CV, down to the lower floor
+        Engine s;
+        s.setSampleRate(SR);
+        c.shortDelays = true;
+        float shorter = 1e9f;
+        for (int i = 0; i < 4800; i++) {
+            c.timeModIn = 5.f * std::sin(i * 0.3f);
+            s.process(c, 0.f);
+            shorter = std::min(shorter, s.probe.seconds);
+        }
+        printf("  with the short delays: %.1f ms\n", shorter * 1000.f);
+        check(std::fabs(shorter - kTimeShortest) < 1e-6f, "the short delays reach their own floor, and no further");
     }
     printf("taps: an impulse at TIME 0.5\n");
     Engine e;
@@ -693,6 +706,7 @@ static int cmdFuzz() {
         c.hora = u(rng); c.forma = b(rng); c.chaos = u(rng); c.vis = u(rng); c.loop = u(rng) < 0.7f;
         c.absorbParallel = u(rng) < 0.5f;
         c.chipTracking = u(rng) < 0.5f;
+        c.shortDelays = u(rng) < 0.5f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);
@@ -737,6 +751,25 @@ static int cmdCpu() {
         double ns = std::chrono::duration<double, std::nano>(t1 - t0).count() / n;
         printf("  TIME %.2f (%6.1f ms): %6.1f ns/sample, %.2f%% of one core at 48 kHz\n", k,
                timeSeconds(k) * 1000.f, ns, ns * SR / 1e7);
+    }
+    {
+        // the menu's short delays, CV holding the delay at their floor
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c;
+        c.time = 1.f;
+        c.shortDelays = true;
+        c.patched[DEST_TIME] = true;
+        c.timeAtv = 1.f;
+        c.timeCv = 10.f;
+        int n = (int)SR * 4;
+        volatile float sink = 0.f;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < n; i++) sink = sink + e.process(c, 0.f).out;
+        auto t1 = std::chrono::steady_clock::now();
+        double ns = std::chrono::duration<double, std::nano>(t1 - t0).count() / n;
+        printf("  short delays (%6.1f ms): %6.1f ns/sample, %.2f%% of one core at 48 kHz\n",
+               kTimeShortest * 1000.f, ns, ns * SR / 1e7);
     }
     return 0;
 }
