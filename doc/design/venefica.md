@@ -544,6 +544,36 @@ branch-free (the feedback is `copysign(l, i2)`, the taps read a two-entry
 table) and the integrators' leak, 0.9999 a tick, is applied once a sample.
 Together, a third less at the short end and no way to double it.
 
+## Shortest delay (2026-10-13)
+
+The user heard more varied sounds before the clamp. Measured on 200 random
+patches with solve in its short half, the ritus looping, fluxus normalled
+to umbra, 4 s each, rendered with the 12.5 ms floor and with 25 ms:
+
+- 60% of them touch the floor, 45% for more than 5% of the time.
+- Untouched patches: identical. Touching it more than 25% of the time
+  (51 of them): the delay's movement (sd of log2 seconds) falls to 0.71 of
+  what it was, spectral change (flux) to 0.89; median spectral distance
+  2.5 dB, up to 9 dB, where the movement is halved and flux falls by 40%.
+- The spread across patches (centroid, its movement, flatness, flux,
+  level; and mean pairwise spectral distance) is the same either way.
+
+So the clamp does not narrow the palette; it flattens one side of the
+movement in modulated patches at the short end. Hence a menu option,
+off by default, rather than a new default.
+
+The branch-free tick made the old floor affordable: held at 12.5 ms it is
+4.2% against 2.7% at 25 ms (the old tick was 9.6% there). A cheaper
+emulation was built and dropped: the clock capped at its 25 ms rate and
+the ring read nearer the write. Following the delay of the moment it was
+wrong, because a clocked chip's delay is the time its ring took to fill,
+so audio-rate fluxus averages out on the chip and did not in the emulation.
+Each bit kept the place it would have had on the chip's clock, which fixed
+that. Whole-bit reads then skipped or repeated bits as the heads moved,
+and jittered every edge of the delta-sigma stream: broadband noise as loud
+as the signal. Fractional reads fixed that too (median 0.07 dB from the
+real chip), but cost 11% of a core, more than the thing it was saving.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.

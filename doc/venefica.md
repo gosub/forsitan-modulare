@@ -303,8 +303,13 @@ hardware.
   above 7 kHz): long repeats darken instead of hissing. At 1.7 s the hiss
   falls from about -14 to -31 dBFS; up to about 0.5 s nothing changes. The
   hardware does not do this.
+- **Shortest delay**: *25 ms, solve's end* (the default) stops every CV at
+  the knob's own end. *12.5 ms, CV past solve* lets **mora**, **fluxus**,
+  the ritus and CV take the delay down to 12.5 ms. With **solve** near full
+  and the delay modulated, the default flattens one side of the movement;
+  this keeps it whole. It costs more CPU (see below).
 
-Both are saved with the patch.
+All three are saved with the patch.
 
 ## Patches
 
@@ -367,3 +372,5 @@ About 1% of one core at 48 kHz at noon, and up to 3% at the shortest
 **solve**, where the chip model runs 37 bit clocks per sample. CV, **mora**,
 **fluxus** and the ritus can lengthen the delay but never shorten it past
 **solve**'s own end, 25 ms, so the CPU stays bounded however it is patched.
+With the menu's *12.5 ms* shortest delay they can, and held at 12.5 ms the
+module takes about 4.5%.
