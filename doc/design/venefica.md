@@ -354,7 +354,13 @@ fromoldbooks.org has better scans, but asks that they not be redistributed
 without permission; the Commons files carry no such request.
 `tools/panels/gen_venefica_symbols.py` fetches all of it into a cache,
 traces and bakes, and writes `res/venefica/`, with the OFL beside the
-glyphs it came from.
+glyphs it came from. Each family is one file, `<family>.svgs`, a whole SVG
+document a line (line N + 1 is symbol N, coordinates to 0.01 px of 100):
+ten files in the folder instead of 316, 1.6 MB instead of 2.0. The widget
+reads a family once and parses a symbol with `Svg::loadString` the first
+time it is shown. Not a zip: Rack's archive calls only unpack to a folder
+on disk, and the plugin package is compressed already. The symbols are
+staged one file each in the generator's cache, to look at one by one.
 
 A **sigil** is made the way the grimoires make them: a name's letters are
 numbers, the numbers are cells of a planetary magic square (the kameas of

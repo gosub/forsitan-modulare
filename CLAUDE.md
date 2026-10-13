@@ -465,8 +465,9 @@ global pip install):
   `gen_venefica_panel.py`, the standard panel over an engraved hexagram,
   the spokes and the glass's rim (same `svg=` hook; the glass itself is
   drawn in code at the centre both files name), `gen_venefica_symbols.py`,
-  which writes `res/venefica/`: Noto glyph outlines and the Goetia seals
-  fetched from Wikimedia Commons and traced with potrace (pass
+  which writes `res/venefica/`, one `<family>.svgs` per family (an SVG
+  document a line, line N + 1 = symbol N): Noto glyph outlines and the
+  Goetia seals fetched from Wikimedia Commons and traced with potrace (pass
   `--potrace "nix shell --extra-experimental-features 'nix-command flakes'
   nixpkgs#potrace --command potrace"`; it checks every seal is public
   domain), and
