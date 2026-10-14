@@ -82,8 +82,8 @@ static int cmdTime() {
         float s = timeSeconds(k);
         printf("  knob %.2f  %8.1f ms  bit rate %8.0f Hz\n", k, s * 1000.f, kRamBits / s);
     }
-    check(std::fabs(timeSeconds(1.f) - kTimeShort) < 1e-5f, "CW is the shortest");
-    check(std::fabs(timeSeconds(0.f) - kTimeLong) < 1e-3f, "CCW is the longest");
+    check(std::fabs(timeSeconds(0.f) - kTimeShort) < 1e-5f, "CCW is the shortest");
+    check(std::fabs(timeSeconds(1.f) - kTimeLong) < 1e-3f, "CW is the longest");
     check(std::fabs(timeKnob(timeSeconds(0.3f)) - 0.3f) < 1e-4f, "timeKnob inverts timeSeconds");
 
     {
@@ -92,9 +92,9 @@ static int cmdTime() {
         Engine e;
         e.setSampleRate(SR);
         Controls c = effectOnly();
-        c.time = 1.f;
-        c.timeFine = 1.f;
-        c.timeAtv = 1.f;
+        c.time = 0.f;
+        c.timeFine = -1.f;
+        c.timeAtv = -1.f;
         c.timeCv = 10.f;
         c.patched[DEST_TIME] = true;
         c.timeMod = 1.f;
@@ -190,23 +190,23 @@ static float noiseFloor(float knob, float decay = 0.f) {
 
 static int cmdNoise() {
     printf("noise floor across TIME (50 mV sine in, residual around it)\n");
-    const float knobs[] = {1.f, 0.875f, 0.75f, 0.625f, 0.5f, 0.375f, 0.25f, 0.125f, 0.f};
-    float prev = -200.f, at25 = 0.f, at50 = 0.f, at100 = 0.f;
+    const float knobs[] = {0.f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1.f};
+    float prev = -200.f, at75 = 0.f, at50 = 0.f, at0 = 0.f;
     bool rising = true;
     for (float k : knobs) {
         float d = dB(noiseFloor(k) / kFullScale);
         printf("  knob %.3f  %7.1f ms  %6.1f dBFS\n", k, timeSeconds(k) * 1000.f, d);
         if (d < prev - 1.f) rising = false;
         prev = d;
-        if (k == 0.25f) at25 = d;
+        if (k == 0.75f) at75 = d;
         if (k == 0.5f) at50 = d;
-        if (k == 1.f) at100 = d;
+        if (k == 0.f) at0 = d;
     }
     check(rising, "the floor rises as the clock falls");
-    check(at25 - at50 > 6.f, "a quarter of the knob is well above noon");
-    check(at25 - at100 > 20.f, "a quarter of the knob is far noisier than the shortest time");
-    float fed = dB(noiseFloor(0.25f, 0.85f) / kFullScale);
-    printf("  knob 0.250 with DECAY 0.85: %6.1f dBFS\n", fed);
+    check(at75 - at50 > 6.f, "three quarters of the knob is well above noon");
+    check(at75 - at0 > 20.f, "three quarters of the knob is far noisier than the shortest time");
+    float fed = dB(noiseFloor(0.75f, 0.85f) / kFullScale);
+    printf("  knob 0.750 with DECAY 0.85: %6.1f dBFS\n", fed);
     return failures ? 1 : 0;
 }
 
@@ -215,7 +215,7 @@ static int cmdNoise() {
 // The RMS of each pass of a burst, filter open. The taps smear a burst into
 // a cloud within a few passes, so it is the energy per pass that says
 // whether the loop holds, not a peak.
-static std::vector<float> passes(float decay, int count, float knob = 0.75f) {
+static std::vector<float> passes(float decay, int count, float knob = 0.25f) {
     Engine e;
     e.setSampleRate(SR);
     Controls c = effectOnly();
@@ -238,7 +238,7 @@ static std::vector<float> passes(float decay, int count, float knob = 0.75f) {
 }
 
 static int cmdDecay() {
-    printf("level per pass (RMS, V), TIME 0.75, FILTER open, ABSORB 0\n");
+    printf("level per pass (RMS, V), TIME 0.25, FILTER open, ABSORB 0\n");
     const float ds[] = {0.f, 0.25f, 0.5f, 0.75f, 1.f};
     for (float d : ds) {
         std::vector<float> p = passes(d, 12);
@@ -251,10 +251,10 @@ static int cmdDecay() {
             check(p[11] < 10.f, "and stays bounded");
         }
     }
-    std::vector<float> longp = passes(1.f, 40, 0.9f);
+    std::vector<float> longp = passes(1.f, 40, 0.1f);
     float mx = 0.f;
     for (float v : longp) mx = std::max(mx, v);
-    printf("  DECAY 1, 40 passes at TIME 0.9: last %.2f V, loudest %.2f V\n", longp.back(), mx);
+    printf("  DECAY 1, 40 passes at TIME 0.1: last %.2f V, loudest %.2f V\n", longp.back(), mx);
     check(mx < 10.f, "forty passes at full DECAY stay under 10 V");
     check(longp.back() > 0.3f, "and are still sounding");
     return failures ? 1 : 0;
@@ -267,7 +267,7 @@ static float wetLevel(float hz, float filter, float absorb) {
     Engine e;
     e.setSampleRate(SR);
     Controls c = effectOnly();
-    c.time = 1.f;
+    c.time = 0.f;
     c.filter = filter;
     c.absorb = absorb;
     int n = (int)(SR * 0.6f);
@@ -526,7 +526,7 @@ static int cmdGlass() {
     const float dims[glass::kStateDims] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
     int prevFam = -1;
     bool ordered = true;
-    for (int i = 20; i >= 0; i--) {
+    for (int i = 0; i <= 20; i++) {
         glass::Chooser g;
         g.update(i / 20.f, dims, false, 0.f);
         if (i % 4 == 0) printf("  TIME %.2f: %s\n", i / 20.f, glass::kFamilyName[g.shown.family]);
@@ -679,13 +679,13 @@ static float tailWith(float absorb, bool parallel) {
 
 static int cmdMenu() {
     printf("chip filters, fixed and tracking: the level with a 50 mV sine in, no feedback\n");
-    const float knobs[] = {1.f, 0.5f, 0.25f, 0.1667f};
+    const float knobs[] = {0.f, 0.5f, 0.75f, 0.8333f};
     for (float k : knobs) {
         float fx = floorWith(k, false), tr = floorWith(k, true);
         printf("  %7.1f ms: fixed %6.1f dBFS, tracking %6.1f dBFS\n", timeSeconds(k) * 1000.f,
                dB(fx / kFullScale), dB(tr / kFullScale));
-        if (k == 1.f) check(std::fabs(dB(fx) - dB(tr)) < 0.1f, "tracking leaves the short end alone");
-        if (k == 0.1667f) check(dB(fx) - dB(tr) > 6.f, "tracking quiets the long end");
+        if (k == 0.f) check(std::fabs(dB(fx) - dB(tr)) < 0.1f, "tracking leaves the short end alone");
+        if (k == 0.8333f) check(dB(fx) - dB(tr) > 6.f, "tracking quiets the long end");
     }
     printf("terra in the loop and parallel: what still rings 4 s after a burst\n");
     const float ab[] = {0.f, 0.3f, 0.55f, 0.8f};
@@ -775,7 +775,7 @@ static int cmdFuzz() {
 // ------------------------------------------------------------------- cpu
 
 static int cmdCpu() {
-    const float knobs[] = {1.f, 0.5f, 0.f};
+    const float knobs[] = {0.f, 0.5f, 1.f};
     for (float k : knobs) {
         Engine e;
         e.setSampleRate(SR);
@@ -795,10 +795,10 @@ static int cmdCpu() {
         Engine e;
         e.setSampleRate(SR);
         Controls c;
-        c.time = 1.f;
+        c.time = 0.f;
         c.shortDelays = true;
         c.patched[DEST_TIME] = true;
-        c.timeAtv = 1.f;
+        c.timeAtv = -1.f;
         c.timeCv = 10.f;
         int n = (int)SR * 4;
         volatile float sink = 0.f;
@@ -842,12 +842,12 @@ static int cmdWav(const std::string& dir) {
     };
     const Scene scenes[] = {
         {"defaults", [](Controls&, float) {}},
-        {"time_sweep", [](Controls& c, float t) { c.time = 1.f - t / 20.f; c.blend = 1.f; }},
+        {"time_sweep", [](Controls& c, float t) { c.time = t / 20.f; c.blend = 1.f; }},
         {"tones_sweep", [](Controls& c, float t) { c.tones = t / 20.f; c.blend = 0.f; }},
         {"absorb_filter", [](Controls& c, float t) {
              c.absorb = 0.6f; c.decay = 0.8f; c.filter = 0.4f + 0.5f * (0.5f + 0.5f * std::sin(t * 0.6f));
          }},
-        {"avalanche", [](Controls& c, float t) { c.time = 0.25f; c.decay = 0.7f; c.blend = 1.f; c.tonic = 0.3f + 0.02f * t; }},
+        {"avalanche", [](Controls& c, float t) { c.time = 0.75f; c.decay = 0.7f; c.blend = 1.f; c.tonic = 0.3f + 0.02f * t; }},
         {"interference", [](Controls& c, float) { c.interf = 0.7f; c.tonicMod = 0.4f; c.decay = 0.7f; }},
         {"infinity", [](Controls& c, float t) { c.decay = 1.f; c.constant = t < 3.f ? 0.5f : 0.f; c.blend = 1.f; }},
     };

@@ -591,6 +591,17 @@ What is left with a silent cable is the chip's own floor, the same -58 dBFS
 as ignis at zero (the probe's `menu` checks it). anima and umbra are not
 touched: they are the oscillator, not the dry path.
 
+## Solve clockwise longer (2026-10-15)
+
+The user expected solve to lengthen the delay clockwise, as a delay's time
+knob does; Bruxa's runs the other way because it is a rate. The knob, mora
+and the CV now all lengthen it clockwise or positive. Earlier sections keep
+the old orientation (9:00 there is 3:00 now). fluxus keeps its sign, so
+umbra still pulls the same way, and the glass's families are mapped onto
+the new travel, the heavens at the short end as before. The presets were
+rewritten (solve to 1 minus itself, its trimpot negated) and measure the
+same as before the change.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.

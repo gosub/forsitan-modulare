@@ -118,7 +118,7 @@ struct Venefica : Module {
         configParam(DAEMON_PARAM, 0.f, 1.f, 0.f, "Daemon: interference, the experiment into the tones' level", "%", 0.f, 100.f);
         configParam(IGNIS_ATV_PARAM, -1.f, 1.f, 0.f, "Ignis CV (empty jack: the ritus)", "%", 0.f, 100.f);
         configParam(PRIMA_PARAM, 0.f, 1.f, 0.5f, "Prima: input level (unity at noon, +12 dB at full)", "%", 0.f, 100.f);
-        configParam(SOLVE_PARAM, 0.f, 1.f, 0.5f, "Solve: time (clockwise faster and shorter)", " ms", 0.00625f, 4000.f);
+        configParam(SOLVE_PARAM, 0.f, 1.f, 0.5f, "Solve: time (clockwise slower and longer)", " ms", 160.f, 25.f);
         configParam(MORA_PARAM, -1.f, 1.f, 0.f, "Mora: time fine", " oct", 0.f, 0.5f);
         configParam(FLUXUS_PARAM, 0.f, 1.f, 0.f, "Fluxus: time mod (normalled to umbra)", "%", 0.f, 100.f);
         configParam(SOLVE_ATV_PARAM, -1.f, 1.f, 0.f, "Solve CV (empty jack: the ritus)", "%", 0.f, 100.f);

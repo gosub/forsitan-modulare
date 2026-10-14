@@ -35,8 +35,8 @@ def sol(hz):            # 20 Hz .. 10 kHz
     return math.log(hz / 20.0) / math.log(500.0)
 
 
-def solve(seconds):     # 25 ms (CW) .. 4 s (CCW)
-    return math.log2(4.0 / seconds) / math.log2(160.0)
+def solve(seconds):     # 25 ms (CCW) .. 4 s (CW)
+    return math.log2(seconds / 0.025) / math.log2(160.0)
 
 
 def hora(seconds):      # 5 ms .. 30 s
@@ -71,28 +71,28 @@ DEFAULTS = {
 PRESETS = [
     # after Strega's Patch Corner
     ("exordium", "Welcome (Alessandro Cortini)", {
-        SOL: sol(156), ESSENTIA: 0.67, SOLVE: 0.33, IGNIS: 0.15, DAEMON: 0.39,
+        SOL: sol(156), ESSENTIA: 0.67, SOLVE: 0.67, IGNIS: 0.15, DAEMON: 0.39,
         CIRCULATIO: 0.1, CIRCULATIO_ATV: 0.9, SEPARATIO: separatio(120), SEPARATIO_ATV: 0.8,
         TERRA: terra(60), CONIUNCTIO: 0.67,
         ORBIS: LOOP, HORA: hora(6.0), FORMA: 0.0, CHAOS: 0.1,
     }, {}),
     ("unda", "Movement (Alessandro Cortini)", {
-        SOL: sol(156), ESSENTIA: 0.72, ESSENTIA_ATV: 0.4, SOLVE: 0.39, IGNIS: 0.6, DAEMON: 0.3,
+        SOL: sol(156), ESSENTIA: 0.72, ESSENTIA_ATV: 0.4, SOLVE: 0.61, IGNIS: 0.6, DAEMON: 0.3,
         CIRCULATIO: 0.61, SEPARATIO: separatio(90), SEPARATIO_ATV: 0.7, TERRA: 0.0, CONIUNCTIO: 0.72,
         ORBIS: LOOP, HORA: hora(2.5), FORMA: -1.0,
     }, {}),
     ("pulsus", "Rhythm (Alessandro Cortini)", {
-        SOL: sol(40), ESSENTIA: 0.5, SOLVE: 0.72, IGNIS: 0.0, IGNIS_ATV: 0.8, DAEMON: 0.4,
+        SOL: sol(40), ESSENTIA: 0.5, SOLVE: 0.28, IGNIS: 0.0, IGNIS_ATV: 0.8, DAEMON: 0.4,
         MERCURIUS: 0.3, FLUXUS: 0.4, CIRCULATIO: 0.3, SEPARATIO: 0.66, TERRA: terra(40),
         CONIUNCTIO: 0.6, ORBIS: LOOP, HORA: hora(0.25), FORMA: -1.0,
     }, {}),
     ("anima_mundi", "Breathing (Alessandro Cortini)", {
-        SOL: sol(156), ESSENTIA: 0.39, SOLVE: 0.5, SOLVE_ATV: 0.05, IGNIS: 0.3, IGNIS_ATV: 0.5,
+        SOL: sol(156), ESSENTIA: 0.39, SOLVE: 0.5, SOLVE_ATV: -0.05, IGNIS: 0.3, IGNIS_ATV: 0.5,
         CIRCULATIO: 0.5, SEPARATIO: 0.83, CONIUNCTIO: 0.7,
         ORBIS: LOOP, HORA: hora(5.0), FORMA: 0.3, CHAOS: 0.25,
     }, {}),
     ("crypta", "Echo-Verb (Pete)", {          # irregular notes into a dark tail
-        SOL: sol(220), ESSENTIA: 0.3, SOLVE: 0.33, IGNIS: 0.0, IGNIS_ATV: 0.8,
+        SOL: sol(220), ESSENTIA: 0.3, SOLVE: 0.67, IGNIS: 0.0, IGNIS_ATV: 0.8,
         CIRCULATIO: 0.7, SEPARATIO: separatio(700), TERRA: terra(25), CONIUNCTIO: 0.65,
         ORBIS: LOOP, HORA: hora(1.0), FORMA: -1.0, CHAOS: 0.5,
     }, {}),
@@ -102,23 +102,23 @@ PRESETS = [
         ORBIS: LOOP, HORA: hora(1.2), FORMA: -1.0, CHAOS: 0.3,
     }, {}),
     ("strepitus", "Noise patch (Walker)", {      # bursts of high tones into the crunch
-        SOL: sol(6900), ESSENTIA: 0.8, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.6, SOLVE: 0.83,
+        SOL: sol(6900), ESSENTIA: 0.8, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.6, SOLVE: 0.17,
         MERCURIUS: 0.75, FLUXUS: 0.75,                # the user's: both up
         CIRCULATIO: 0.5, SEPARATIO: 0.9, CONIUNCTIO: 0.7,
         ORBIS: LOOP, HORA: hora(0.4), FORMA: -0.6, CHAOS: 0.5,
     }, {}),
     ("spelunca", "Bat Cave (Jake)", {           # irregular chirps in a cave
         SOL: sol(3000), ESSENTIA: 0.55, ESSENTIA_ATV: 0.3, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.3,
-        FLUXUS: 0.3, SOLVE: 0.28, CIRCULATIO: 0.65, SEPARATIO: 0.6, TERRA: terra(80), CONIUNCTIO: 0.85,
+        FLUXUS: 0.3, SOLVE: 0.72, CIRCULATIO: 0.65, SEPARATIO: 0.6, TERRA: terra(80), CONIUNCTIO: 0.85,
         ORBIS: LOOP, HORA: hora(0.15), FORMA: -1.0, CHAOS: 0.7,
     }, {}),
     # venefica's own
     ("vigilia", None, {            # an effect: light plucks of its own, and whatever is in prima
-        IGNIS: 0.0, IGNIS_ATV: 0.5, PRIMA: 0.5, SOLVE: 0.55, CIRCULATIO: 0.45, SEPARATIO: 0.7,
+        IGNIS: 0.0, IGNIS_ATV: 0.5, PRIMA: 0.5, SOLVE: 0.45, CIRCULATIO: 0.45, SEPARATIO: 0.7,
         TERRA: terra(30), CONIUNCTIO: 0.5, ORBIS: LOOP, HORA: hora(1.5), FORMA: -1.0,
     }, {}),
     ("diluvium", None, {           # the avalanche as the voice, its clock drifting
-        ESSENTIA: 0.5, IGNIS: 0.1, IGNIS_ATV: 0.8, SOLVE: solve(3.0), SOLVE_ATV: 0.08, CIRCULATIO: 0.75,
+        ESSENTIA: 0.5, IGNIS: 0.1, IGNIS_ATV: 0.8, SOLVE: solve(3.0), SOLVE_ATV: -0.08, CIRCULATIO: 0.75,
         SEPARATIO: 0.75, SEPARATIO_ATV: 0.3, TERRA: terra(30), CONIUNCTIO: 0.9,
         ORBIS: LOOP, HORA: hora(4.0), FORMA: 0.3, CHAOS: 0.5,
     }, {"chipTracking": False}),
@@ -132,16 +132,16 @@ PRESETS = [
         ORBIS: LOOP, HORA: hora(1.6), FORMA: -1.0, CHAOS: 0.25,
     }, {}),
     ("silentium", None, {          # an endless cloud terra colours and cannot break
-        IGNIS: 0.25, IGNIS_ATV: 0.3, SOLVE: 0.4, CIRCULATIO: 0.9, SEPARATIO: 0.55, SEPARATIO_ATV: 0.3,
+        IGNIS: 0.25, IGNIS_ATV: 0.3, SOLVE: 0.6, CIRCULATIO: 0.9, SEPARATIO: 0.55, SEPARATIO_ATV: 0.3,
         TERRA: terra(200), CONIUNCTIO: 0.9, ORBIS: LOOP, HORA: hora(10.0), FORMA: 0.0,
     }, {"absorbParallel": True}),
     ("somnium", None, {            # every breath different
-        ESSENTIA: 0.35, ESSENTIA_ATV: 0.3, IGNIS: 0.4, SOLVE: 0.45, SOLVE_ATV: 0.08,
+        ESSENTIA: 0.35, ESSENTIA_ATV: 0.3, IGNIS: 0.4, SOLVE: 0.55, SOLVE_ATV: -0.08,
         CIRCULATIO: 0.65, SEPARATIO: 0.5, SEPARATIO_ATV: 0.4, CONIUNCTIO: 0.8,
         ORBIS: LOOP, HORA: hora(8.0), FORMA: 0.0, CHAOS: 0.6,
     }, {}),
     ("chorus_daemonum", None, {    # the loop playing its own source, breathing
-        ESSENTIA: 0.5, MERCURIUS: 0.6, IGNIS: 0.35, IGNIS_ATV: 0.5, DAEMON: 0.7, SOLVE: 0.6,
+        ESSENTIA: 0.5, MERCURIUS: 0.6, IGNIS: 0.35, IGNIS_ATV: 0.5, DAEMON: 0.7, SOLVE: 0.4,
         CIRCULATIO: 0.7, SEPARATIO: 0.7, SEPARATIO_ATV: 0.3, CONIUNCTIO: 0.7,
         ORBIS: LOOP, HORA: hora(4.0), FORMA: 0.0, CHAOS: 0.4,
     }, {}),

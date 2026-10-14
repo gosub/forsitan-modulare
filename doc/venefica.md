@@ -202,26 +202,27 @@ full, so a line-level source can drive the chip's clipping.
 
 ## The experiment
 
-**solve** is the rate at which the sound is poured into the delay, so
-clockwise is faster and shorter: 25 ms fully clockwise to 4 s fully
-counterclockwise. The delay is a model of the PT2399 chip clocked one bit at
-a time, and the chip holds a fixed 44,000 bits: a long delay is a slow clock
-and fewer bits per second of sound. From the clockwise end to noon it is
-clean, then lo-fi. Around 9:00 the chip falls apart into "an avalanche of
-noise", as both manuals promise. Moving **solve** changes the clock under
-what is already stored, so it bends the pitch of the echoes the way a tape
-speed change does.
+**solve** is the length of the delay, clockwise longer: 25 ms fully
+counterclockwise to 4 s fully clockwise (the hardware's TIME runs the other
+way, as the rate the sound is poured in). The delay is a model of the PT2399
+chip clocked one bit at a time, and the chip holds a fixed 44,000 bits: a
+long delay is a slow clock and fewer bits per second of sound. From the
+counterclockwise end to noon it is clean, then lo-fi. Around 3:00 the chip
+falls apart into "an avalanche of noise", as both manuals promise. Moving
+**solve** changes the clock under what is already stored, so it bends the
+pitch of the echoes the way a tape speed change does.
 
 The delay is read at three places: the full time, 0.618 of it and 0.382 of
 it. The golden ratios keep the three repeats from settling into a rhythm, so
 they smear into a cloud. What comes round again is mostly the full tap, so
 a repeat is an echo with the shorter taps scattered around it.
 
-- **mora** is half an octave of clock each way.
+- **mora** is half an octave of clock each way, clockwise longer.
 - **fluxus** is an attenuator for its jack, AC coupled: at full, 5 V is an
   octave. With nothing patched it reads **umbra**, which at audio rate
   turns the echoes into noise and grit, and at low tonic into wow.
-- **solve**'s trimpot and jack are a CV, 10 V the whole knob at full.
+- **solve**'s trimpot and jack are a CV, 10 V the whole knob at full;
+  positive lengthens the delay.
 
 **circulatio** is the feedback, from a handful of repeats to infinity.
 Near 0.87 the loop holds what is in it. Beyond that it runs away into the
@@ -307,9 +308,9 @@ hardware.
   hardware does not do this.
 - **Shortest delay**: *25 ms, solve's end* (the default) stops every CV at
   the knob's own end. *12.5 ms, CV past solve* lets **mora**, **fluxus**,
-  the ritus and CV take the delay down to 12.5 ms. With **solve** near full
-  and the delay modulated, the default flattens one side of the movement;
-  this keeps it whole. It costs more CPU (see below).
+  the ritus and CV take the delay down to 12.5 ms. With **solve** near fully
+  counterclockwise and the delay modulated, the default flattens one side of
+  the movement; this keeps it whole. It costs more CPU (see below).
 - **Prima, when patched**: *Mixed with the tones* (the default) adds the
   input to the tones. *Replaces the tones* mutes them while a cable is in
   **prima**, as Bruxa's input takes the place of its source; unpatched, the
@@ -321,7 +322,7 @@ All four are saved with the patch.
 
 From the hardware's manuals, adapted.
 
-- **The experiment.** Everything at noon. Sweep **solve** toward 9:00 for
+- **The experiment.** Everything at noon. Sweep **solve** toward 3:00 for
   the avalanche, then turn **terra** up and sweep **separatio**.
 - **Wow & flutter.** A sound into **prima**, **ignis** down, **aura**
   into **solve**'s jack, its trimpot a little off noon. Longer times are
@@ -329,8 +330,8 @@ From the hardware's manuals, adapted.
 - **Noise.** **omen** into **terra**'s jack, **coniunctio** fully wet.
 - **Wind & wave.** **omen** into **prima**, **aura** into
   **separatio**'s jack, **coniunctio** and **prima**'s level full, **solve**
-  fully counterclockwise to begin.
-- **Echo-verb.** **solve** past noon, **circulatio** around 0.7,
+  fully clockwise to begin.
+- **Echo-verb.** **solve** short of noon, **circulatio** around 0.7,
   **separatio** below noon: a dark tail that stays after the tones are
   gone (turn **ignis** down to hear it go).
 - **A breathing rite.** **hora** at a few seconds, **forma** right of

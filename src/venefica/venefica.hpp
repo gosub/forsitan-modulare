@@ -63,9 +63,9 @@ constexpr float kChipGain = kDacLevel * kChipHeadroom * kChipDrive;
 constexpr float kTapLpHz = 3000.f;         // the mid tap's own tone
 constexpr float kTapHpHz = 300.f;          // the short tap's
 
-// TIME, as a delay: CW short, CCW long, exponential in the clock.
-constexpr float kTimeShort = 0.025f;       // seconds, knob full CW
-constexpr float kTimeLong = 4.f;           // seconds, knob full CCW
+// TIME, as a delay: CCW short, CW long, exponential in the clock.
+constexpr float kTimeShort = 0.025f;       // seconds, knob full CCW
+constexpr float kTimeLong = 4.f;           // seconds, knob full CW
 // The clamp with every CV added. Never shorter than the knob's own end: the
 // chip costs a tick per bit, so a delay half as long is twice the CPU.
 constexpr float kTimeMin = kTimeShort;
@@ -146,11 +146,11 @@ inline float smoothstep(float x) {
 inline float poleHz(float hz, float sr) { return 1.f - std::exp(-2.f * kPi * hz / sr); }
 inline float poleTau(float tau, float sr) { return 1.f - std::exp(-1.f / (tau * sr)); }
 
-// TIME's knob (0 CCW .. 1 CW) as octaves of clock above the longest delay.
+// TIME's knob (0 CCW .. 1 CW) as octaves of delay above the shortest.
 inline float timeOctaves() { return std::log2(kTimeLong / kTimeShort); }
-inline float timeSeconds(float knob) { return kTimeLong * std::exp2(-knob * timeOctaves()); }
+inline float timeSeconds(float knob) { return kTimeShort * std::exp2(knob * timeOctaves()); }
 inline float timeKnob(float seconds) {
-    return std::log2(kTimeLong / std::max(seconds, 1e-6f)) / timeOctaves();
+    return std::log2(std::max(seconds, 1e-6f) / kTimeShort) / timeOctaves();
 }
 // TIME CV and TIME UNITY: 10 V the whole knob.
 inline float timeOctPerVolt() { return timeOctaves() / 10.f; }
@@ -619,7 +619,7 @@ struct Controls {
     float level = 0.5f;         // 0..1, unity at noon
     bool inputPatched = false;
     // the experiment
-    float time = 0.5f;          // 0 CCW (long) .. 1 CW (short)
+    float time = 0.5f;          // 0 CCW (short) .. 1 CW (long)
     float timeFine = 0.f;       // -1..1
     float timeMod = 0.f;        // 0..1
     float timeAtv = 0.f;        // -1..1
@@ -742,15 +742,17 @@ struct Engine {
         timeKnobSm += timeTauA * (knob - timeKnobSm);
         float modIn = c.timeModPatched ? c.timeModIn : subVolts;
         float mod = timeAc.hp(modIn);
+        // fluxus keeps its sign from when solve ran the other way: umbra high
+        // still shortens the delay
         float oct = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt()
-                    + c.timeMod * mod / kFullScale * kTimeModOct;
+                    - c.timeMod * mod / kFullScale * kTimeModOct;
         // The glass leaves out fluxus, as it leaves out mercurius on the
         // pitch: normalled to umbra it shakes the time at audio rate, and the
         // family would change with every cycle of the sub. The ritus and CV
         // stay in, so the glass moves when they do.
         float set = timeKnobSm + c.timeAtv * cvIn[DEST_TIME] * timeOctPerVolt();
         state.time = clamp(set / timeOctaves(), 0.f, 1.f);
-        return clamp(kTimeLong * std::exp2(-oct), c.shortDelays ? kTimeShortest : kTimeMin, kTimeMax);
+        return clamp(kTimeShort * std::exp2(oct), c.shortDelays ? kTimeShortest : kTimeMin, kTimeMax);
     }
 
     Output process(const Controls& c, float inVolts) {

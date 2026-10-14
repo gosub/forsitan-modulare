@@ -35,13 +35,13 @@ constexpr const char* kFamilyDir[FAMILIES] = {"heavens", "stars", "alchemy", "ru
 constexpr const char* kFamilyName[FAMILIES] = {"the heavens", "the Behenian stars", "alchemy", "runes",
                                                "the Icelandic staves", "Theban", "Enochian", "the Goetia"};
 
-// Where on TIME's travel each family begins, from the long end: the Goetia
-// in the avalanche (it starts near 9:00, 0.17), then Enochian, Theban, the
-// staves, runes round the default (0.5 sits in the middle of them, not on an
-// edge, where the glass would show one family or the next by the way it was
-// reached), alchemy, the Behenian stars, and the heavens at the clean short
-// end.
-constexpr float kFamilyFrom[FAMILIES] = {0.84f, 0.71f, 0.58f, 0.43f, 0.34f, 0.25f, 0.16f, 0.f};   // by Family
+// Where on TIME's travel (0 CCW, short .. 1 CW, long) each family ends: the
+// heavens at the clean short end, the Behenian stars, alchemy, runes round
+// the default (0.5 sits in the middle of them, not on an edge, where the
+// glass would show one family or the next by the way it was reached), the
+// staves, Theban, Enochian, and the Goetia in the avalanche (from near 3:00,
+// 0.84).
+constexpr float kFamilyTo[FAMILIES] = {0.16f, 0.29f, 0.42f, 0.57f, 0.66f, 0.75f, 0.84f, 1.f};   // by Family
 
 // After each change the glass holds for a while before it shows the next:
 // kDwell at least, and up to kHoldOctaves doublings of it, drawn log-uniform
@@ -60,16 +60,16 @@ struct FamilyQuantiser {
     int family = -1;
     static int of(float t) {
         for (int f = 0; f < FAMILIES; f++)
-            if (t >= kFamilyFrom[f]) return f;
+            if (t <= kFamilyTo[f]) return f;
         return FAMILIES - 1;
     }
     int update(float t) {
         int f = of(t);
         if (family < 0 || f == family) family = f;
         else {
-            float lo = kFamilyFrom[family];
-            float hi = family > 0 ? kFamilyFrom[family - 1] : 2.f;
-            if (t < lo - kFamilyHyst || t >= hi + kFamilyHyst) family = f;
+            float lo = family > 0 ? kFamilyTo[family - 1] : -1.f;
+            float hi = family < FAMILIES - 1 ? kFamilyTo[family] : 2.f;
+            if (t <= lo - kFamilyHyst || t > hi + kFamilyHyst) family = f;
         }
         return family;
     }

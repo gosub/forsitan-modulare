@@ -138,7 +138,7 @@ static void testSampleRate() {
     e.sampleTime = 1.f / 96000.f;
     m.onSampleRateChange(e);
     m.params[Venefica::CIRCULATIO_PARAM].setValue(1.f);
-    m.params[Venefica::SOLVE_PARAM].setValue(0.9f);
+    m.params[Venefica::SOLVE_PARAM].setValue(0.1f);
     m.params[Venefica::SOLVE_ATV_PARAM].setValue(1.f);
     m.inputs[Venefica::SOLVE_INPUT].channels = 1;
     Stats s;
@@ -226,7 +226,7 @@ static void testGlass() {
     m.params[Venefica::ORBIS_PARAM].setValue(0.f);     // no casts yet
     for (long i = 0; i < 4800; i++) m.process(makeArgs(fr++));
     uint64_t first = m.symbol.load();
-    m.params[Venefica::SOLVE_PARAM].setValue(0.f);
+    m.params[Venefica::SOLVE_PARAM].setValue(1.f);
     for (long i = 0; i < 48000 * 8; i++) m.process(makeArgs(fr++));   // past any hold
     uint64_t deep = m.symbol.load();
     report("venefica", "glass_goetia_at_long_solve", double(deep >> 32), (deep >> 32) == venefica::glass::GOETIA);
