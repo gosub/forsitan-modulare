@@ -695,6 +695,28 @@ static int cmdMenu() {
         check(par < 0.5f, "parallel, terra cannot make the loop ring on its own");
     }
     check(tailWith(0.55f, false) > 1.f, "in the loop, terra's peak can (as built)");
+    printf("prima, when patched: vox with a silent cable in prima, ignis at noon\n");
+    const char* names[] = {"mixed, unpatched", "mixed, patched", "replaces, unpatched", "replaces, patched",
+                           "ignis at zero"};
+    float floor = 0.f;
+    for (int k = 4; k >= 0; k--) {
+        Engine e;
+        Controls c;
+        c.inputReplaces = k == 2 || k == 3;
+        c.inputPatched = k == 1 || k == 3;
+        if (k == 4) c.constant = 0.f;
+        double r = 0.0;
+        int n = (int)(SR * 2.f);
+        for (int i = 0; i < n; i++) {
+            float o = e.process(c, 0.f).out;
+            if (i >= n / 2) r += o * o;
+        }
+        float rms = (float)std::sqrt(r / (n - n / 2));
+        printf("  %-20s %6.1f dBFS\n", names[k], dB(rms / kFullScale));
+        if (k == 4) floor = rms;     // the chip's own noise, nothing in it
+        else if (k == 3) check(std::fabs(dB(rms) - dB(floor)) < 1.f, "replacing, only the chip's noise is left");
+        else check(rms > 0.1f, "otherwise the tones play");
+    }
     return failures ? 1 : 0;
 }
 
@@ -721,6 +743,8 @@ static int cmdFuzz() {
         c.absorbParallel = u(rng) < 0.5f;
         c.chipTracking = u(rng) < 0.5f;
         c.shortDelays = u(rng) < 0.5f;
+        c.inputReplaces = u(rng) < 0.5f;
+        c.inputPatched = u(rng) < 0.5f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);

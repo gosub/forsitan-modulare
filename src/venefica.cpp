@@ -19,7 +19,7 @@
 //   mercurius                TONIC MOD (a combo: the experiment into the
 //                            pitch, or the depth of its jack once patched)
 //   ignis, daemon            ACT (+ attenuverter and CV), INTERF
-//   prima                    IN and its level (summed with the tones)
+//   prima                    IN and its level (summed with the tones, or in their place: menu)
 //   solve, mora, fluxus      TIME (+ attenuverter and CV), FINE, MOD (an
 //                            attenuator and jack, normalled to umbra)
 //   circulatio, separatio,   DECAY, FILTER, ABSORB (+ attenuverter and CV)
@@ -103,6 +103,7 @@ struct Venefica : Module {
     bool absorbParallel = false;    // terra: in the loop (as built) or on the heard path only
     bool chipTracking = false;      // the chip's filters: fixed (PT2399) or following the clock
     bool shortDelays = false;       // CV may take the delay to 12.5 ms, under solve's own end
+    bool inputReplaces = false;     // prima patched: mixed with the tones, or in their place
 
     Venefica() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
@@ -139,7 +140,7 @@ struct Venefica : Module {
         configInput(ESSENTIA_INPUT, "Essentia: tones CV (empty: the ritus)");
         configInput(MERCURIUS_INPUT, "Mercurius: tonic mod (AC coupled, 1 V/oct at full)");
         configInput(IGNIS_INPUT, "Ignis: activation CV, 5 V covers the knob (empty: the ritus)");
-        configInput(PRIMA_INPUT, "Prima: signal (materia prima, summed with the tones)");
+        configInput(PRIMA_INPUT, "Prima: signal (materia prima, summed with the tones, or replacing them: menu)");
         configInput(FLUXUS_INPUT, "Fluxus: time mod (AC coupled, normalled to umbra)");
         configInput(SOLVE_INPUT, "Solve: time CV, 10 V the whole knob (empty: the ritus)");
         configInput(CIRCULATIO_INPUT, "Circulatio: decay CV, 10 V the whole knob (empty: the ritus)");
@@ -177,6 +178,7 @@ struct Venefica : Module {
         absorbParallel = false;
         chipTracking = false;
         shortDelays = false;
+        inputReplaces = false;
     }
 
     json_t* dataToJson() override {
@@ -184,6 +186,7 @@ struct Venefica : Module {
         json_object_set_new(root, "absorbParallel", json_boolean(absorbParallel));
         json_object_set_new(root, "chipTracking", json_boolean(chipTracking));
         json_object_set_new(root, "shortDelays", json_boolean(shortDelays));
+        json_object_set_new(root, "inputReplaces", json_boolean(inputReplaces));
         return root;
     }
 
@@ -192,6 +195,7 @@ struct Venefica : Module {
         absorbParallel = (j = json_object_get(root, "absorbParallel")) && json_boolean_value(j);
         chipTracking = (j = json_object_get(root, "chipTracking")) && json_boolean_value(j);
         shortDelays = (j = json_object_get(root, "shortDelays")) && json_boolean_value(j);
+        inputReplaces = (j = json_object_get(root, "inputReplaces")) && json_boolean_value(j);
     }
 
     float in(int id) { return finite(inputs[id].getVoltage()); }
@@ -212,6 +216,7 @@ struct Venefica : Module {
         ctl.actAtv = knob(IGNIS_ATV_PARAM);
         ctl.actCv = in(IGNIS_INPUT);
         ctl.level = knob(PRIMA_PARAM);
+        ctl.inputPatched = inputs[PRIMA_INPUT].isConnected();
         ctl.time = knob(SOLVE_PARAM);
         ctl.timeFine = knob(MORA_PARAM);
         ctl.timeMod = knob(FLUXUS_PARAM);
@@ -242,6 +247,7 @@ struct Venefica : Module {
         ctl.absorbParallel = absorbParallel;
         ctl.chipTracking = chipTracking;
         ctl.shortDelays = shortDelays;
+        ctl.inputReplaces = inputReplaces;
     }
 
     void process(const ProcessArgs& args) override {
@@ -590,6 +596,9 @@ struct VeneficaWidget : ModuleWidget {
         menu->addChild(createIndexSubmenuItem("Shortest delay", {"25 ms, solve's end", "12.5 ms, CV past solve (more CPU)"},
             [=]() { return m->shortDelays ? 1 : 0; },
             [=](int i) { m->shortDelays = i == 1; }));
+        menu->addChild(createIndexSubmenuItem("Prima, when patched", {"Mixed with the tones", "Replaces the tones"},
+            [=]() { return m->inputReplaces ? 1 : 0; },
+            [=](int i) { m->inputReplaces = i == 1; }));
     }
 };
 

@@ -193,9 +193,11 @@ at zero the tones are silent. Its trimpot and jack add a CV, 5 V covering
 the knob. **daemon** lets the experiment's output move the level, at audio
 rate: crackles, chopping, dropouts.
 
-**prima** is summed with the tones, never replacing them. Patching it
-changes nothing about the tones; turn **ignis** down to process the input
-alone. The trimpot beside it is the input's level: unity at noon, +12 dB at
+**prima** is summed with the tones: patching it changes nothing about them,
+and **ignis** down processes the input alone. With the menu's *Prima, when
+patched: Replaces the tones*, a cable in **prima** mutes the tones instead,
+whatever **ignis** and **daemon** say, and the experiment hears the input
+alone; **anima** and **umbra** keep playing. The trimpot beside it is the input's level: unity at noon, +12 dB at
 full, so a line-level source can drive the chip's clipping.
 
 ## The experiment
@@ -308,8 +310,12 @@ hardware.
   the ritus and CV take the delay down to 12.5 ms. With **solve** near full
   and the delay modulated, the default flattens one side of the movement;
   this keeps it whole. It costs more CPU (see below).
+- **Prima, when patched**: *Mixed with the tones* (the default) adds the
+  input to the tones. *Replaces the tones* mutes them while a cable is in
+  **prima**, as Bruxa's input takes the place of its source; unpatched, the
+  tones play as before.
 
-All three are saved with the patch.
+All four are saved with the patch.
 
 ## Patches
 

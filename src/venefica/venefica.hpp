@@ -617,6 +617,7 @@ struct Controls {
     float actAtv = 0.f;         // -1..1
     float actCv = 0.f;
     float level = 0.5f;         // 0..1, unity at noon
+    bool inputPatched = false;
     // the experiment
     float time = 0.5f;          // 0 CCW (long) .. 1 CW (short)
     float timeFine = 0.f;       // -1..1
@@ -643,6 +644,7 @@ struct Controls {
     bool absorbParallel = false;    // terra on the heard path only, not in the loop
     bool chipTracking = false;      // the chip's filters follow the clock
     bool shortDelays = false;       // CV may take the delay under solve's end
+    bool inputReplaces = false;     // a patched input mutes the tones
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
@@ -679,7 +681,7 @@ struct Engine {
     bool interfHigh = false;
     float envA = 0.f, envR = 0.f;
     float timeTauA = 0.f, knobA = 0.f;
-    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant;
+    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant, gTonesOn;
     float timeKnobSm = -1.f;            // smoothed TIME + FINE, octaves; <0 = unset
     float loop = 0.f;                   // DECAY x a, fed back next sample
     float interference = 0.f;           // last sample's, in volts
@@ -723,7 +725,7 @@ struct Engine {
         for (auto& t : tapEnv) t[0] = t[1] = 0.f;
         interfHigh = false;
         timeKnobSm = -1.f;
-        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = Glide();
+        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = gTonesOn = Glide();
         loop = 0.f;
         interference = 0.f;
         wetPrev = 0.f;
@@ -780,7 +782,10 @@ struct Engine {
         // Activation, the input, the dry path
         float actSet = gConstant(c.constant, knobA) + c.actAtv * cvIn[DEST_ACT] / kFullScale;
         float act = clamp(actSet + c.interf * wetPrev, 0.f, 1.f);
-        float dry = inVolts / kFullScale * levelGain(gLevel(c.level, knobA)) + tone * act;
+        // The menu's "replaces": a patched input mutes the tones, faded as a
+        // knob is, so the experiment hears the input alone.
+        float tonesOn = gTonesOn(c.inputReplaces && c.inputPatched ? 0.f : 1.f, knobA);
+        float dry = inVolts / kFullScale * levelGain(gLevel(c.level, knobA)) + tone * act * tonesOn;
 
         // the chip and its taps
         float seconds = delaySeconds(c, o.sub);

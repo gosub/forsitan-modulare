@@ -580,6 +580,17 @@ and jittered every edge of the delta-sigma stream: broadband noise as loud
 as the signal. Fractional reads fixed that too (median 0.07 dB from the
 real chip), but cost 11% of a core, more than the thing it was saving.
 
+## Prima in place of the tones (2026-10-15)
+
+With prima summed with the tones there was no way to send the input alone
+into the experiment except ignis at zero, which also silences daemon's
+chopping and leaves ignis's CV able to bring the tones back. The menu's
+*Replaces the tones* multiplies the tones by zero while prima is patched,
+faded over the knobs' smoothing so patching or switching does not click.
+What is left with a silent cable is the chip's own floor, the same -58 dBFS
+as ignis at zero (the probe's `menu` checks it). anima and umbra are not
+touched: they are the oscillator, not the dry path.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.
