@@ -677,6 +677,32 @@ static float tailWith(float absorb, bool parallel) {
     return (float)std::sqrt(r / double(n - from));
 }
 
+// The dry path's level and brightness (the RMS of the first difference over
+// the RMS, as a frequency: a sine reads as its own pitch), a bright shape at
+// 220 Hz, nothing fed back. blend 0 hears the dry alone, 1 the wet alone.
+struct Colour { float rms, hz; };
+static Colour dryColour(bool filtered, float separatio, float blend) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c;
+    c.tonic = tonicKnob(220.f);
+    c.tones = 0.6f;
+    c.decay = 0.f;
+    c.time = 0.f;
+    c.filter = separatio;
+    c.blend = blend;
+    c.filterDry = filtered;
+    double r = 0.0, d = 0.0;
+    float prev = 0.f;
+    int n = (int)(SR * 1.f);
+    for (int i = 0; i < n; i++) {
+        float o = e.process(c, 0.f).out;
+        if (i >= n / 2) { r += o * o; d += (o - prev) * (o - prev); }
+        prev = o;
+    }
+    return {(float)std::sqrt(r / (n - n / 2)), SR / (2.f * kPi) * (float)std::sqrt(d / r)};
+}
+
 static int cmdMenu() {
     printf("chip filters, fixed and tracking: the level with a 50 mV sine in, no feedback\n");
     const float knobs[] = {0.f, 0.5f, 0.75f, 0.8333f};
@@ -717,6 +743,19 @@ static int cmdMenu() {
         else if (k == 3) check(std::fabs(dB(rms) - dB(floor)) < 1.f, "replacing, only the chip's noise is left");
         else check(rms > 0.1f, "otherwise the tones play");
     }
+    printf("dry path, a bright shape at 220 Hz: level and brightness, dry alone and wet alone\n");
+    Colour wet = dryColour(false, 0.75f, 1.f);
+    Colour raw = dryColour(false, 0.75f, 0.f), fil = dryColour(true, 0.75f, 0.f);
+    printf("  wet                     %6.1f dBFS, %6.0f Hz\n", dB(wet.rms / kFullScale), wet.hz);
+    printf("  dry, unfiltered         %6.1f dBFS, %6.0f Hz\n", dB(raw.rms / kFullScale), raw.hz);
+    printf("  dry, filtered           %6.1f dBFS, %6.0f Hz\n", dB(fil.rms / kFullScale), fil.hz);
+    check(std::fabs(std::log2(fil.hz / wet.hz)) < 0.5f * std::fabs(std::log2(raw.hz / wet.hz)),
+          "filtered, the dry is nearer the wet's colour");
+    Colour rawLow = dryColour(false, 0.3f, 0.f), filLow = dryColour(true, 0.3f, 0.f);
+    printf("  separatio 0.3 (about 200 Hz): unfiltered %6.0f Hz, filtered %6.0f Hz\n", rawLow.hz, filLow.hz);
+    check(std::fabs(dB(rawLow.rms) - dB(raw.rms)) < 0.1f && std::fabs(rawLow.hz - raw.hz) < 1.f,
+          "unfiltered, separatio leaves the dry alone");
+    check(filLow.hz < 0.5f * fil.hz, "filtered, separatio darkens the dry too");
     return failures ? 1 : 0;
 }
 
@@ -745,6 +784,7 @@ static int cmdFuzz() {
         c.shortDelays = u(rng) < 0.5f;
         c.inputReplaces = u(rng) < 0.5f;
         c.inputPatched = u(rng) < 0.5f;
+        c.filterDry = u(rng) < 0.5f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);

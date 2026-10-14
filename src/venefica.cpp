@@ -104,6 +104,7 @@ struct Venefica : Module {
     bool chipTracking = false;      // the chip's filters: fixed (PT2399) or following the clock
     bool shortDelays = false;       // CV may take the delay to 12.5 ms, under solve's own end
     bool inputReplaces = false;     // prima patched: mixed with the tones, or in their place
+    bool filterDry = false;         // the heard dry: as built, or filtered as a repeat is
 
     Venefica() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
@@ -179,6 +180,7 @@ struct Venefica : Module {
         chipTracking = false;
         shortDelays = false;
         inputReplaces = false;
+        filterDry = false;
     }
 
     json_t* dataToJson() override {
@@ -187,6 +189,7 @@ struct Venefica : Module {
         json_object_set_new(root, "chipTracking", json_boolean(chipTracking));
         json_object_set_new(root, "shortDelays", json_boolean(shortDelays));
         json_object_set_new(root, "inputReplaces", json_boolean(inputReplaces));
+        json_object_set_new(root, "filterDry", json_boolean(filterDry));
         return root;
     }
 
@@ -196,6 +199,7 @@ struct Venefica : Module {
         chipTracking = (j = json_object_get(root, "chipTracking")) && json_boolean_value(j);
         shortDelays = (j = json_object_get(root, "shortDelays")) && json_boolean_value(j);
         inputReplaces = (j = json_object_get(root, "inputReplaces")) && json_boolean_value(j);
+        filterDry = (j = json_object_get(root, "filterDry")) && json_boolean_value(j);
     }
 
     float in(int id) { return finite(inputs[id].getVoltage()); }
@@ -248,6 +252,7 @@ struct Venefica : Module {
         ctl.chipTracking = chipTracking;
         ctl.shortDelays = shortDelays;
         ctl.inputReplaces = inputReplaces;
+        ctl.filterDry = filterDry;
     }
 
     void process(const ProcessArgs& args) override {
@@ -599,6 +604,9 @@ struct VeneficaWidget : ModuleWidget {
         menu->addChild(createIndexSubmenuItem("Prima, when patched", {"Mixed with the tones", "Replaces the tones"},
             [=]() { return m->inputReplaces ? 1 : 0; },
             [=](int i) { m->inputReplaces = i == 1; }));
+        menu->addChild(createIndexSubmenuItem("Dry path", {"Unfiltered (as built)", "Filtered as a repeat (7 kHz + separatio)"},
+            [=]() { return m->filterDry ? 1 : 0; },
+            [=](int i) { m->filterDry = i == 1; }));
     }
 };
 

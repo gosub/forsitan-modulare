@@ -248,7 +248,11 @@ through **coniunctio** as they are, while only the experiment is darkened.
 So a fresh module starts toward the experiment (**coniunctio** at 0.7) with
 **essentia** on the soft side, a triangle leaning toward a saw; turn
 **essentia** up for the brighter shapes, and **coniunctio** toward wet when
-they pierce.
+they pierce. Or set the menu's *Dry path* to *Filtered as a repeat*: the dry
+then goes through what the first repeat does, the chip's 7 kHz low-passes
+and **separatio**, so **coniunctio** blends two sounds of one colour and
+**separatio** (its CV and the ritus with it) darkens the dry as well. The
+loop still takes the dry unfiltered.
 
 ## The ritus
 
@@ -315,8 +319,13 @@ hardware.
   input to the tones. *Replaces the tones* mutes them while a cable is in
   **prima**, as Bruxa's input takes the place of its source; unpatched, the
   tones play as before.
+- **Dry path**: *Unfiltered (as built)* (the default) sends the tones and
+  **prima** to **coniunctio** as they are. *Filtered as a repeat* puts the
+  heard dry through the chip's fixed 7 kHz low-passes and a copy of
+  **separatio**, so it has the colour of the first repeat; **terra** stays
+  on the experiment only. What goes into the loop is not changed.
 
-All four are saved with the patch.
+All five are saved with the patch.
 
 ## Patches
 

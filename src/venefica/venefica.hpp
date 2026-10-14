@@ -11,7 +11,7 @@
 //   tap_k = ABSORB_hp(FILTER_lp(tap k of 1, lp(0.618), hp(0.382)))
 //   loop  = DECAY x (0.7, 0.2, 0.1) . tap      next sample
 //   wet   = (0.5, 0.45, 0.45) . tap
-//   out   = blend(dry, wet)
+//   out   = blend(dry, wet)             dry filtered as a tap is, in the menu
 //   CV OUT = envelope of wet, self-centring; INTERFERENCE = comparator on wet
 //
 // The caller hands over knob positions and CV in volts; every law (TIME's
@@ -645,6 +645,7 @@ struct Controls {
     bool chipTracking = false;      // the chip's filters follow the clock
     bool shortDelays = false;       // CV may take the delay under solve's end
     bool inputReplaces = false;     // a patched input mutes the tones
+    bool filterDry = false;         // the heard dry through the chip's low-passes and separatio
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
@@ -673,6 +674,8 @@ struct Engine {
     Tones tones;
     OnePole tapLp, tapHp;
     Svf filter[3], absorb[3];             // one pair per tap
+    Biquad dryChip[2];                    // the menu's filtered dry: the chip's two low-passes
+    Svf dryFilter;                        // and separatio
     OnePole tonicAc, timeAc;
     OnePole envHp, interfHp, interfSlew;
     float env = 0.f;
@@ -681,7 +684,7 @@ struct Engine {
     bool interfHigh = false;
     float envA = 0.f, envR = 0.f;
     float timeTauA = 0.f, knobA = 0.f;
-    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant, gTonesOn;
+    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant, gTonesOn, gDryFiltered;
     float timeKnobSm = -1.f;            // smoothed TIME + FINE, octaves; <0 = unset
     float loop = 0.f;                   // DECAY x a, fed back next sample
     float interference = 0.f;           // last sample's, in volts
@@ -710,6 +713,7 @@ struct Engine {
         timeTauA = poleTau(kTimeTau, sr);
         knobA = poleTau(kKnobTau, sr);
         ritus.glideA = poleTau(kChaosGlide, sr);
+        for (Biquad& b : dryChip) b.lowpass(kChipFilterHz, 0.707f, sr);
     }
 
     void reset() {
@@ -725,7 +729,9 @@ struct Engine {
         for (auto& t : tapEnv) t[0] = t[1] = 0.f;
         interfHigh = false;
         timeKnobSm = -1.f;
-        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = gTonesOn = Glide();
+        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = gTonesOn = gDryFiltered = Glide();
+        for (Biquad& b : dryChip) b.reset();
+        dryFilter.reset();
         loop = 0.f;
         interference = 0.f;
         wetPrev = 0.f;
@@ -846,7 +852,16 @@ struct Engine {
         // BLEND
         float bk = gBlend(c.blend, knobA);
         float b = c.blendPatched ? bk * clamp(c.blendCv / kFullScale, 0.f, 1.f) : bk;
-        o.out = softLimit(kFullScale * (dry + b * (wet - dry)));
+        // The menu's filtered dry: what is heard of the dry path goes through
+        // what the first repeat does, the chip's fixed low-passes going in and
+        // coming out and separatio, so coniunctio blends two sounds of one
+        // colour. The loop still takes the dry as it is. The filters always
+        // run, and the switch fades, so it does not click.
+        dryFilter.copyCoefficients(filter[0]);
+        float unusedDryHp;
+        float dryLp = dryFilter.process(dryChip[1].process(dryChip[0].process(dry)), unusedDryHp);
+        float heard = dry + gDryFiltered(c.filterDry ? 1.f : 0.f, knobA) * (dryLp - dry);
+        o.out = softLimit(kFullScale * (heard + b * (wet - heard)));
 
         probe.seconds = seconds;
         probe.filterHz = fHz;

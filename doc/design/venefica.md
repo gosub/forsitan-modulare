@@ -602,6 +602,27 @@ the new travel, the heavens at the short end as before. The presets were
 rewritten (solve to 1 minus itself, its trimpot negated) and measure the
 same as before the change.
 
+## Dry path filtered as a repeat (2026-10-15)
+
+The dry went to coniunctio unfiltered, as on Strega, while the wet is
+darkened by separatio every pass and by the chip, so the dry's harmonics
+sat on top of any blend short of full wet. Four ways were weighed: a copy
+of separatio on the heard dry only, separatio before the split (the loop
+darker, the presets changed), a filter on vox (the gap stays), or a fixed
+low-pass or another blend law (cannot follow separatio). The user chose the
+first, as a menu option, with the chip's 7 kHz low-pass: the heard dry goes
+through two fixed 7 kHz biquads (the chip's input and output low-passes)
+and an Svf sharing separatio's coefficients. terra is left out: its
+resonant high-pass would ring at the tone's pitch on the dry. The loop
+still takes the dry unfiltered. The filters run whichever way the menu is
+set, and the switch fades over the knob smoothing.
+
+The probe's `menu` measures brightness as the RMS of the first difference
+over the RMS, as a frequency. With a bright shape at 220 Hz, the wet alone
+reads 452 Hz, the dry unfiltered 1365 Hz and filtered 699 Hz: most of the
+way, not all. What is left is the chip's demodulator pole at 2.2 kHz and its
+modulator, which were not asked for.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.
