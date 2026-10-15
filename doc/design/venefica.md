@@ -190,7 +190,7 @@ Fact 5 says only where they come from. Two signals that do different jobs:
   short tap's (each the rectified tap through two poles at 15 Hz), through
   a 1 Hz high-pass, with hysteresis of 2% of their mean: ±5 V, square with
   edges rounded at 3 kHz. It flips as the echoes move between the taps, at
-  rhythms the delay sets: 404 times in 8 s on a moving patch, and not at
+  rhythms the delay sets: 404 times in 8 s on a moving patch (720 after the 2026-10-15 changes), and not at
   all on a steady drone, where nothing moves. Into Absorb or Filter it
   gates the loop; into the input it is a sound ("Wind & Wave").
 
