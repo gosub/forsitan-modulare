@@ -679,6 +679,10 @@ probe's. The decisions:
 - 5.3, omen's liveliness: kept. Wind & wave is lively and does not repeat.
 - 6.2, golden or rhythmic taps: golden kept; the cloud is right.
 
+vigilia and silentium were cut after the audition: not interesting enough,
+and too like the others. That leaves thirteen, and no factory preset now
+mixes prima with the tones or puts terra in parallel.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.

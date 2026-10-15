@@ -387,11 +387,9 @@ as Strega's agitation generator runs from power-on.
 | lassa | Wow and Flutter, Pete | plucked notes on worn tape: the repeats waver and age |
 | strepitus | Noise patch, Walker | bursts of high tones thrown into the crunch |
 | spelunca | Bat Cave, Jake | irregular high chirps in a cave whose size is **circulatio** |
-| vigilia | | an effect: light plucks of its own, and whatever you patch into **prima** |
 | diluvium | | deep in the avalanche, the chip's noise as the voice |
 | nox | | long times with the chip's filters tracking: dark, clean repeats |
 | campana | | the chip struck like a bell at a 30 ms delay |
-| silentium | | terra parallel, circulatio near hold: an endless cloud |
 | somnium | | a long rite with chaos: every breath different |
 | chorus daemonum | | mercurius and daemon high: the loop playing its own source |
 

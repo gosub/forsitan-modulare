@@ -113,10 +113,6 @@ PRESETS = [
         ORBIS: LOOP, HORA: hora(0.15), FORMA: -1.0, CHAOS: 0.7,
     }, {"filterDry": False}),     # the chirps heard bright
     # venefica's own
-    ("vigilia", None, {            # an effect: light plucks of its own, and whatever is in prima
-        IGNIS: 0.0, IGNIS_ATV: 0.5, PRIMA: 0.5, SOLVE: 0.45, CIRCULATIO: 0.45, SEPARATIO: 0.7,
-        TERRA: terra(30), CONIUNCTIO: 0.5, ORBIS: LOOP, HORA: hora(1.5), FORMA: -1.0,
-    }, {"inputReplaces": False, "ignisOnInput": False}),   # the plucks go on under a steady prima
     ("diluvium", None, {           # the avalanche as the voice, its clock drifting
         ESSENTIA: 0.5, IGNIS: 0.1, IGNIS_ATV: 0.8, SOLVE: solve(3.0), SOLVE_ATV: -0.08, CIRCULATIO: 0.75,
         SEPARATIO: 0.75, SEPARATIO_ATV: 0.3, TERRA: terra(30), CONIUNCTIO: 0.9,
@@ -131,10 +127,6 @@ PRESETS = [
         CIRCULATIO: 0.6, SEPARATIO: 0.9, TERRA: terra(300), CONIUNCTIO: 0.8,
         ORBIS: LOOP, HORA: hora(1.6), FORMA: -1.0, CHAOS: 0.25,
     }, {}),
-    ("silentium", None, {          # an endless cloud terra colours and cannot break
-        IGNIS: 0.25, IGNIS_ATV: 0.3, SOLVE: 0.6, CIRCULATIO: 0.9, SEPARATIO: 0.55, SEPARATIO_ATV: 0.3,
-        TERRA: terra(200), CONIUNCTIO: 0.9, ORBIS: LOOP, HORA: hora(10.0), FORMA: 0.0,
-    }, {"absorbParallel": True}),
     ("somnium", None, {            # every breath different
         ESSENTIA: 0.35, ESSENTIA_ATV: 0.3, IGNIS: 0.4, SOLVE: 0.55, SOLVE_ATV: -0.08,
         CIRCULATIO: 0.65, SEPARATIO: 0.5, SEPARATIO_ATV: 0.4, CONIUNCTIO: 0.8,

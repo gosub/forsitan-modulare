@@ -335,7 +335,7 @@ static void testPresets() {
         printf("# %-24s rms %.2f V, peak %.2f V\n", f.c_str(), s.rms(), s.peak);
         if (s.nans || s.peak > 10.f || s.rms() < 0.05) bad++;
     }
-    report("venefica", "presets_found", files.size(), files.size() == 15);
+    report("venefica", "presets_found", files.size(), files.size() == 13);
     report("venefica", "presets_run", bad, bad == 0);
 }
 
