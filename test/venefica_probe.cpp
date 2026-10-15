@@ -58,7 +58,8 @@ static float dB(float x) { return 20.f * std::log10(std::max(x, 1e-9f)); }
 // The experiment alone: no tones, all wet.
 static Controls effectOnly() {
     Controls c;
-    c.constant = 0.f;
+    c.constant = 0.f;           // the tones shut
+    c.ignisOnInput = false;     // and the input with them otherwise
     c.blend = 1.f;
     c.decay = 0.f;
     c.filter = 1.f;
@@ -756,6 +757,34 @@ static int cmdMenu() {
     check(std::fabs(dB(rawLow.rms) - dB(raw.rms)) < 0.1f && std::fabs(rawLow.hz - raw.hz) < 1.f,
           "unfiltered, separatio leaves the dry alone");
     check(filLow.hz < 0.5f * fil.hz, "filtered, separatio darkens the dry too");
+    printf("ignis on prima: a sine in, ignis down, its trimpot full, the ritus looping; vox all dry\n");
+    for (int on = 1; on >= 0; on--) {
+        Engine e;
+        e.setSampleRate(SR);
+        Controls c;
+        c.inputPatched = true;
+        c.ignisOnInput = on;
+        c.constant = 0.f;
+        c.actAtv = 1.f;
+        c.loop = true;
+        c.hora = 0.4f;
+        c.blend = 0.f;
+        float lo = 1e9f, hi = 0.f;
+        double r = 0.0;
+        int win = (int)(SR * 0.02f), n = (int)(SR * 4.f);
+        for (int i = 0; i < n; i++) {
+            float o = e.process(c, 2.f * std::sin(2.f * kPi * 220.f * i / SR)).out;
+            r += o * o;
+            if ((i + 1) % win == 0) {
+                float w = (float)std::sqrt(r / win);
+                if (i > n / 4) { lo = std::min(lo, w); hi = std::max(hi, w); }
+                r = 0.0;
+            }
+        }
+        printf("  %-22s 20 ms RMS %5.2f .. %5.2f V\n", on ? "ignis is prima's VCA" : "tones only", lo, hi);
+        if (on) check(hi > 0.5f && lo < 0.25f * hi, "the ritus opens and closes the input through ignis");
+        else check(hi - lo < 0.05f * hi, "on the tones only, the input stays put");
+    }
     return failures ? 1 : 0;
 }
 
@@ -785,6 +814,7 @@ static int cmdFuzz() {
         c.inputReplaces = u(rng) < 0.5f;
         c.inputPatched = u(rng) < 0.5f;
         c.filterDry = u(rng) < 0.5f;
+        c.ignisOnInput = u(rng) < 0.5f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);

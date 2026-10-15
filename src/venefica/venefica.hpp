@@ -6,7 +6,7 @@
 // Per sample, in units where 1.0 is 5 V:
 //
 //   tones = TONES(triangle core) x ACTIVATION
-//   dry   = IN x LEVEL + tones
+//   dry   = IN x LEVEL (x ACTIVATION, menu) + tones
 //   chip  = PT2399(dry + loop)                 one bit per RAM clock
 //   tap_k = ABSORB_hp(FILTER_lp(tap k of 1, lp(0.618), hp(0.382)))
 //   loop  = DECAY x (0.7, 0.2, 0.1) . tap      next sample
@@ -646,6 +646,7 @@ struct Controls {
     bool shortDelays = false;       // CV may take the delay under solve's end
     bool inputReplaces = true;      // a patched input mutes the tones
     bool filterDry = true;          // the heard dry through the chip's low-passes and separatio
+    bool ignisOnInput = true;       // ignis (and all that moves it) the input's VCA too
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
@@ -684,7 +685,7 @@ struct Engine {
     bool interfHigh = false;
     float envA = 0.f, envR = 0.f;
     float timeTauA = 0.f, knobA = 0.f;
-    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant, gTonesOn, gDryFiltered;
+    Glide gFilter, gAbsorb, gGain, gBlend, gLevel, gConstant, gTonesOn, gDryFiltered, gIgnisOnInput;
     float timeKnobSm = -1.f;            // smoothed TIME + FINE, octaves; <0 = unset
     float loop = 0.f;                   // DECAY x a, fed back next sample
     float interference = 0.f;           // last sample's, in volts
@@ -729,7 +730,7 @@ struct Engine {
         for (auto& t : tapEnv) t[0] = t[1] = 0.f;
         interfHigh = false;
         timeKnobSm = -1.f;
-        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = gTonesOn = gDryFiltered = Glide();
+        gFilter = gAbsorb = gGain = gBlend = gLevel = gConstant = gTonesOn = gDryFiltered = gIgnisOnInput = Glide();
         for (Biquad& b : dryChip) b.reset();
         dryFilter.reset();
         loop = 0.f;
@@ -793,7 +794,10 @@ struct Engine {
         // The menu's "replaces": a patched input mutes the tones, faded as a
         // knob is, so the experiment hears the input alone.
         float tonesOn = gTonesOn(c.inputReplaces && c.inputPatched ? 0.f : 1.f, knobA);
-        float dry = inVolts / kFullScale * levelGain(gLevel(c.level, knobA)) + tone * act * tonesOn;
+        // The menu's ignis on prima: activation is the input's VCA as well as
+        // the tones', so its CV, the ritus and daemon move the input too.
+        float inGain = 1.f + gIgnisOnInput(c.ignisOnInput ? 1.f : 0.f, knobA) * (act - 1.f);
+        float dry = inVolts / kFullScale * levelGain(gLevel(c.level, knobA)) * inGain + tone * act * tonesOn;
 
         // the chip and its taps
         float seconds = delaySeconds(c, o.sub);

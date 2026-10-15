@@ -15,8 +15,8 @@ desktop synthesizer built around an earlier version of the same experiment,
 fed by its own oscillator, the Strega Tones. venefica is Bruxa's experiment
 with Strega's Tones and Activation built in, an envelope of its own (the
 **ritus**), and a glass in the middle that shows a symbol for the state of
-the work. With nothing patched it plays by itself; turn **ignis** down and
-patch **prima**, and it is an effect.
+the work. With nothing patched it plays by itself; patch **prima**, and it
+is an effect.
 
 Both manuals describe the circuit as alchemy, and neither instrument has a
 published schematic. What the manuals say is followed; what they leave out
@@ -33,7 +33,7 @@ The panel speaks Latin. Every tooltip gives the plain name first.
 | **scala** | V/oct | | **fluxus** | time modulation |
 | **essentia** | tones (the shape) | | **circulatio** | decay (repeated distillation) |
 | **mercurius** | tonic modulation | | **separatio** | filter |
-| **ignis** | activation (the tones' level) | | **terra** | absorb ("into the earth") |
+| **ignis** | activation (the level, a VCA) | | **terra** | absorb ("into the earth") |
 | **daemon** | interference into the tones | | **coniunctio** | blend |
 | **prima** | input (*materia prima*) | | **vox** | output (the voice) |
 | **anima** | the tones' core | | **aura** | CV out |
@@ -79,17 +79,17 @@ blended with what went in, filtered the same way.
 flowchart TB
     PITCH["sol · luna · scala"] --> CORE["the Tones: triangle core"]
     CORE --> SHAPE["essentia: the shape"]
-    SHAPE --> IGNIS["× ignis: the tones' level"]
-    PRIMA["prima: the input × its level<br/>patched, it mutes the tones"] --> SUM(("+"))
-    IGNIS --> SUM
-    SUM --> FEED(("+"))
+    SHAPE --> SUM(("+"))
+    PRIMA["prima: the input × its level<br/>patched, it mutes the tones"] --> SUM
+    SUM --> IGNIS["× ignis: activation, the VCA"]
+    IGNIS --> FEED(("+"))
     FEED --> CHIP["PT2399, one bit per tick<br/>solve · mora: the clock, so the delay"]
     CHIP --> TAPS["three taps: 1 · 0.618 · 0.382"]
     TAPS --> FILT["each tap: separatio, low-pass, then terra, high-pass"]
     FILT -- "0.7 · 0.2 · 0.1" --> DECAY["× circulatio: decay"]
     DECAY --> FEED
     FILT -- "wet" --> BLEND["coniunctio: dry .. wet"]
-    SUM -- "dry, through 7 kHz and separatio" --> BLEND
+    IGNIS -- "dry, through 7 kHz and separatio" --> BLEND
     BLEND --> VOX[["vox"]]
     CORE --> ANIMA[["anima"]]
     CORE --> UMBRA[["umbra"]]
@@ -188,16 +188,19 @@ that jack's depth, AC coupled, 1 V/oct at full.
 
 ## Activation and the input
 
-**ignis** is the tones' level, into the experiment and into the dry path:
-at zero the tones are silent. Its trimpot and jack add a CV, 5 V covering
-the knob. **daemon** lets the experiment's output move the level, at audio
-rate: crackles, chopping, dropouts.
+**ignis** is a VCA on what goes in, the tones and **prima** alike, into the
+experiment and into the dry path: at zero both are silent. Its trimpot and
+jack add a CV, 5 V covering the knob, and with the jack empty the ritus
+plays it, so the rite can strike or swell an input as it does the tones.
+**daemon** lets the experiment's output move the level, at audio rate:
+crackles, chopping, dropouts. At the default, noon, the input goes in at
+half its level (-6 dB); turn **ignis** full for unity. The menu's *Ignis on
+prima: Ignis on the tones only* leaves the input at its own level, out of
+reach of ignis, its CV, the ritus and daemon.
 
-A cable in **prima** mutes the tones, whatever **ignis** and **daemon**
-say, and the experiment hears the input alone; **anima** and **umbra** keep
-playing. With the menu's *Prima, when patched: Mixed with the tones*, the
-input is summed with them instead, and **ignis** sets how much of the tones
-goes with it. The trimpot beside it is the input's level: unity at noon,
+A cable in **prima** mutes the tones, and the experiment hears the input
+alone; **anima** and **umbra** keep playing. With the menu's *Prima, when
+patched: Mixed with the tones*, the input is summed with them instead. The trimpot beside it is the input's level: unity at noon,
 +12 dB at full, so a line-level source can drive the chip's clipping.
 
 ## The experiment
@@ -316,6 +319,11 @@ hardware.
   while a cable is in **prima**, as Bruxa's input takes the place of its
   source; unpatched, the tones play as before. *Mixed with the tones* adds
   the input to them, as on Strega.
+- **Ignis on prima**: *Ignis is prima's VCA too* (the default) sets the
+  input's level by **ignis**, so its trimpot and CV, the ritus and
+  **daemon** move the input as they move the tones; at noon that is half the
+  input's level. *Ignis on the tones only* leaves the input at **prima**'s
+  own level.
 - **Dry path**: *Filtered as a repeat* (the default) puts the heard dry
   through the chip's fixed 7 kHz low-passes and a copy of **separatio**, so
   it has the colour of the first repeat; **terra** stays on the experiment
@@ -323,7 +331,7 @@ hardware.
   **coniunctio** as they are. What goes into the loop is not changed
   either way.
 
-All five are saved with the patch.
+All six are saved with the patch.
 
 ## Patches
 
@@ -331,7 +339,7 @@ From the hardware's manuals, adapted.
 
 - **The experiment.** Everything at noon. Sweep **solve** toward 3:00 for
   the avalanche, then turn **terra** up and sweep **separatio**.
-- **Wow & flutter.** A sound into **prima**, **ignis** down, **aura**
+- **Wow & flutter.** A sound into **prima**, **ignis** full, **aura**
   into **solve**'s jack, its trimpot a little off noon. Longer times are
   more like tape, and noisier.
 - **Noise.** **omen** into **terra**'s jack, **coniunctio** fully wet.

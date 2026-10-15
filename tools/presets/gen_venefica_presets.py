@@ -116,7 +116,7 @@ PRESETS = [
     ("vigilia", None, {            # an effect: light plucks of its own, and whatever is in prima
         IGNIS: 0.0, IGNIS_ATV: 0.5, PRIMA: 0.5, SOLVE: 0.45, CIRCULATIO: 0.45, SEPARATIO: 0.7,
         TERRA: terra(30), CONIUNCTIO: 0.5, ORBIS: LOOP, HORA: hora(1.5), FORMA: -1.0,
-    }, {"inputReplaces": False}),   # the plucks go on under prima
+    }, {"inputReplaces": False, "ignisOnInput": False}),   # the plucks go on under a steady prima
     ("diluvium", None, {           # the avalanche as the voice, its clock drifting
         ESSENTIA: 0.5, IGNIS: 0.1, IGNIS_ATV: 0.8, SOLVE: solve(3.0), SOLVE_ATV: -0.08, CIRCULATIO: 0.75,
         SEPARATIO: 0.75, SEPARATIO_ATV: 0.3, TERRA: terra(30), CONIUNCTIO: 0.9,
@@ -164,7 +164,7 @@ def main():
             os.remove(os.path.join(out, f))
     for n, (name, after, knobs, menu) in enumerate(PRESETS, start=1):
         data = {"absorbParallel": False, "chipTracking": False, "shortDelays": False,
-                "inputReplaces": True, "filterDry": True}
+                "inputReplaces": True, "filterDry": True, "ignisOnInput": True}
         data.update(menu)
         preset = {
             "plugin": "forsitan",

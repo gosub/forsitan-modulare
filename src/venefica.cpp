@@ -105,6 +105,7 @@ struct Venefica : Module {
     bool shortDelays = false;       // CV may take the delay to 12.5 ms, under solve's own end
     bool inputReplaces = true;      // prima patched: in place of the tones, or mixed with them
     bool filterDry = true;          // the heard dry: as built, or filtered as a repeat is
+    bool ignisOnInput = true;       // ignis the input's VCA too, or the tones' only
 
     Venefica() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
@@ -115,8 +116,8 @@ struct Venefica : Module {
         configParam(ESSENTIA_PARAM, 0.f, 1.f, 0.2f, "Essentia: tones (triangle, saw, pulse+sub, folded square)", "%", 0.f, 100.f);
         configParam(ESSENTIA_ATV_PARAM, -1.f, 1.f, 0.f, "Essentia CV (empty jack: the ritus)", "%", 0.f, 100.f);
         configParam(MERCURIUS_PARAM, 0.f, 1.f, 0.f, "Mercurius: tonic mod (the experiment into the pitch; patched, the jack's depth)", "%", 0.f, 100.f);
-        configParam(IGNIS_PARAM, 0.f, 1.f, 0.5f, "Ignis: activation, the tones' level", "%", 0.f, 100.f);
-        configParam(DAEMON_PARAM, 0.f, 1.f, 0.f, "Daemon: interference, the experiment into the tones' level", "%", 0.f, 100.f);
+        configParam(IGNIS_PARAM, 0.f, 1.f, 0.5f, "Ignis: activation, the level of the tones (and of prima: menu)", "%", 0.f, 100.f);
+        configParam(DAEMON_PARAM, 0.f, 1.f, 0.f, "Daemon: interference, the experiment into ignis's level", "%", 0.f, 100.f);
         configParam(IGNIS_ATV_PARAM, -1.f, 1.f, 0.f, "Ignis CV (empty jack: the ritus)", "%", 0.f, 100.f);
         configParam(PRIMA_PARAM, 0.f, 1.f, 0.5f, "Prima: input level (unity at noon, +12 dB at full)", "%", 0.f, 100.f);
         configParam(SOLVE_PARAM, 0.f, 1.f, 0.5f, "Solve: time (clockwise slower and longer)", " ms", 160.f, 25.f);
@@ -181,6 +182,7 @@ struct Venefica : Module {
         shortDelays = false;
         inputReplaces = true;
         filterDry = true;
+        ignisOnInput = true;
     }
 
     json_t* dataToJson() override {
@@ -190,6 +192,7 @@ struct Venefica : Module {
         json_object_set_new(root, "shortDelays", json_boolean(shortDelays));
         json_object_set_new(root, "inputReplaces", json_boolean(inputReplaces));
         json_object_set_new(root, "filterDry", json_boolean(filterDry));
+        json_object_set_new(root, "ignisOnInput", json_boolean(ignisOnInput));
         return root;
     }
 
@@ -198,9 +201,10 @@ struct Venefica : Module {
         absorbParallel = (j = json_object_get(root, "absorbParallel")) && json_boolean_value(j);
         chipTracking = (j = json_object_get(root, "chipTracking")) && json_boolean_value(j);
         shortDelays = (j = json_object_get(root, "shortDelays")) && json_boolean_value(j);
-        // these two default on: a patch without the key takes the default
+        // these three default on: a patch without the key takes the default
         inputReplaces = !(j = json_object_get(root, "inputReplaces")) || json_boolean_value(j);
         filterDry = !(j = json_object_get(root, "filterDry")) || json_boolean_value(j);
+        ignisOnInput = !(j = json_object_get(root, "ignisOnInput")) || json_boolean_value(j);
     }
 
     float in(int id) { return finite(inputs[id].getVoltage()); }
@@ -254,6 +258,7 @@ struct Venefica : Module {
         ctl.shortDelays = shortDelays;
         ctl.inputReplaces = inputReplaces;
         ctl.filterDry = filterDry;
+        ctl.ignisOnInput = ignisOnInput;
     }
 
     void process(const ProcessArgs& args) override {
@@ -605,6 +610,9 @@ struct VeneficaWidget : ModuleWidget {
         menu->addChild(createIndexSubmenuItem("Prima, when patched", {"Replaces the tones", "Mixed with the tones"},
             [=]() { return m->inputReplaces ? 0 : 1; },
             [=](int i) { m->inputReplaces = i == 0; }));
+        menu->addChild(createIndexSubmenuItem("Ignis on prima", {"Ignis is prima's VCA too", "Ignis on the tones only"},
+            [=]() { return m->ignisOnInput ? 0 : 1; },
+            [=](int i) { m->ignisOnInput = i == 0; }));
         menu->addChild(createIndexSubmenuItem("Dry path", {"Filtered as a repeat (7 kHz + separatio)", "Unfiltered (as built)"},
             [=]() { return m->filterDry ? 0 : 1; },
             [=](int i) { m->filterDry = i == 0; }));

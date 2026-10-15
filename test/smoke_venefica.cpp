@@ -54,15 +54,26 @@ static void testSilence() {
     report("venefica", "silence_rms", s.rms(), s.rms() < 0.01);
 }
 
-// IN alone, all dry, LEVEL at noon: unity.
-static void testInputUnity() {
+// IN alone, all dry, LEVEL at noon and ignis full: unity. Ignis is the
+// input's VCA: down, it closes the input, unless the menu has ignis on the
+// tones only.
+static float inputRms(float ignis, bool ignisOnInput) {
     Venefica m; long fr = 0;
-    m.params[Venefica::IGNIS_PARAM].setValue(0.f);
+    m.ignisOnInput = ignisOnInput;
+    m.params[Venefica::IGNIS_PARAM].setValue(ignis);
     m.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     connect(m, Venefica::PRIMA_INPUT, 0.f);
-    Stats s = run(m, fr, 48000, 24000, sine220);
+    return run(m, fr, 48000, 24000, sine220).rms();
+}
+
+static void testInputUnity() {
     float want = 2.f / std::sqrt(2.f);
-    report("venefica", "input_unity_rms", s.rms(), std::fabs(s.rms() - want) < 0.02 * want);
+    float open = inputRms(1.f, true), half = inputRms(0.5f, true), shut = inputRms(0.f, true);
+    float tonesOnly = inputRms(0.f, false);
+    report("venefica", "input_unity_rms", open, std::fabs(open - want) < 0.02 * want);
+    report("venefica", "ignis_half_halves_input", half / open, std::fabs(half / open - 0.5f) < 0.02f);
+    report("venefica", "ignis_down_closes_input", shut, shut < 0.01f * want);
+    report("venefica", "ignis_tones_only_leaves_input", tonesOnly, std::fabs(tonesOnly - want) < 0.02 * want);
 }
 
 // By default patching IN mutes the tones; with the menu's Mixed it adds to
@@ -78,6 +89,7 @@ static void testInputSums() {
     report("venefica", "patched_in_replaces_tones", replaced.rms() / tones.rms(), replaced.rms() < 0.01 * tones.rms());
     Venefica b; long fb = 0;
     b.inputReplaces = false;
+    b.ignisOnInput = false;     // the input at its own level, not ignis's
     b.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     connect(b, Venefica::PRIMA_INPUT, 0.f);
     Stats both = run(b, fb, 48000, 24000, sine317);
@@ -116,7 +128,7 @@ static void testTimeModNormal() {
 // BLEND patched at 0 V is all dry whatever the knob says.
 static void testBlendCombo() {
     Venefica m; long fr = 0;
-    m.params[Venefica::IGNIS_PARAM].setValue(0.f);
+    m.params[Venefica::IGNIS_PARAM].setValue(1.f);
     m.params[Venefica::CONIUNCTIO_PARAM].setValue(1.f);
     connect(m, Venefica::CONIUNCTIO_INPUT, 0.f);
     connect(m, Venefica::PRIMA_INPUT, 0.f);
@@ -255,7 +267,7 @@ static void testGlass() {
     report("venefica", "glass_casts_in_20_s", changes, changes >= 6 && changes <= 40);
 }
 
-// The five menu options are saved with the patch and read back; a patch
+// The six menu options are saved with the patch and read back; a patch
 // without the keys loads the defaults. (Initialize is not tried here: Rack's
 // own Module::onReset resets the knobs through ParamQuantity, which crashes
 // without a running Rack.)
@@ -264,19 +276,20 @@ static void testMenu() {
     a.absorbParallel = true;
     a.chipTracking = true;
     a.shortDelays = true;
-    a.inputReplaces = false;    // these two default on
+    a.inputReplaces = false;    // these three default on
     a.filterDry = false;
+    a.ignisOnInput = false;
     json_t* j = a.dataToJson();
     Venefica b;
     b.dataFromJson(j);
     json_decref(j);
-    bool all = b.absorbParallel && b.chipTracking && b.shortDelays && !b.inputReplaces && !b.filterDry;
+    bool all = b.absorbParallel && b.chipTracking && b.shortDelays && !b.inputReplaces && !b.filterDry && !b.ignisOnInput;
     report("venefica", "menu_saved_and_read", all, all);
     Venefica c;
     json_t* empty = json_object();
     c.dataFromJson(empty);
     json_decref(empty);
-    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays && c.inputReplaces && c.filterDry;
+    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays && c.inputReplaces && c.filterDry && c.ignisOnInput;
     report("venefica", "menu_defaults_without_keys", none, none);
 }
 

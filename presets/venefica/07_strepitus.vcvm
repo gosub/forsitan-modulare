@@ -113,6 +113,7 @@
     "chipTracking": false,
     "shortDelays": false,
     "inputReplaces": true,
-    "filterDry": false
+    "filterDry": false,
+    "ignisOnInput": true
   }
 }

@@ -633,6 +633,17 @@ the point and lost 5 and 2.5 dB under the filter, and vigilia mixes, its
 plucks going on under whatever is in prima. The smoke test now patches its
 sine into prima only for a preset that mixes.
 
+## Ignis on prima (2026-10-15)
+
+With prima replacing the tones, ignis, its CV, the ritus on it and daemon
+did nothing, a whole section idle. The user asked for ignis as a VCA plus
+its modulation on the input as well, in both prima modes, as a menu option
+defaulting on, with no other default or gain changed: the input is
+multiplied by the same activation as the tones, so at the default noon it
+goes in at half its level, which the manual says rather than hides. vigilia
+keeps it off, its prima steady under its own plucks. The probe's `menu`
+runs the ritus into ignis with a sine in prima: 0.16 to 1.43 V on, flat off.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.
