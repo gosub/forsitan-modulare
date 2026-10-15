@@ -623,6 +623,16 @@ reads 452 Hz, the dry unfiltered 1365 Hz and filtered 699 Hz: most of the
 way, not all. What is left is the chip's demodulator pole at 2.2 kHz and its
 modulator, which were not asked for.
 
+## The two options made the defaults (2026-10-15)
+
+After listening the user made both the defaults: a patched prima replaces
+the tones, and the heard dry is filtered as a repeat. The keys are read
+with the new defaults when missing. The presets write every menu key; all
+filter the dry but strepitus and spelunca, whose high tones and chirps are
+the point and lost 5 and 2.5 dB under the filter, and vigilia mixes, its
+plucks going on under whatever is in prima. The smoke test now patches its
+sine into prima only for a preset that mixes.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.

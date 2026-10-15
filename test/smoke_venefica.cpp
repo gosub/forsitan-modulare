@@ -65,17 +65,25 @@ static void testInputUnity() {
     report("venefica", "input_unity_rms", s.rms(), std::fabs(s.rms() - want) < 0.02 * want);
 }
 
-// Patching IN adds to the tones; it does not replace them.
+// By default patching IN mutes the tones; with the menu's Mixed it adds to
+// them and does not replace them.
 static void testInputSums() {
     Venefica a; long fa = 0;
     a.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     Stats tones = run(a, fa, 48000, 24000);
+    Venefica r; long fr = 0;
+    r.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
+    connect(r, Venefica::PRIMA_INPUT, 0.f);
+    Stats replaced = run(r, fr, 48000, 24000);
+    report("venefica", "patched_in_replaces_tones", replaced.rms() / tones.rms(), replaced.rms() < 0.01 * tones.rms());
     Venefica b; long fb = 0;
+    b.inputReplaces = false;
     b.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     connect(b, Venefica::PRIMA_INPUT, 0.f);
     Stats both = run(b, fb, 48000, 24000, sine317);
     report("venefica", "input_sums_with_tones", both.rms() / tones.rms(), both.rms() > 1.1 * tones.rms());
     Venefica c; long fc = 0;
+    c.inputReplaces = false;
     c.params[Venefica::CONIUNCTIO_PARAM].setValue(0.f);
     connect(c, Venefica::PRIMA_INPUT, 0.f);
     Stats silentIn = run(c, fc, 48000, 24000);
@@ -256,25 +264,26 @@ static void testMenu() {
     a.absorbParallel = true;
     a.chipTracking = true;
     a.shortDelays = true;
-    a.inputReplaces = true;
-    a.filterDry = true;
+    a.inputReplaces = false;    // these two default on
+    a.filterDry = false;
     json_t* j = a.dataToJson();
     Venefica b;
     b.dataFromJson(j);
     json_decref(j);
-    bool all = b.absorbParallel && b.chipTracking && b.shortDelays && b.inputReplaces && b.filterDry;
+    bool all = b.absorbParallel && b.chipTracking && b.shortDelays && !b.inputReplaces && !b.filterDry;
     report("venefica", "menu_saved_and_read", all, all);
     Venefica c;
     json_t* empty = json_object();
     c.dataFromJson(empty);
     json_decref(empty);
-    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays && !c.inputReplaces && !c.filterDry;
+    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays && c.inputReplaces && c.filterDry;
     report("venefica", "menu_defaults_without_keys", none, none);
 }
 
-// Every factory preset loads and plays 10 s, a 220 Hz sine into prima (for
-// the effect presets) and invoca pressed at 0.5 s (for the one-shot ones):
-// finite, within the rails, and heard.
+// Every factory preset loads and plays 10 s, with invoca pressed at 0.5 s
+// (for the one-shot ones) and a 220 Hz sine into prima for those that mix
+// it with their tones (a preset left to replace them would play the sine
+// alone): finite, within the rails, and heard.
 static void testPresets() {
     const std::string dir = "../presets/venefica/";
     std::vector<std::string> files;
@@ -300,10 +309,11 @@ static void testPresets() {
         }
         m.dataFromJson(json_object_get(root, "data"));
         json_decref(root);
-        connect(m, Venefica::PRIMA_INPUT, 0.f);
+        bool mixes = !m.inputReplaces;
+        if (mixes) connect(m, Venefica::PRIMA_INPUT, 0.f);
         Stats s;
         for (long i = 0; i < (long)(10.f * SR); i++) {
-            m.inputs[Venefica::PRIMA_INPUT].setVoltage(sine220(fr));
+            if (mixes) m.inputs[Venefica::PRIMA_INPUT].setVoltage(sine220(fr));
             m.params[Venefica::INVOCA_PARAM].setValue(i >= 24000 && i < 24100 ? 1.f : 0.f);
             m.process(makeArgs(fr++));
             s.add(m.outputs[Venefica::VOX_OUTPUT].getVoltage());

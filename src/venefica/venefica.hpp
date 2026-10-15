@@ -11,7 +11,7 @@
 //   tap_k = ABSORB_hp(FILTER_lp(tap k of 1, lp(0.618), hp(0.382)))
 //   loop  = DECAY x (0.7, 0.2, 0.1) . tap      next sample
 //   wet   = (0.5, 0.45, 0.45) . tap
-//   out   = blend(dry, wet)             dry filtered as a tap is, in the menu
+//   out   = blend(dry, wet)             the dry heard filtered as a tap is (menu)
 //   CV OUT = envelope of wet, self-centring; INTERFERENCE = comparator on wet
 //
 // The caller hands over knob positions and CV in volts; every law (TIME's
@@ -644,8 +644,8 @@ struct Controls {
     bool absorbParallel = false;    // terra on the heard path only, not in the loop
     bool chipTracking = false;      // the chip's filters follow the clock
     bool shortDelays = false;       // CV may take the delay under solve's end
-    bool inputReplaces = false;     // a patched input mutes the tones
-    bool filterDry = false;         // the heard dry through the chip's low-passes and separatio
+    bool inputReplaces = true;      // a patched input mutes the tones
+    bool filterDry = true;          // the heard dry through the chip's low-passes and separatio
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };

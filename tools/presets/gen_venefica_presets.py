@@ -106,17 +106,17 @@ PRESETS = [
         MERCURIUS: 0.75, FLUXUS: 0.75,                # the user's: both up
         CIRCULATIO: 0.5, SEPARATIO: 0.9, CONIUNCTIO: 0.7,
         ORBIS: LOOP, HORA: hora(0.4), FORMA: -0.6, CHAOS: 0.5,
-    }, {}),
+    }, {"filterDry": False}),     # the high tones heard bright
     ("spelunca", "Bat Cave (Jake)", {           # irregular chirps in a cave
         SOL: sol(3000), ESSENTIA: 0.55, ESSENTIA_ATV: 0.3, IGNIS: 0.0, IGNIS_ATV: 0.9, DAEMON: 0.3,
         FLUXUS: 0.3, SOLVE: 0.72, CIRCULATIO: 0.65, SEPARATIO: 0.6, TERRA: terra(80), CONIUNCTIO: 0.85,
         ORBIS: LOOP, HORA: hora(0.15), FORMA: -1.0, CHAOS: 0.7,
-    }, {}),
+    }, {"filterDry": False}),     # the chirps heard bright
     # venefica's own
     ("vigilia", None, {            # an effect: light plucks of its own, and whatever is in prima
         IGNIS: 0.0, IGNIS_ATV: 0.5, PRIMA: 0.5, SOLVE: 0.45, CIRCULATIO: 0.45, SEPARATIO: 0.7,
         TERRA: terra(30), CONIUNCTIO: 0.5, ORBIS: LOOP, HORA: hora(1.5), FORMA: -1.0,
-    }, {}),
+    }, {"inputReplaces": False}),   # the plucks go on under prima
     ("diluvium", None, {           # the avalanche as the voice, its clock drifting
         ESSENTIA: 0.5, IGNIS: 0.1, IGNIS_ATV: 0.8, SOLVE: solve(3.0), SOLVE_ATV: -0.08, CIRCULATIO: 0.75,
         SEPARATIO: 0.75, SEPARATIO_ATV: 0.3, TERRA: terra(30), CONIUNCTIO: 0.9,
@@ -163,7 +163,8 @@ def main():
         if f.endswith(".vcvm"):
             os.remove(os.path.join(out, f))
     for n, (name, after, knobs, menu) in enumerate(PRESETS, start=1):
-        data = {"absorbParallel": False, "chipTracking": False}
+        data = {"absorbParallel": False, "chipTracking": False, "shortDelays": False,
+                "inputReplaces": True, "filterDry": True}
         data.update(menu)
         preset = {
             "plugin": "forsitan",

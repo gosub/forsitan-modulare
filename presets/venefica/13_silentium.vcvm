@@ -110,6 +110,9 @@
   ],
   "data": {
     "absorbParallel": true,
-    "chipTracking": false
+    "chipTracking": false,
+    "shortDelays": false,
+    "inputReplaces": true,
+    "filterDry": true
   }
 }

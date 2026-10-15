@@ -71,16 +71,16 @@ over **aura** and **omen** on the right. Every name on the panel is bent around 
 
 ## Signal flow
 
-The sound: the tones and the input are summed, poured into the chip, read
-at three taps, filtered, and fed back; what comes round is blended with
-what went in.
+The sound: the tones, or the input in their place, are poured into the
+chip, read at three taps, filtered, and fed back; what comes round is
+blended with what went in, filtered the same way.
 
 ```mermaid
 flowchart TB
     PITCH["sol · luna · scala"] --> CORE["the Tones: triangle core"]
     CORE --> SHAPE["essentia: the shape"]
     SHAPE --> IGNIS["× ignis: the tones' level"]
-    PRIMA["prima: the input × its level"] --> SUM(("+"))
+    PRIMA["prima: the input × its level<br/>patched, it mutes the tones"] --> SUM(("+"))
     IGNIS --> SUM
     SUM --> FEED(("+"))
     FEED --> CHIP["PT2399, one bit per tick<br/>solve · mora: the clock, so the delay"]
@@ -89,7 +89,7 @@ flowchart TB
     FILT -- "0.7 · 0.2 · 0.1" --> DECAY["× circulatio: decay"]
     DECAY --> FEED
     FILT -- "wet" --> BLEND["coniunctio: dry .. wet"]
-    SUM -- "dry" --> BLEND
+    SUM -- "dry, through 7 kHz and separatio" --> BLEND
     BLEND --> VOX[["vox"]]
     CORE --> ANIMA[["anima"]]
     CORE --> UMBRA[["umbra"]]
@@ -193,12 +193,12 @@ at zero the tones are silent. Its trimpot and jack add a CV, 5 V covering
 the knob. **daemon** lets the experiment's output move the level, at audio
 rate: crackles, chopping, dropouts.
 
-**prima** is summed with the tones: patching it changes nothing about them,
-and **ignis** down processes the input alone. With the menu's *Prima, when
-patched: Replaces the tones*, a cable in **prima** mutes the tones instead,
-whatever **ignis** and **daemon** say, and the experiment hears the input
-alone; **anima** and **umbra** keep playing. The trimpot beside it is the input's level: unity at noon, +12 dB at
-full, so a line-level source can drive the chip's clipping.
+A cable in **prima** mutes the tones, whatever **ignis** and **daemon**
+say, and the experiment hears the input alone; **anima** and **umbra** keep
+playing. With the menu's *Prima, when patched: Mixed with the tones*, the
+input is summed with them instead, and **ignis** sets how much of the tones
+goes with it. The trimpot beside it is the input's level: unity at noon,
++12 dB at full, so a line-level source can drive the chip's clipping.
 
 ## The experiment
 
@@ -243,16 +243,13 @@ experiment. It is a combo, as on Bruxa: with a cable in its jack, the knob
 scales the CV, and 5 V is the knob's setting. **vox** is modular level,
 softly limited to 10 V.
 
-The dry side is never filtered, as on Strega: the tones reach **vox**
-through **coniunctio** as they are, while only the experiment is darkened.
-So a fresh module starts toward the experiment (**coniunctio** at 0.7) with
-**essentia** on the soft side, a triangle leaning toward a saw; turn
-**essentia** up for the brighter shapes, and **coniunctio** toward wet when
-they pierce. Or set the menu's *Dry path* to *Filtered as a repeat*: the dry
-then goes through what the first repeat does, the chip's 7 kHz low-passes
-and **separatio**, so **coniunctio** blends two sounds of one colour and
-**separatio** (its CV and the ritus with it) darkens the dry as well. The
-loop still takes the dry unfiltered.
+The dry that **coniunctio** blends is filtered as a repeat is: it goes
+through the chip's 7 kHz low-passes and a copy of **separatio**, so the
+blend is of two sounds of one colour, and **separatio** (its CV and the
+ritus with it) darkens the dry as well. The loop still takes the dry
+unfiltered. On Strega the dry is not filtered at all, and its harmonics sit
+on top of the darkened echoes; the menu's *Dry path: Unfiltered (as built)*
+does that.
 
 ## The ritus
 
@@ -315,15 +312,16 @@ hardware.
   the ritus and CV take the delay down to 12.5 ms. With **solve** near fully
   counterclockwise and the delay modulated, the default flattens one side of
   the movement; this keeps it whole. It costs more CPU (see below).
-- **Prima, when patched**: *Mixed with the tones* (the default) adds the
-  input to the tones. *Replaces the tones* mutes them while a cable is in
-  **prima**, as Bruxa's input takes the place of its source; unpatched, the
-  tones play as before.
-- **Dry path**: *Unfiltered (as built)* (the default) sends the tones and
-  **prima** to **coniunctio** as they are. *Filtered as a repeat* puts the
-  heard dry through the chip's fixed 7 kHz low-passes and a copy of
-  **separatio**, so it has the colour of the first repeat; **terra** stays
-  on the experiment only. What goes into the loop is not changed.
+- **Prima, when patched**: *Replaces the tones* (the default) mutes them
+  while a cable is in **prima**, as Bruxa's input takes the place of its
+  source; unpatched, the tones play as before. *Mixed with the tones* adds
+  the input to them, as on Strega.
+- **Dry path**: *Filtered as a repeat* (the default) puts the heard dry
+  through the chip's fixed 7 kHz low-passes and a copy of **separatio**, so
+  it has the colour of the first repeat; **terra** stays on the experiment
+  only. *Unfiltered (as built)* sends the tones and **prima** to
+  **coniunctio** as they are. What goes into the loop is not changed
+  either way.
 
 All five are saved with the patch.
 
