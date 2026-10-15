@@ -666,6 +666,19 @@ it was kept as heard. The presets with daemon at 0.3 to 0.4 (exordium, unda,
 pulsus, spelunca) now hear almost nothing of it; strepitus and chorus
 daemonum chop.
 
+## Audition (2026-10-15)
+
+Every item passed, after four fixes made during the pass: the LFO sweeps
+bipolar so they cover the whole knob (1.2, 2.2, 3.2, 3.5), daemon rebuilt
+as cuts or gate (2.3), 3.1 plucking the tone (a held tone through the
+delay comes back as itself), and 5.3's omen count brought up to the
+probe's. The decisions:
+
+- 3.6, the avalanche: kept where it is. At noon (316 ms, -50 dBFS) the
+  noise is just starting, which is right.
+- 5.3, omen's liveliness: kept. Wind & wave is lively and does not repeat.
+- 6.2, golden or rhythmic taps: golden kept; the cloud is right.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.
