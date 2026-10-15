@@ -198,8 +198,8 @@ def cpp_line(el, module):
             # rubigo).
             if ctype == 'VCVLightSlider':
                 ctype = 'VCVLightSlider<YellowLight>'
-            elif ctype == 'VCVLightBezel':
-                ctype = 'VCVLightBezel<YellowLight>'
+            elif ctype in ('VCVLightBezel', 'VCVLightBezelLatch'):
+                ctype = f'{ctype}<YellowLight>'
             return (f'        addParam(createLightParamCentered<{ctype}>'
                     f'({vec}, {ref}, {module}::{el["light"]}));')
         return f'        addParam(createParamCentered<{ctype}>({vec}, {ref}));'
