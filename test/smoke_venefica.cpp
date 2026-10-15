@@ -267,7 +267,7 @@ static void testGlass() {
     report("venefica", "glass_casts_in_20_s", changes, changes >= 6 && changes <= 40);
 }
 
-// The six menu options are saved with the patch and read back; a patch
+// The seven menu options are saved with the patch and read back; a patch
 // without the keys loads the defaults. (Initialize is not tried here: Rack's
 // own Module::onReset resets the knobs through ParamQuantity, which crashes
 // without a running Rack.)
@@ -279,17 +279,18 @@ static void testMenu() {
     a.inputReplaces = false;    // these three default on
     a.filterDry = false;
     a.ignisOnInput = false;
+    a.daemonGate = true;
     json_t* j = a.dataToJson();
     Venefica b;
     b.dataFromJson(j);
     json_decref(j);
-    bool all = b.absorbParallel && b.chipTracking && b.shortDelays && !b.inputReplaces && !b.filterDry && !b.ignisOnInput;
+    bool all = b.absorbParallel && b.chipTracking && b.shortDelays && !b.inputReplaces && !b.filterDry && !b.ignisOnInput && b.daemonGate;
     report("venefica", "menu_saved_and_read", all, all);
     Venefica c;
     json_t* empty = json_object();
     c.dataFromJson(empty);
     json_decref(empty);
-    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays && c.inputReplaces && c.filterDry && c.ignisOnInput;
+    bool none = !c.absorbParallel && !c.chipTracking && !c.shortDelays && c.inputReplaces && c.filterDry && c.ignisOnInput && !c.daemonGate;
     report("venefica", "menu_defaults_without_keys", none, none);
 }
 

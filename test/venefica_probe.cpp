@@ -704,6 +704,35 @@ static Colour dryColour(bool filtered, float separatio, float blend) {
     return {(float)std::sqrt(r / (n - n / 2)), SR / (2.f * kPi) * (float)std::sqrt(d / r)};
 }
 
+// Daemon at the defaults, half wet: how much of the time the source is cut
+// (ignis's level under 0.05 over 10 ms) and how often it drops out.
+struct Cuts { float share, perSecond; };
+static Cuts daemonCuts(float daemon, bool gate) {
+    Engine e;
+    e.setSampleRate(SR);
+    Controls c;
+    c.blend = 0.5f;
+    c.interf = daemon;
+    c.daemonGate = gate;
+    int win = (int)(SR * 0.01f), n = (int)(SR * 10.f), wins = 0, cut = 0, drops = 0;
+    double a = 0.0;
+    bool was = false;
+    for (int i = 0; i < n; i++) {
+        e.process(c, 0.f);
+        if (i < n / 2) continue;
+        a += e.probe.act;
+        if ((i + 1) % win == 0) {
+            bool q = a / win < 0.05f;
+            wins++;
+            if (q) cut++;
+            if (q && !was) drops++;
+            was = q;
+            a = 0.0;
+        }
+    }
+    return {float(cut) / wins, drops / 5.f};
+}
+
 static int cmdMenu() {
     printf("chip filters, fixed and tracking: the level with a 50 mV sine in, no feedback\n");
     const float knobs[] = {0.f, 0.5f, 0.75f, 0.8333f};
@@ -785,6 +814,16 @@ static int cmdMenu() {
         if (on) check(hi > 0.5f && lo < 0.25f * hi, "the ritus opens and closes the input through ignis");
         else check(hi - lo < 0.05f * hi, "on the tones only, the input stays put");
     }
+    printf("daemon, the defaults half wet: the share of 10 ms the source is cut, and dropouts a second\n");
+    for (int gate = 0; gate < 2; gate++)
+        for (float d : {0.f, 0.3f, 0.6f, 1.f}) {
+            Cuts k = daemonCuts(d, gate);
+            printf("  %-5s daemon %.1f: cut %5.1f%%, %5.1f dropouts/s\n", gate ? "gate" : "cuts", d, 100.f * k.share,
+                   k.perSecond);
+            if (d == 0.f) check(k.share == 0.f, "daemon at zero cuts nothing");
+            if (d == 0.6f && !gate) check(k.perSecond > 5.f && k.share < 0.5f, "cuts: short and frequent");
+            if (d == 0.6f && gate) check(k.perSecond > 0.3f && k.share < 0.95f, "gate: drops out and opens again");
+        }
     return failures ? 1 : 0;
 }
 
@@ -815,6 +854,7 @@ static int cmdFuzz() {
         c.inputPatched = u(rng) < 0.5f;
         c.filterDry = u(rng) < 0.5f;
         c.ignisOnInput = u(rng) < 0.5f;
+        c.daemonGate = u(rng) < 0.5f;
         c.timeModIn = v(rng); c.timeModPatched = u(rng) < 0.3f;
         c.decay = u(rng); c.decayCv = v(rng); c.filter = u(rng); c.filterAtv = b(rng);
         c.filterCv = v(rng); c.absorb = u(rng); c.absorbAtv = b(rng); c.absorbCv = v(rng);

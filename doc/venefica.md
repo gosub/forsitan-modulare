@@ -34,7 +34,7 @@ The panel speaks Latin. Every tooltip gives the plain name first.
 | **essentia** | tones (the shape) | | **circulatio** | decay (repeated distillation) |
 | **mercurius** | tonic modulation | | **separatio** | filter |
 | **ignis** | activation (the level, a VCA) | | **terra** | absorb ("into the earth") |
-| **daemon** | interference into the tones | | **coniunctio** | blend |
+| **daemon** | interference: the echoes cut the source | | **coniunctio** | blend |
 | **prima** | input (*materia prima*) | | **vox** | output (the voice) |
 | **anima** | the tones' core | | **aura** | CV out |
 | **umbra** | sub | | **omen** | interference out |
@@ -106,7 +106,7 @@ flowchart LR
     RITUS --> RITUSOUT[["ritus"]]
     UMBRA[["umbra"]] -- "fluxus, its jack empty" --> TIME["solve"]
     WET["the wet"] -- "mercurius" --> PITCH["sol"]
-    WET -- "daemon" --> LEVEL["ignis"]
+    WET -- "daemon: cuts or gate" --> LEVEL["ignis"]
     STATE["the state, ritus and CV included,<br/>without mercurius and fluxus"] --> GLASS(("the glass"))
 ```
 
@@ -191,12 +191,19 @@ that jack's depth, AC coupled, 1 V/oct at full.
 **ignis** is a VCA on what goes in, the tones and **prima** alike, into the
 experiment and into the dry path: at zero both are silent. Its trimpot and
 jack add a CV, 5 V covering the knob, and with the jack empty the ritus
-plays it, so the rite can strike or swell an input as it does the tones.
-**daemon** lets the experiment's output move the level, at audio rate:
-crackles, chopping, dropouts. At the default, noon, the input goes in at
-half its level (-6 dB); turn **ignis** full for unity. The menu's *Ignis on
-prima: Ignis on the tones only* leaves the input at its own level, out of
-reach of ignis, its CV, the ritus and daemon.
+plays it, so the rite can strike or swell an input as it does the tones. At
+the default, noon, the input goes in at half its level (-6 dB); turn
+**ignis** full for unity. The menu's *Ignis on prima: Ignis on the tones
+only* leaves the input at its own level, out of reach of ignis, its CV, the
+ritus and daemon.
+
+**daemon** lets the echoes cut the source: crackles, chopping, dropouts. By
+default each echo peak past a threshold silences it for 3 ms, and each new
+peak starts the cut again; turning **daemon** up lowers the threshold, so
+the cuts come thicker, from a few at 0.3 to most of the time at full. The
+menu's *Daemon: Gate* follows the echoes' loudness instead: when they grow
+loud the source is shut until they fade to half that, so it drops out in
+time with its own echoes, from about 0.5 on.
 
 A cable in **prima** mutes the tones, and the experiment hears the input
 alone; **anima** and **umbra** keep playing. With the menu's *Prima, when
@@ -324,6 +331,12 @@ hardware.
   **daemon** move the input as they move the tones; at noon that is half the
   input's level. *Ignis on the tones only* leaves the input at **prima**'s
   own level.
+- **Daemon**: *Cuts* (the default) silences the source for 3 ms at each
+  echo peak past a threshold that **daemon** lowers: short, frequent
+  chopping that follows the echoes' peaks (about 14 cuts a second at 0.6).
+  *Gate* shuts it while an envelope on the echoes is above a level that
+  **daemon** lowers, and opens it when they fade to half that: slower
+  dropouts, about one a second, that breathe with the loop.
 - **Dry path**: *Filtered as a repeat* (the default) puts the heard dry
   through the chip's fixed 7 kHz low-passes and a copy of **separatio**, so
   it has the colour of the first repeat; **terra** stays on the experiment
@@ -331,7 +344,7 @@ hardware.
   **coniunctio** as they are. What goes into the loop is not changed
   either way.
 
-All six are saved with the patch.
+All seven are saved with the patch.
 
 ## Patches
 

@@ -164,7 +164,8 @@ def main():
             os.remove(os.path.join(out, f))
     for n, (name, after, knobs, menu) in enumerate(PRESETS, start=1):
         data = {"absorbParallel": False, "chipTracking": False, "shortDelays": False,
-                "inputReplaces": True, "filterDry": True, "ignisOnInput": True}
+                "inputReplaces": True, "filterDry": True, "ignisOnInput": True,
+                "daemonGate": False}
         data.update(menu)
         preset = {
             "plugin": "forsitan",

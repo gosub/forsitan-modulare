@@ -644,6 +644,28 @@ goes in at half its level, which the manual says rather than hides. vigilia
 keeps it off, its prima steady under its own plucks. The probe's `menu`
 runs the ritus into ignis with a sine in prima: 0.16 to 1.43 V on, flat off.
 
+## Daemon cuts the source (2026-10-15)
+
+Audition 2.3 failed: daemon gave "a very sudden tone effect, if any". It
+added last sample's wet to activation, and the wet at a steady tone is
+that tone's echo: amplitude modulation at the tone's own pitch, a colour.
+At 0.6 activation swung 0.18 to 0.85 and never reached zero; at full it
+touched zero within single cycles only. Dropouts need the source silent for
+milliseconds at a time, at rhythms the echoes set.
+
+Five laws were rendered with daemon off for 5 s and then at 0.6: the old one,
+the same at four times the swing (zero 34% of samples, but cycle by cycle:
+fuzz), plain ducking by the echoes' envelope (settles at a lower level,
+never drops out), echo peaks past a threshold cutting the source for 3 ms
+(14 dropouts a second, 15% of the time), and a gate with hysteresis on the
+echoes' envelope (about one a second, 79% shut). The user liked the last
+two and chose both, as a menu option with the cuts as the default. Both
+leave the source alone at daemon zero (the peak cuts did not, as first
+drafted). The gate is shut most of the time at 0.6 and does nothing at 0.3;
+it was kept as heard. The presets with daemon at 0.3 to 0.4 (exordium, unda,
+pulsus, spelunca) now hear almost nothing of it; strepitus and chorus
+daemonum chop.
+
 ## Left out of v1
 
 - The Agitation generator, the Strength/CV1 follower, the touch plates.

@@ -114,6 +114,7 @@
     "shortDelays": false,
     "inputReplaces": true,
     "filterDry": false,
-    "ignisOnInput": true
+    "ignisOnInput": true,
+    "daemonGate": false
   }
 }

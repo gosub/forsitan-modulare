@@ -111,6 +111,20 @@ constexpr float kInterfHpHz = 1.f;
 constexpr float kInterfHyst = 0.02f;
 constexpr float kInterfHystFloor = 1e-4f;
 constexpr float kInterfSlewHz = 3000.f;    // its edges, rounded
+// DAEMON: the experiment cuts its own source, two ways (the menu). Cuts:
+// each echo peak past a threshold silences the source for kCutHold, and
+// each new peak starts it again; daemon lowers the threshold, so the cuts
+// come more often, and takes them to full depth by a quarter of its travel.
+// Gate: an envelope on the echoes shuts the source when they grow loud and
+// opens it once they fade to half that, so it drops out in time with the
+// echoes; daemon lowers the level and deepens the cut, full by half way.
+// (As first built, daemon added the wet audio to activation: the tone
+// modulated by its own echo at its own pitch, a colour, never a dropout.)
+constexpr float kCutHold = 0.003f;         // seconds
+constexpr float kCutThrLo = 0.05f, kCutThrSpan = 0.65f;   // threshold = lo + span x (1 - daemon)
+constexpr float kGateAttack = 0.002f, kGateRelease = 0.03f;   // seconds
+constexpr float kGateHi = 0.35f, kGateHiSpan = 0.7f;     // shut above hi x (1 - span x daemon)
+constexpr float kGateLoShare = 0.5f;       // open below this share of it
 
 // The Tones.
 constexpr int kOversample = 4;
@@ -647,6 +661,7 @@ struct Controls {
     bool inputReplaces = true;      // a patched input mutes the tones
     bool filterDry = true;          // the heard dry through the chip's low-passes and separatio
     bool ignisOnInput = true;       // ignis (and all that moves it) the input's VCA too
+    bool daemonGate = false;        // daemon: the echoes' peaks cut, or their envelope gates
 };
 
 enum Destination { DEST_TONES, DEST_ACT, DEST_TIME, DEST_DECAY, DEST_FILTER, DEST_ABSORB };
@@ -689,6 +704,9 @@ struct Engine {
     float timeKnobSm = -1.f;            // smoothed TIME + FINE, octaves; <0 = unset
     float loop = 0.f;                   // DECAY x a, fed back next sample
     float interference = 0.f;           // last sample's, in volts
+    float cutHold = 0.f, cutSamples = 0.f;  // daemon's cuts: samples left, and the hold
+    float gateEnv = 0.f, gateA = 0.f, gateR = 0.f;
+    bool gateShut = false;
     float wetPrev = 0.f;                // last sample's wet, in units of 5 V
     Ritus ritus;
     float cvIn[kDestinations] = {};     // what each attenuverter reads, volts
@@ -713,6 +731,9 @@ struct Engine {
         envR = poleTau(kEnvRelease, sr);
         timeTauA = poleTau(kTimeTau, sr);
         knobA = poleTau(kKnobTau, sr);
+        cutSamples = kCutHold * sr;
+        gateA = poleTau(kGateAttack, sr);
+        gateR = poleTau(kGateRelease, sr);
         ritus.glideA = poleTau(kChaosGlide, sr);
         for (Biquad& b : dryChip) b.lowpass(kChipFilterHz, 0.707f, sr);
     }
@@ -736,10 +757,30 @@ struct Engine {
         loop = 0.f;
         interference = 0.f;
         wetPrev = 0.f;
+        cutHold = gateEnv = 0.f;
+        gateShut = false;
         ritus.phase = 0.f;
         ritus.running = false;
         ritus.started = false;
         for (int k = 0; k < kDestinations; k++) ritus.offset[k] = ritus.offsetTarget[k] = 0.f;
+    }
+
+    // How much of the source daemon cuts this sample, 0..1, from last
+    // sample's echoes. The gate's envelope runs either way, so a switch in
+    // the menu finds it where the echoes are.
+    float daemonCut(const Controls& c) {
+        float d = c.interf, r = std::fabs(wetPrev);
+        gateEnv += (r > gateEnv ? gateA : gateR) * (r - gateEnv);
+        if (c.daemonGate) {
+            float hi = kGateHi * (1.f - kGateHiSpan * d);
+            if (gateEnv > hi) gateShut = true;
+            else if (gateEnv < kGateLoShare * hi) gateShut = false;
+            return gateShut ? std::min(1.f, 2.f * d) : 0.f;
+        }
+        if (d > 0.f && r > kCutThrLo + kCutThrSpan * (1.f - d)) cutHold = cutSamples;
+        if (cutHold <= 0.f) return 0.f;
+        cutHold -= 1.f;
+        return std::min(1.f, 4.f * d);
     }
 
     // The delay this sample, from the knobs and the CV.
@@ -790,7 +831,7 @@ struct Engine {
 
         // Activation, the input, the dry path
         float actSet = gConstant(c.constant, knobA) + c.actAtv * cvIn[DEST_ACT] / kFullScale;
-        float act = clamp(actSet + c.interf * wetPrev, 0.f, 1.f);
+        float act = clamp(actSet, 0.f, 1.f) * (1.f - daemonCut(c));
         // The menu's "replaces": a patched input mutes the tones, faded as a
         // knob is, so the experiment hears the input alone.
         float tonesOn = gTonesOn(c.inputReplaces && c.inputPatched ? 0.f : 1.f, knobA);
