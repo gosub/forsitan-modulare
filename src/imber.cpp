@@ -2,7 +2,7 @@
 // imber (Latin: "rain shower, downpour") is a generative engine inspired
 // by Giorgio Sancristoforo's Haiku, "a generative record" whose sample
 // material is synthesized from nothing at every launch. The architecture
-// follows a reverse-engineering of the original (see doc/imber.md); all
+// follows an analysis of the original (see doc/imber.md); all
 // sample material is procedurally generated at (re)seed time by a worker
 // thread - nothing is loaded from disk, nothing ships.
 //

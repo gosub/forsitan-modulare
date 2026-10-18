@@ -1,7 +1,7 @@
 // imber_fx.hpp - the per-player effect chain and the master lo-fi chain.
 // Per-player FX follow Haiku's fixed apply order (filters/quantise before
 // spatial): LPF → HPF → BPF → BIT → DLY → GRN → RVB; REV is handled in
-// the player's read direction. Exact designs from the reverse-engineering
+// the player's read direction. Exact designs from the analysis
 // notes: 375 ms / 0.5 fb delay, Schroeder 4-comb + 2-allpass reverb with
 // RT60 0.3–10 s, 1.5 s granular ring with 3 re-rolled taps, BPF with 3
 // log-random centers re-rolled on sample load.

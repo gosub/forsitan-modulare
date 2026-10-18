@@ -1361,7 +1361,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     the weave's seed
   - **imber**, a new module: generative rain, inspired by Giorgio
     Sancristoforo's Haiku (architecture, timing model, effect designs
-    and voice behavior reconstructed by reverse-engineering; sound
+    and voice behavior reconstructed by analysis of the original; sound
     material tuned by ear, procedurally generated at seed time by a
     worker thread, never loaded from disk) - 8 looping sample players
     on a 2D field where position is routing: a player sounds only when

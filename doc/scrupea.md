@@ -644,7 +644,7 @@ the Cycling '74 thread
 [Problem rebuilding Reaktors Skrewell in Max/Gen](https://cycling74.com/forums/problem-rebuilding-the-reaktors-skrewell-in-maxgen),
 where zangpa, Matteo Marson and AlbertoZ compare notes on why it will not
 port. The oscillator pairs and the count of filters and delays come from
-**colB**'s reverse engineering of the ensemble in
+**colB**'s analysis of the ensemble in
 [SKREWELL - Hardware synth equivalent ideas? What is the structure of
 Skrewell?](https://community.native-instruments.com/discussion/14722/skrewell-hardware-synth-equivalent-ideas-what-is-the-structure-of-skrewell),
 which is the only public account of the structure written by somebody who

@@ -10,7 +10,7 @@ Giorgio Sancristoforo's **Haiku**, "a generative record" - an app whose
 entire sample bank is synthesized from scratch at every launch, then
 arranged live by a clocked, probabilistic engine. imber ports that model
 to Rack: the architecture, timing model, effect designs and voice
-behavior follow a reverse-engineering of the original; the generator
+behavior follow an analysis of the original; the generator
 magic numbers are tuned by ear; every sound is procedurally rendered by
 a background thread and never loaded from disk.
 
@@ -191,5 +191,5 @@ old bank plays on until the new one lands, then the sounding players
 crossfade onto it. The tuning is a setting rather than rolled material,
 so it survives **Ephemeral**. The skip/micro
 taxonomy, fader ranges, urn selection, drunk timing, effect designs and
-the −1 dBFS soft limit are the reverse-engineered Haiku architecture;
+the −1 dBFS soft limit are the Haiku architecture as analysed;
 the exact partials and envelopes are imber's own, tuned by ear.

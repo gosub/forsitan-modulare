@@ -5,7 +5,7 @@
 // tuned by ear, all pitches snap to the shared scale table.
 //
 // Two family sets group the same generators for sylla's selector: v1 (the
-// reverse-engineered Haiku taxonomy, shipped in 2.9 and frozen because
+// Haiku taxonomy as analysed, shipped in 2.9 and frozen because
 // patches reproduce from a seed) and v2 (the default, regrouped into a
 // bed-to-point continuum and home to any new material).
 #pragma once
