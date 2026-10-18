@@ -36,7 +36,9 @@ cutting a release. The essentials:
 - **Never write "reverse engineering"** (or reverse-engineered, decompiled,
   disassembled) anywhere in the repo: docs, comments, commits, changelog.
   Call the study of an original "analysis" ("an analysis of the firmware",
-  "the design as analysed"). This holds for every future module.
+  "the design as analysed"). This holds for every future module. Nor do
+  firmware memory addresses or struct offsets (`0x080b8c68`, `+0x1f0`) go in
+  comments or field names: name a value for what it does.
 - `readme.md` carries the plugin overview: the module table with one-line
   descriptions, the tools table, the "about the names" Latin glossary, and the
   license - no full module documentation.
