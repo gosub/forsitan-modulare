@@ -76,6 +76,12 @@ it, and the split between them is the whole discipline.
 - **Keep it short.** An audition nobody finishes tests nothing. Prefer a
   dozen items per module over fifty; if a behaviour needs more than a few
   lines, it is more than one item, so split it rather than lengthen it.
+- **Plain words over short ones.** Concise, but never at the expense of
+  clarity: say what the listener will hear in everyday terms ("the pitch
+  slides down an octave, two beats later back up", not "bending back and
+  forth"). No internal names (onset, tap, contour, band-pass) unless the
+  item explains them. If an item cannot say what to listen for, it is not
+  ready.
 - **Two lines per item: what to set, and what to expect** - including "this is
   not a fault" where a surprising behaviour is intended. No bug history, no
   DSP mechanism, no argument for the design. Concrete numbers to check against
