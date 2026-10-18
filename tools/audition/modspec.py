@@ -95,7 +95,8 @@ class ModSpec:
             if c:
                 c.lo, c.hi, c.default, c.label = _f(m.group(2)), _f(m.group(3)), _f(m.group(4)), m.group(5)
 
-        for m in re.finditer(r'configSwitch\s*\(\s*([A-Z0-9_]+)\s*,\s*' + NUM +
+        # configSwitch<SomeQuantity>(...) likewise
+        for m in re.finditer(r'configSwitch(?:<\w+>)?\s*\(\s*([A-Z0-9_]+)\s*,\s*' + NUM +
                              r'\s*,\s*' + NUM + r'\s*,\s*' + NUM +
                              r'\s*,\s*"([^"]*)"\s*,\s*\{(.*?)\}', src, re.S):
             c = by_enum.get(m.group(1))
