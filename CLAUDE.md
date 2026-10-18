@@ -33,6 +33,10 @@ cutting a release. The essentials:
 
 ## Documentation structure
 
+- **Never write "reverse engineering"** (or reverse-engineered, decompiled,
+  disassembled) anywhere in the repo: docs, comments, commits, changelog.
+  Call the study of an original "analysis" ("an analysis of the firmware",
+  "the design as analysed"). This holds for every future module.
 - `readme.md` carries the plugin overview: the module table with one-line
   descriptions, the tools table, the "about the names" Latin glossary, and the
   license - no full module documentation.
