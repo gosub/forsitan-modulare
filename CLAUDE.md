@@ -161,6 +161,9 @@ fx.set(fxmode="replayer", time=0.8333, amt="100%")
 - `m.set(amt="90%", fxmode="replayer")` sets knobs, `m.menu(filterDry=True)`
   sets context-menu state. Values take a number, a `"90%"`, or a
   `configSwitch` label.
+- `vcv.module("libella", beside=pl)` makes an **expander**: it is laid out
+  directly right of its host, where Rack links the two, and kept while the
+  host is, though nothing is patched to it.
 - `vcv.source("drums")` is a module declared in the local config - a sample
   player and its file.
 - `p.unpatch()` pulls whatever is in an input out, for an item that is *about*

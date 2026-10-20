@@ -286,6 +286,7 @@ class Module:
         self.surface = Surface.of(spec)
         self.params = {k.index: k.default for k in self.surface.knobs}
         self.data = None
+        self.beside = None      # the module this one expands, see Patch.module
 
     def __getitem__(self, key):
         # m["left", "right"] hands the tuple straight through, so a stereo
@@ -315,9 +316,13 @@ class Patch:
         self._displaced = set()
         self.x = 0
 
-    def module(self, spec, hp=None, **params):
+    def module(self, spec, hp=None, beside=None, **params):
+        """`beside=host` makes this module an expander of `host`: it is laid
+        out directly to the host's right, where Rack links the two, and kept
+        while the host is, patched or not -- an expander often has no cable."""
         spec = resolve(spec)
         m = Module(self, spec, None)
+        m.beside = beside
         if spec == 'Core/AudioInterface2' and _config.get('audio'):
             a = _config['audio']
             m.data = {'audio': {'driver': a['driver'], 'deviceName': a['deviceName'],
@@ -391,10 +396,12 @@ class Patch:
         while True:
             feeds = {id(s.module) for s, _ in (self._cables or [])}
             touches = feeds | {id(d.module) for _, d in (self._cables or [])}
+            alive = {id(m) for m in self.modules}
             gone = [m for m in self.modules
                     if id(m) not in feeds
                     and (id(m) in self._displaced or id(m) not in touches)
-                    and m.spec != 'Core/Notes']
+                    and m.spec != 'Core/Notes'
+                    and not (m.beside is not None and id(m.beside) in alive)]
             if not gone:
                 break
             dead = {id(m) for m in gone}
@@ -405,9 +412,16 @@ class Patch:
             self._cables = [(a, b) for a, b in self._cables
                             if id(a.module) not in dead and id(b.module) not in dead]
 
+        # expanders go straight after their host, in the order they came
+        order = []
+        for m in self.modules:
+            if m.beside is not None and any(m.beside is h for h in self.modules):
+                continue
+            order.append(m)
+            order.extend(e for e in self.modules if e.beside is m)
         self.p = vcvpatch.Patch()
         x = 0
-        for m in self.modules:
+        for m in order:
             m.id = self.p.add(m.spec.split('/')[0], m.spec.split('/', 1)[1],
                               (x, 0), params=m.params, data=m.data)
             x += m.hp
@@ -467,8 +481,8 @@ def current():
     return _current
 
 
-def module(spec, hp=None, **params):
-    return current().module(spec, hp=hp, **params)
+def module(spec, hp=None, beside=None, **params):
+    return current().module(spec, hp=hp, beside=beside, **params)
 
 
 def hz(f, model='Fundamental/VCO'):
