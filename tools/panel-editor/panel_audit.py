@@ -47,9 +47,10 @@ RADIUS_OVERRIDE = {'RoundHugeBlackKnob': 9.12, 'RoundBigBlackKnob': 7.62,
                    'TL1105': 2.6, 'SmallLight': 1.0, 'MediumLight': 1.5}
 
 # Widgets that are not round, as (half-width, half-height) in mm.
-# VCVSlider's background SVG is 19.8426 x 76.535 px at 75 dpi = 6.72 x 25.92 mm.
+# VCVSlider's background SVG is 19.8426 x 76.535 px at 75 dpi = 6.72 x 25.92 mm;
+# CKSS's is 14 x 20.641 px = 4.74 x 6.99 mm, a three-way switch's taller.
 RECT_OVERRIDE = {'VCVSlider': (3.36, 12.96), 'VCVLightSlider': (3.36, 12.96),
-                 'CKSS': (2.0, 5.0), 'CKSSThree': (2.0, 5.0),
+                 'CKSS': (2.37, 3.5), 'CKSSThree': (2.0, 5.0),
                  # click-to-position variant (src/position_switch.hpp), same
                  # body as the switch it wraps
                  'CKSSThreePos': (2.0, 5.0)}
