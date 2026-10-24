@@ -80,13 +80,16 @@ LAYOUT_HEAD_RE = re.compile(
 # is not an output; the labels in it stay light.
 # A label may carry `size=` for a cap height other than 2.2 mm, down to the
 # 2.0 mm floor: spira's switch labels, set in a column beside the switch.
+# A logo may carry `upright` to stand on its short side, as on the panels too
+# narrow for it lying down (libella, between the screws of a 3HP panel).
 ELEM_RE = re.compile(
     r'//\s*@elem\s+(\S+)\s+(\S+)\s+([\d.]+)\s+(\w+)\s+"([^"]*)"\s*([-\d.]+)'
     r'(?:\s+([\d.]+)\s+([\d.]+))?'
     r'(?:\s+light=(\w+))?'
     r'(?:\s+box=([\d.]+)x([\d.]+))?'
     r'(?:\s+(outline))?'
-    r'(?:\s+size=([\d.]+))?')
+    r'(?:\s+size=([\d.]+))?'
+    r'(?:\s+(upright))?')
 VEC_RE      = re.compile(r'mm2px\(Vec\(([\d.]+)f?,\s*([\d.]+)f?\)')
 ID_RE       = re.compile(r'(\w+)::(\w+)[,)]')
 SCREW_ID_RE = re.compile(r'createWidget.*mm2px.*Vec.*//\s*(\w+)')
@@ -138,6 +141,8 @@ def parse_cpp(path):
             elem_defs[eid]['outline'] = True
         if g[12]:
             elem_defs[eid]['size'] = float(g[12])
+        if g[13]:
+            elem_defs[eid]['upright'] = True
         elem_order.append(eid)
 
     # Extract positions from C++ lines (skip SVG-only kinds). The enum's
@@ -245,6 +250,8 @@ def generate_block(layout):
                 tail += ' outline'
             if e['kind'] == 'label' and e.get('size'):
                 tail += f' size={e["size"]:g}'
+            if e['kind'] == 'logo' and e.get('upright'):
+                tail += ' upright'
             lines.append(
                 f'// @elem {e["id"]} {e["cpp_type"]} {e["radius"]} '
                 f'{e["kind"]} "{e["label"]}" {e["label_dy"]} {e["x"]:.2f} {e["y"]:.2f}{tail}')
@@ -464,6 +471,8 @@ def regen_svg(layout, svg_path):
         if el['kind'] == 'logo':
             cx, cy = el['x'], el['y']
             bx, by = cx - 6.25, cy - 2.75
+            if el.get('upright'):
+                lines.append(f'  <g transform="rotate(90 {cx:.2f} {cy:.2f})">')
             lines += [
                 f'  <rect x="{bx:.2f}" y="{by:.2f}" width="12.5" height="5.5" rx="1.2" '
                 f'fill="none" stroke="#ffd500" stroke-width="0.5"/>',
@@ -476,6 +485,8 @@ def regen_svg(layout, svg_path):
                 f'  <circle cx="{cx+4.066:.2f}" cy="{cy+1.361:.2f}" r="0.625" fill="#ffd500"/>',
                 f'  <circle cx="{cx+1.949:.2f}" cy="{cy-1.285:.2f}" r="0.625" fill="#ffd500"/>',
             ]
+            if el.get('upright'):
+                lines.append('  </g>')
 
     lines.append('</svg>')
     with open(svg_path, 'w') as f:
@@ -760,6 +771,7 @@ function renderElem(el) {
     [[-2.063,1.361],[-4.180,-1.285],[4.066,1.361],[1.949,-1.285]].forEach(([dx,dy])=>{
       g.appendChild(circ(cx+dx,cy+dy,0.625,'#ffd500','none',0));
     });
+    if (el.upright) g.setAttribute('transform',`rotate(90 ${cx} ${cy})`);
     g.addEventListener('mousedown',e=>elemDown(e,el));
     svg.appendChild(g);
     return;

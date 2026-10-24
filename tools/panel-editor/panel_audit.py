@@ -67,7 +67,8 @@ def bbox(el):
         hw, hh = el.get('box_w', 14.0) / 2, el.get('box_h', 14.0) / 2
         return (x - hw, y - hh, x + hw, y + hh)
     if k == 'logo':
-        return (x - 6.25, y - 2.75, x + 6.25, y + 2.75)
+        hw, hh = (2.75, 6.25) if el.get('upright') else (6.25, 2.75)
+        return (x - hw, y - hh, x + hw, y + hh)
     hwhh = RECT_OVERRIDE.get(el['cpp_type'])
     if hwhh:
         return (x - hwhh[0], y - hwhh[1], x + hwhh[0], y + hwhh[1])
