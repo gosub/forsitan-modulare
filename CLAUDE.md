@@ -270,6 +270,7 @@ chain. Each module is a self-contained `src/<name>.cpp`:
 | rubigo | digital percussion voice + generative sequencer (Metal Fetishist clone built from DaisySP blocks, knob laws measured against the hardware's Preset Book video: osc + noise/ext into LP/HP Svf, overdrive/decimator, clipping VCA, three AdEnv decays; SKIPS + STEP MOD random generators locked by STEPS, skipped steps hold the value; external clock ratios; effect / Mod assign menus; reasoned random from five archetypes, also on Ctrl-R) | 101.6mm (20HP) |
 | spira | looper of grains (circles loop off the input line while it plays on; SPIRAL scales each lap, TAPE by speed or by cutting, FADE/TONE per first-lap length so inward spirals end in a pitch; laps are grains: SHAPE, SOFT, fwd/ping-pong/rev, JITTER; RATE/BIRTH + SKIPS (never the button), REACH, HOLD loops the last LINE s; 8 circles shown on an RGB ring over SPIRAL, brightness = level, colour = spiral; SPREAD a balance; MIX + circles LEVEL -12..+12 dB, output limited to 8 V or saturated (menu); TURN + V/oct outs, 8-channel poly, one per circle) | 132.08mm (26HP) |
 | venefica | Bruxa + Strega Tones as a witchcraft module (triangle-core oscillator morphing tri/saw/pulse+sub/fold into a one-bit PT2399 model read at three golden-ratio taps, filter LP + absorb resonant HP per tap, decay to self-oscillation; the ritus, an envelope normalled to the six attenuverted CVs, with chaos; a round scrying glass drawn in code showing a symbol per quantised state: heavens/alchemy/runes from Noto (OFL), Behenian stars, Icelandic staves, Theban and Enochian traced from Commons (PD to CC BY-SA, credited in res/venefica/SOURCES.md), the 72 Goetia seals traced from public-domain scans, breathing with the sound, halo; Latin panel names, stages on a hexagram, controls orbiting it, outputs on bent badges, labels curved by tools/panels/gen_venefica_panel.py) | 132.08mm (26HP) |
+| libella | pellicula's expander (stereo L/R, equal-power pan latched per hit: poly PAN scaled by SPREAD, unpatched voices fanned like pavo; poly EOC trigger/gate at sample end or decay below -60 dB; poly decay ENV; voices via src/pellicula_link.hpp; no title word, a balance drawn by tools/panels/gen_libella_panel.py) | 15.24mm (3HP) |
 
 ## limen module
 
@@ -329,7 +330,8 @@ pre-baked `<path>` elements). Shared visual grammar:
 - **forsitan logo** at the bottom, centered horizontally (`width/2`,
   y=122.5mm - see bulla/vorax/textor): a rounded-rect "domino" with a
   divider line and four dots, stroked/filled in the accent yellow
-  `#ffd500`. Never tuck it in a corner. On 2HP panels it is rotated 90°.
+  `#ffd500`. Never tuck it in a corner. On 2HP and 3HP panels it is rotated
+  90°: `upright` on the logo's `@elem` line (libella).
 - **Input labels**: plain OCR-A text, light grey (`#e5e5e5`).
 - **Output labels**: OCR-A text in dark (`#1a1a1a`) sitting on a yellow
   (`#ffd500`) badge.
@@ -477,6 +479,8 @@ global pip install):
   hook), `gen_spira_panel.py`, the standard panel over a faint nautilus
   cross-section (a log spiral growing threefold per whorl, septa, siphuncle;
   its `svg=` header makes the editor rerun it on save),
+  `gen_libella_panel.py`, the standard panel with a small leaning balance
+  in place of the title (`notitle`, same `svg=` hook),
   `gen_venefica_panel.py`, the standard panel over an engraved hexagram,
   the spokes and the glass's rim (same `svg=` hook; the glass itself is
   drawn in code at the centre both files name), `gen_venefica_symbols.py`,

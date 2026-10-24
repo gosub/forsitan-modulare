@@ -52,6 +52,7 @@ A collection of VCV Rack modules.
 | [rubigo](doc/rubigo.md) | Digital percussion voice played by its own random sequencer: two generators decide which steps fire and what each one carries, and one knob locks what you hear into a loop and regenerates it piece by piece (Metal Fetishist clone) |
 | [spira](doc/spira.md) | Looper of grains: short circles loop off the input while it plays on, and each turn can shrink or grow, speed up or slow down, fade, darken, pluck or swell, so a circle becomes a spiral; inward spirals end in a pitch |
 | [venefica](doc/venefica.md) | A witch's instrument: an oscillator poured into a crushed PT2399 delay with filters inside its loop (Make Noise's Bruxa fed by the Strega Tones), an envelope normalled to every stage, and a scrying glass that shows a rune, a sigil or a seal of the Goetia for each state of the work |
+| [libella](doc/libella.md) | pellicula's expander: a stereo mix with each voice's pan latched at the hit, spread like pavo when unpatched, plus a poly end-of-cycle trigger or gate and a poly decay envelope |
 
 ## Tools
 
@@ -124,6 +125,7 @@ Being Italian, giving the modules English names felt off, but Italian names woul
 | **rubigo** | rust - the hardware's RUST / CORROSION switch, and a sound built on digital decay |
 | **spira** | a coil, a spiral - circles off a line that change as they turn |
 | **venefica** | a witch, literally a maker of potions - Strega and Bruxa both mean witch, and their manuals are written as alchemy |
+| **libella** | a little balance (diminutive of *libra*), also a spirit level - weighing left against right |
 
 ## Author
 

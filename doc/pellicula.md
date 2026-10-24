@@ -67,6 +67,10 @@ Triggering a voice restarts it from the beginning as a one-shot.
   ±10 V. Lower the voice levels or take the individual/poly outs if you need more
   headroom.
 
+For a stereo mix, put a [libella](libella.md) directly to the right: it pans
+each voice where it was at the hit and adds a poly end-of-cycle and envelope
+for the eight voices.
+
 ## Right-click menu
 
 - **Kits folder** - see *Kits* below. Set / change / clear the global folder your
