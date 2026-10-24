@@ -20,6 +20,13 @@
       "plugin": "4msCompany",
       "model": "BWAVP",
       "data": "/path/to/a/drum/loop.wav"
+    },
+    "kit": {
+      "plugin": "forsitan",
+      "model": "pellicula",
+      "data": {
+        "kit": "a subfolder of pellicula's kits folder, with eight different drums first"
+      }
     }
   }
 }
