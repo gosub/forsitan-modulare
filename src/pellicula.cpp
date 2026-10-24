@@ -186,7 +186,7 @@ struct Pellicula : Module {
         return false;
     }
 
-    void triggerVoice(int v) {
+    void triggerVoice(int v, float sampleRate) {
         // choke: silence other active voices sharing this voice's group
         if (chokeGroup[v] != 0) {
             for (int w = 0; w < kNumVoices; ++w)
@@ -221,7 +221,7 @@ struct Pellicula : Module {
         }
         else {
             float tau = 0.005f * std::pow(1000.f, d);   // 5 ms .. 5 s
-            vo.envCoef = std::exp(-1.f / (tau * APP->engine->getSampleRate()));
+            vo.envCoef = std::exp(-1.f / (tau * sampleRate));
         }
         vo.pos    = 0.0;
         vo.env    = 1.f;
@@ -250,7 +250,7 @@ struct Pellicula : Module {
             if (params[TRIG_PARAM + v].getValue() > 0.5f)
                 trigV = 10.f;
             if (trig[v].process(trigV, 0.1f, 1.f))
-                triggerVoice(v);
+                triggerVoice(v, args.sampleRate);
 
             // ── render voice ──
             float out = 0.f;
