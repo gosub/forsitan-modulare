@@ -75,7 +75,9 @@ LAYOUT_HEAD_RE = re.compile(
 # panel over it.
 # @elem ID TYPE RADIUS KIND "LABEL" LDY [X Y]  - X Y optional for SVG-only kinds
 # A box may carry `box=WxH` to override the default 14x14 badge, for panels
-# whose output row is too wide to wrap each jack in its own badge (quadrare).
+# whose output row is too wide to wrap each jack in its own badge (quadrare),
+# and `outline` to draw it as a light frame, unfilled, around a group that
+# is not an output; the labels in it stay light.
 # A label may carry `size=` for a cap height other than 2.2 mm, down to the
 # 2.0 mm floor: spira's switch labels, set in a column beside the switch.
 ELEM_RE = re.compile(
@@ -83,6 +85,7 @@ ELEM_RE = re.compile(
     r'(?:\s+([\d.]+)\s+([\d.]+))?'
     r'(?:\s+light=(\w+))?'
     r'(?:\s+box=([\d.]+)x([\d.]+))?'
+    r'(?:\s+(outline))?'
     r'(?:\s+size=([\d.]+))?')
 VEC_RE      = re.compile(r'mm2px\(Vec\(([\d.]+)f?,\s*([\d.]+)f?\)')
 ID_RE       = re.compile(r'(\w+)::(\w+)[,)]')
@@ -132,7 +135,9 @@ def parse_cpp(path):
             'box_h': float(g[10]) if g[10] else 14.0,
         }
         if g[11]:
-            elem_defs[eid]['size'] = float(g[11])
+            elem_defs[eid]['outline'] = True
+        if g[12]:
+            elem_defs[eid]['size'] = float(g[12])
         elem_order.append(eid)
 
     # Extract positions from C++ lines (skip SVG-only kinds). The enum's
@@ -236,6 +241,8 @@ def generate_block(layout):
         if e['kind'] in SVG_ONLY:
             size = (e.get('box_w', 14.0), e.get('box_h', 14.0))
             tail = f' box={size[0]:g}x{size[1]:g}' if e['kind'] == 'box' and size != (14.0, 14.0) else ''
+            if e['kind'] == 'box' and e.get('outline'):
+                tail += ' outline'
             if e['kind'] == 'label' and e.get('size'):
                 tail += f' size={e["size"]:g}'
             lines.append(
@@ -419,13 +426,21 @@ def regen_svg(layout, svg_path):
             bw, bh = el.get('box_w', 14.0), el.get('box_h', 14.0)
             bx = el['x'] - bw / 2
             by = el['y'] - bh / 2
-            lines.append(
-                f'  <rect x="{bx:.2f}" y="{by:.2f}" '
-                f'width="{bw}" height="{bh}" rx="1.5" fill="#e4e4e4"/>')
+            if el.get('outline'):
+                # a stroke centred on the edge would sit half outside it
+                sw = 0.35
+                lines.append(
+                    f'  <rect x="{bx + sw / 2:.3f}" y="{by + sw / 2:.3f}" '
+                    f'width="{bw - sw:.3f}" height="{bh - sw:.3f}" rx="1.5" '
+                    f'fill="none" stroke="#e4e4e4" stroke-width="{sw}"/>')
+            else:
+                lines.append(
+                    f'  <rect x="{bx:.2f}" y="{by:.2f}" '
+                    f'width="{bw}" height="{bh}" rx="1.5" fill="#e4e4e4"/>')
 
-    # detect which labels are inside a box (→ dark text)
+    # detect which labels are inside a filled box (→ dark text)
     boxes = [(e['x'], e['y'], e.get('box_w', 14.0), e.get('box_h', 14.0))
-             for e in elems if e['kind'] == 'box']
+             for e in elems if e['kind'] == 'box' and not e.get('outline')]
 
     def in_any_box(lx, ly):
         return any(abs(lx - bx) < bw / 2 + 0.5 and abs(ly - by) < bh / 2 + 0.5
