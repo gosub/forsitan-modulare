@@ -10,7 +10,7 @@ LDFLAGS += -L$(RACK_DIR) -lRack -Wl,-rpath,$(RACK_DIR)
 SMOKE_MODULES = draen rete ululo tabes lustro bulla perge vorax textor imber sylla \
                 guttur vespae quadrare vestigia antrum caligo raucus tundo \
                 cartilago scrupea viginti gradus materiae aether vates artifex \
-                radix olim nodi rubigo spira venefica
+                radix olim nodi rubigo spira venefica libella
 SMOKE_BINS = $(addprefix smoke_,$(SMOKE_MODULES))
 
 # Cross-module harnesses, run by `check` alongside the per-module ones.
@@ -175,6 +175,9 @@ vates_invariants: vates_invariants.cpp smoke_harness.hpp ../src/vates.cpp \
 
 smoke_%: smoke_%.cpp smoke_harness.hpp ../src/%.cpp ../src/forsitan.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+# libella's harness links a pellicula beside it.
+smoke_libella: ../src/pellicula.cpp ../src/pellicula_link.hpp
 
 # Not one module's harness: it exercises both users of src/imber/.
 smoke_oom: smoke_oom.cpp smoke_harness.hpp ../src/imber.cpp ../src/sylla.cpp \
