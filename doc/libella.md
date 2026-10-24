@@ -31,11 +31,15 @@ voice 8 hard right and the others evenly between.
 
 ### pan
 
-A polyphonic CV: channel 1 places voice 1, channel 2 voice 2, and so on,
-the same rule as pellicula's poly jacks. -5 V is left, +5 V right, 0 V the
-centre. **spread** scales it: at 50%, +5 V puts a voice half way to the
-right. A voice with no channel on the cable (voices 3 to 8 under a
-two-channel cable, say) is fanned by **spread** as if pan were unpatched.
+-5 V is left, +5 V right, 0 V the centre, and **spread** scales it: at
+50%, +5 V puts a voice half way to the right.
+
+A **mono** cable places every voice, each at the moment it is hit: a
+random voltage here sends every hit somewhere new. A **polyphonic** cable
+places voice 1 by channel 1, voice 2 by channel 2, and so on; a voice with
+no channel on it (voices 3 to 8 under a two-channel cable, say) is fanned
+by **spread** as if pan were unpatched. This is where libella parts from
+pellicula's own poly jacks, where a mono cable drives only voice 1.
 
 ## eoc
 

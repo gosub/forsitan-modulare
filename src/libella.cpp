@@ -6,9 +6,10 @@
 //   - a stereo mix, each voice panned with an equal-power law
 //   - pan is latched at every hit, like pellicula's sample and decay: a new
 //     position for the next hit, never a sweep across a ringing tail
-//   - PAN (poly, channel N -> voice N, +-5 V from left to right) is scaled
-//     by SPREAD; a voice with no channel is fanned out instead, voice 1 on
-//     the left to voice 8 on the right, SPREAD wide, as pavo does
+//   - PAN (+-5 V from left to right) is scaled by SPREAD. A mono cable
+//     places every voice, each at its own hit; a poly one voice N by channel
+//     N. A voice with no channel is fanned out instead, voice 1 on the left
+//     to voice 8 on the right, SPREAD wide, as pavo does
 //   - EOC (poly): a trigger when a voice ends, at the end of its sample or
 //     when its decay has fallen below -60 dB, whichever comes first; a choke
 //     ends it too, a retrigger does not. A gate while it sounds, from the menu
@@ -52,7 +53,7 @@ struct Libella : Module {
     Libella() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         configParam(SPREAD_PARAM, 0.f, 1.f, 0.5f, "Spread", "%", 0.f, 100.f);
-        configInput(PAN_INPUT, "Pan (poly: channel N -> voice N, -5 V left, +5 V right)");
+        configInput(PAN_INPUT, "Pan (-5 V left, +5 V right; mono: every voice, poly: channel N -> voice N)");
         configOutput(L_OUTPUT, "Left");
         configOutput(R_OUTPUT, "Right");
         configOutput(EOC_OUTPUT, "End of each voice (poly)");
@@ -69,8 +70,10 @@ struct Libella : Module {
     float position(int v) {
         float spread = params[SPREAD_PARAM].getValue();
         Input& pan = inputs[PAN_INPUT];
-        if (pan.isConnected() && v < pan.getChannels())
-            return spread * clamp(pan.getVoltage(v) / 10.f, -0.5f, 0.5f);
+        int n = pan.getChannels();
+        // a mono cable places every voice, a poly one voice N by channel N
+        if (n == 1 || v < n)
+            return spread * clamp(pan.getPolyVoltage(v) / 10.f, -0.5f, 0.5f);
         return spread * ((float)v / (kVoices - 1) - 0.5f);
     }
 

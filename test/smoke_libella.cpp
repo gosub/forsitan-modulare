@@ -6,8 +6,8 @@
 // pellicula plays a synthetic kit of DC samples, so a voice's level is
 // known exactly. Checked: alone, libella is silent; SPREAD at 0 centres
 // every voice at -3 dB a side; unpatched, SPREAD fans voice 1 hard left and
-// voice 8 hard right; PAN moves a voice and SPREAD scales it; a voice past
-// PAN's channels is fanned; pan is latched at the hit; EOC fires at the end
+// voice 8 hard right; PAN moves a voice and SPREAD scales it; a mono PAN
+// moves every voice; a voice past a poly PAN's channels is fanned; pan is latched at the hit; EOC fires at the end
 // of the sample, and earlier when the decay falls below -60 dB; a retrigger
 // does not fire it and a choke does; the gate mode is high while the voice
 // sounds; ENV is 10 V at the hit and falls; the menu survives a save.
@@ -142,6 +142,13 @@ static void testPanCv() {
     f.hit(7);
     f.run(0.01f);
     report(MOD, "pan_past_channels_fanned", f.L(), near(f.L(), 0.f) && near(f.R(), 5.f));
+    // one channel: every voice follows it
+    Rig m;
+    m.spread(1.f);
+    m.pan(1, 0, -5.f);
+    m.hit(7);
+    m.run(0.01f);
+    report(MOD, "pan_mono_every_voice", m.R(), near(m.L(), 5.f) && near(m.R(), 0.f));
 }
 
 static void testLatch() {
