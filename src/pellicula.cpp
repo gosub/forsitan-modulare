@@ -9,6 +9,7 @@
 //     plus 8 mono jacks; a mono jack overrides its voice's poly channel
 //   - per-voice outs, a poly out (8 channels) and a summed mix out
 //   - 12-bit playback grit (context menu toggle) and per-voice choke groups
+//   - a libella expander on the right gets every voice (src/libella.cpp)
 //
 // No samples are bundled. The user points the module at a global "kits folder"
 // (saved plugin-wide); each immediate subfolder is a kit of up to 64 .wav files,
@@ -28,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include "sampler/kitloader.hpp"
+#include "pellicula_link.hpp"
 
 #include <thread>
 #include <atomic>
@@ -94,6 +96,7 @@ struct Pellicula : Module {
     int   chokeGroup[kNumVoices] = {0};   // 0 = none, 1..8 = group id
     bool  crush12 = true;                 // 12-bit playback grit
     float lightEnv[kNumVoices] = {0.f};
+    uint32_t hits[kNumVoices] = {0};      // voice starts, for libella
 
     // kit loading (background thread → glitch-free swap into `bank`)
     std::shared_ptr<Kit> bank;           // current kit (audio thread reads)
@@ -226,6 +229,7 @@ struct Pellicula : Module {
         vo.pos    = 0.0;
         vo.env    = 1.f;
         vo.active = true;
+        hits[v]++;
     }
 
     void process(const ProcessArgs& args) override {
@@ -240,6 +244,7 @@ struct Pellicula : Module {
         }
 
         float mix = 0.f;
+        pellicula_link::Frame link;
         for (int v = 0; v < kNumVoices; ++v) {
             // ── trigger sources: mono jack / poly channel / manual button ──
             float trigV = 0.f;
@@ -292,6 +297,10 @@ struct Pellicula : Module {
             outputs[VOICE_OUTPUT + v].setVoltage(out);
             outputs[POLY_OUTPUT].setVoltage(out, v);
             mix += out;
+            link.out[v]    = out;
+            link.env[v]    = vo.active ? vo.env : 0.f;
+            link.active[v] = vo.active;
+            link.hits[v]   = hits[v];
 
             // activity LED (fast attack, slow release)
             float a = std::fabs(out) * 0.2f;
@@ -301,6 +310,12 @@ struct Pellicula : Module {
 
         outputs[POLY_OUTPUT].setChannels(kNumVoices);
         outputs[MIX_OUTPUT].setVoltage(clamp(mix, -10.f, 10.f));
+
+        Module* ex = rightExpander.module;
+        if (ex && ex->model == modelLibella) {
+            *(pellicula_link::Frame*)ex->leftExpander.producerMessage = link;
+            ex->leftExpander.requestMessageFlip();
+        }
     }
 
     json_t* dataToJson() override {
