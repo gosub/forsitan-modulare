@@ -50,3 +50,4 @@ extern Model* modelNodi;
 extern Model* modelRubigo;
 extern Model* modelSpira;
 extern Model* modelVenefica;
+extern Model* modelLibella;

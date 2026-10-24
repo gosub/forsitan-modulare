@@ -476,6 +476,18 @@
         "Effect",
         "Noise"
       ]
+    },
+    {
+      "slug": "libella",
+      "name": "libella",
+      "description": "pellicula's expander: a stereo mix with per-hit pan, plus each voice's end and envelope as poly CV.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.0/doc/libella.md",
+      "tags": [
+        "Mixer",
+        "Panning",
+        "Polyphonic",
+        "Expander"
+      ]
     }
   ]
 }
