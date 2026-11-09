@@ -474,7 +474,6 @@
         "Oscillator",
         "Filter",
         "Effect",
-        "Hardware clone",
         "Noise"
       ]
     }
