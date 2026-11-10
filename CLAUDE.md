@@ -222,12 +222,14 @@ cd ~/dl/audio/rack && HOME=/home/gg/dl/audio/rackhome/ ./Rack   # run Rack
 
 ## Module architecture
 
-These are **independent modules** - there is no shared base class or expander
-chain. Each module is a self-contained `src/<name>.cpp`:
+These are **independent modules** - there is no shared base class across
+the collection. Each module is a self-contained `src/<name>.cpp`:
 
 - `src/forsitan.hpp` declares `extern Model*` for each module.
 - `src/forsitan.cpp` calls `p->addModel(...)` for each one in `init()`.
 - `src/callback_button.hpp` is a small shared widget helper.
+
+Expanders are pairs (pellicula + libella).
 
 | slug | description | width |
 |------|-------------|-------|
