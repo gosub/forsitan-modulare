@@ -25,18 +25,35 @@ def _f(s):
     return float(s.rstrip('f'))
 
 
+def _const(src, name):
+    """The value of an integer constant, `static const int kNumVoices = 8;`."""
+    if name.isdigit():
+        return int(name)
+    m = re.search(r'(?:constexpr|const)\s+(?:int|size_t|unsigned)\s+' + name + r'\s*=\s*(\d+)', src)
+    if not m:
+        raise ValueError('ENUMS count %r: no integer constant of that name' % name)
+    return int(m.group(1))
+
+
 def _enum(src, name, end):
+    """The enum's ids in order as (index, NAME). ENUMS(NAME, N) takes N ids
+    and names them NAME_1 .. NAME_N (TRIG_INPUT -> TRIG_1_INPUT), so the
+    entries after it keep their real index."""
     m = re.search(r'enum\s+' + name + r'\s*\{(.*?)' + end, src, re.S)
     if not m:
         return []
-    out = []
-    # one name a line, or several on one (`enum OutputId { OUT, OUTPUTS_LEN };`)
-    for line in m.group(1).splitlines():
-        line = re.sub(r'//.*', '', line)
-        for name in line.split(','):
-            name = name.strip()
-            if re.fullmatch(r'[A-Z0-9_]+', name):
-                out.append(name)
+    body = re.sub(r'//.*', '', m.group(1))
+    out, i = [], 0      # (index, NAME, the ENUMS base or NAME)
+    for t in re.finditer(r'ENUMS\(\s*([A-Z][A-Z0-9_]*)\s*,\s*(\w+)\s*\)|\b([A-Z][A-Z0-9_]*)\b', body):
+        if t.group(1):
+            base, n = t.group(1), _const(src, t.group(2))
+            head, _, suffix = base.rpartition('_')
+            for k in range(n):
+                out.append((i, '%s_%d_%s' % (head, k + 1, suffix) if head else '%s_%d' % (base, k + 1), base))
+                i += 1
+        else:
+            out.append((i, t.group(3), t.group(3)))
+            i += 1
     return out
 
 
@@ -50,6 +67,7 @@ class Control:
         self.index, self.name = index, name
         self.lo, self.hi, self.default = lo, hi, default
         self.label, self.choices = label, choices or []
+        self.known = False      # a config call was found for it
 
     def value(self, token):
         """Resolve one scene token to a raw param value. A switch or a
@@ -78,14 +96,30 @@ class ModSpec:
         self.slug = slug
         self.params, self.inputs, self.outputs = {}, {}, {}
 
-        for i, n in enumerate(_enum(src, 'ParamId', 'PARAMS_LEN')):
-            self.params[_alias(n, 'PARAM')] = Control(i, n)
-        for i, n in enumerate(_enum(src, 'InputId', 'INPUTS_LEN')):
+        self.groups = {}       # ENUMS base -> its controls, for a config in a loop
+        for i, n, base in _enum(src, 'ParamId', 'PARAMS_LEN'):
+            c = Control(i, n)
+            self.params[_alias(n, 'PARAM')] = c
+            self.groups.setdefault(base, []).append(c)
+        for i, n, _ in _enum(src, 'InputId', 'INPUTS_LEN'):
             self.inputs[_alias(n, 'INPUT')] = i
-        for i, n in enumerate(_enum(src, 'OutputId', 'OUTPUTS_LEN')):
+        for i, n, _ in _enum(src, 'OutputId', 'OUTPUTS_LEN'):
             self.outputs[_alias(n, 'OUTPUT')] = i
 
         by_enum = {c.name: c for c in self.params.values()}
+
+        # a config in a loop, `configParam(DECAY_PARAM + v, 0.f, 1.f, 1.f, ...)`,
+        # sets every control of the ENUMS group when its numbers are literal;
+        # one whose default is an expression stays unknown, and an unknown
+        # default is left out of the patch so the module's own applies
+        for m in re.finditer(r'configParam\w*(?:<\w+>)?\s*\(\s*([A-Z0-9_]+)\s*\+\s*\w+\s*,\s*' + NUM +
+                             r'\s*,\s*' + NUM + r'\s*,\s*' + NUM + r'\s*,', src):
+            for c in self.groups.get(m.group(1), []):
+                c.lo, c.hi, c.default = _f(m.group(2)), _f(m.group(3)), _f(m.group(4))
+                c.known = True
+        for m in re.finditer(r'configButton\s*\(\s*([A-Z0-9_]+)\s*\+\s*\w+\s*,', src):
+            for c in self.groups.get(m.group(1), []):
+                c.lo, c.hi, c.default, c.known = 0.0, 1.0, 0.0, True
 
         # configParam<SomeQuantity>(...) is the same call with a display type
         for m in re.finditer(r'configParam\w*(?:<\w+>)?\s*\(\s*([A-Z0-9_]+)\s*,\s*' + NUM +
@@ -94,6 +128,7 @@ class ModSpec:
             c = by_enum.get(m.group(1))
             if c:
                 c.lo, c.hi, c.default, c.label = _f(m.group(2)), _f(m.group(3)), _f(m.group(4)), m.group(5)
+                c.known = True
 
         # configSwitch<SomeQuantity>(...) likewise
         for m in re.finditer(r'configSwitch(?:<\w+>)?\s*\(\s*([A-Z0-9_]+)\s*,\s*' + NUM +
@@ -102,15 +137,17 @@ class ModSpec:
             c = by_enum.get(m.group(1))
             if c:
                 c.lo, c.hi, c.default, c.label = _f(m.group(2)), _f(m.group(3)), _f(m.group(4)), m.group(5)
+                c.known = True
                 c.choices = re.findall(r'"([^"]*)"', m.group(6))
 
         for m in re.finditer(r'configButton\s*\(\s*([A-Z0-9_]+)\s*,\s*"([^"]*)"', src):
             c = by_enum.get(m.group(1))
             if c:
                 c.lo, c.hi, c.default, c.label = 0.0, 1.0, 0.0, m.group(2)
+                c.known = True
 
     def defaults(self):
-        return {c.index: c.default for c in self.params.values()}
+        return {c.index: c.default for c in self.params.values() if c.known}
 
     def param(self, name):
         key = name.strip().lower().replace(' ', '_').replace('-', '_')

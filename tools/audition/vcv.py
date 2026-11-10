@@ -162,7 +162,7 @@ class Surface:
             m = modspec.load(model, REPO)
             s.inputs = sorted((i, n) for n, i in m.inputs.items())
             s.outputs = sorted((i, n) for n, i in m.outputs.items())
-            s.knobs = [Knob(c.index, n, c.lo, c.hi, c.default, c.choices)
+            s.knobs = [Knob(c.index, n, c.lo, c.hi, c.default if c.known else None, c.choices)
                        for n, c in sorted(m.params.items(), key=lambda kv: kv[1].index)]
         else:
             d = portmap().get(spec)
@@ -284,7 +284,8 @@ class Module:
     def __init__(self, patch, spec, mid):
         self.patch, self.spec, self.id = patch, spec, mid
         self.surface = Surface.of(spec)
-        self.params = {k.index: k.default for k in self.surface.knobs}
+        # a knob whose default modspec could not read is left to the module
+        self.params = {k.index: k.default for k in self.surface.knobs if k.default is not None}
         self.data = None
         self.beside = None      # the module this one expands, see Patch.module
 
