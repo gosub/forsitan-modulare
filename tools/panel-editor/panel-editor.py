@@ -77,7 +77,7 @@ LAYOUT_HEAD_RE = re.compile(
 # A box may carry `box=WxH` to override the default 14x14 badge, for panels
 # whose output row is too wide to wrap each jack in its own badge (quadrare),
 # and `outline` to draw it as a light frame, unfilled, around a group that
-# is not an output; the labels in it stay light.
+# is not an output (a group of inputs); the labels in it stay light.
 # A label may carry `size=` for a cap height other than 2.2 mm, down to the
 # 2.0 mm floor: spira's switch labels, set in a column beside the switch.
 # A logo may carry `upright` to stand on its short side, as on the panels too
