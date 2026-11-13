@@ -36,10 +36,10 @@ There are two ways to play the buffer back:
 | row | contents |
 |---|---|
 | top | the display: the buffer, H above the line in yellow, P below in blue, a tick for every hit found, the loop, the heads with their direction, and a status line with the tempo found |
-| first | **in L**, **in R**, **rec** (button) and its **rec** jack, **clear**; the **free / beat** switch; the analysis knobs **h len**, **p len**, **bias**, **sens**, **hit** |
-| second | **stretch**, loop **start** and **end**, **freeze** and **rev**, **pitch**, the **tails** switch, the **clock** jack, the levels **h** and **p** |
-| third | under each knob or button its CV or gate input; **pos** and **reset** |
-| bottom | outputs **h**, **p** and **mix** as L / R pairs, then **pos**, **eoc** and **hit** |
+| first | **in L**, **in R**, **rec** (button) and its **rec** jack, **clear**; the **free / beat** switch; the analysis on trimpots, the separation (**h len**, **p len**, **bias**) above the slices (**sens**, **hold**, **hit**, **quant**), and the **onset / grid** switch |
+| second | **stretch**, loop **start** and **end**, **freeze** and **rev**, **pitch**, the **tails** switch, the **clock** and **trig** jacks, the levels **hrmn** and **perc** |
+| third | under each knob or button its CV or gate input; **pos**, **reset** under **clock**, **slot** under **trig** |
+| bottom | outputs **pos**, **eoc** and **hit**, then **hrmn**, **perc** and **mix** as L / R pairs |
 
 ## Getting a sound in
 
@@ -72,10 +72,14 @@ second after the knob stops moving.
 | **p len** | 100 Hz to 4 kHz, default 500 Hz: how wide a sound must spread across the spectrum to count as percussive. Wider, and only the broadest noise goes to P |
 | **bias** | -1 to +1: below 0 more goes to H, above 0 more to P. A gentle control: on a steady tone it moves a few percent |
 | **sens** | 0 to 100%, default 50%: how sharp an attack must be to count as a hit. Low, only the clear hits; high, ghost notes too |
+| **hold** | 10 to 500 ms, default 30 ms: after a hit, no other within this long. Up, a flam or a rattle counts as one hit |
 | **hit** | 10 to 200 ms, default 60 ms: the longest a hit lasts. A hit ends when its noisy part has fallen 12 dB, or at this length, whichever is first |
+| **quant** | 0 to 100%: in BEAT, how far each hit is moved towards the grid (below). At 100% a loosely played loop plays tight; the hits are still cut where they were played |
+| **onset / grid** | where the buffer is cut: at the hits found, or on a fixed grid of the buffer's beats in steps (1/16 by default, **Slices > Grid** in the menu). On the grid **sens**, **hold** and **quant** do nothing |
 
-H + P always add up to the original. **sens** and **hit** only find the hits
-again, which takes a few milliseconds rather than a new separation.
+H + P always add up to the original. **sens**, **hold**, **hit**, **quant** and
+the switch only find the hits again, which takes a few milliseconds rather than
+a new separation.
 
 The display's status line shows the tempo found and the beats in the buffer
 (the tempo is rounded so the buffer holds whole beats).
@@ -144,6 +148,25 @@ themselves; then the hits are cut short, with a fade, to keep the tempo.
 
 A buffer with no attacks (a drone) plays in BEAT as one long tail, as in FREE.
 
+### Slots
+
+Each piece between two cuts is a **slot**. Patch **trig** and playback stops
+and waits: every trigger plays the slot **slot** points at, at the current
+stretch, pitch and tails. A new trigger cuts the slot playing with a 1 ms
+fade. **Slices > SLOT input** in the menu says how the voltage picks a slot:
+
+- **0..10 V across the slots**: the whole range spread over them, handy from
+  a sequencer or an LFO;
+- **1/12 V per slot**: 0 V is the first, each semitone the next, handy from
+  a keyboard.
+
+**Slices > TRIG plays** says what a trigger does: **One-shot** plays the slot
+and stops, **Gate** plays while the gate is high (at most the slot), **Thru**
+plays the slot and goes on into the next ones.
+
+In FREE a trigger sends both heads to the start of the slot and they go on
+from there.
+
 ## Clock
 
 Patch a clock into **clock** and the loop lasts its beats at the clock's
@@ -176,12 +199,12 @@ though a pure tone in P does not land exactly on the new pitch.
 
 | control / jack | function |
 |---|---|
-| **h**, **p** | the level of each part in **mix**, 0 to 200%, each with 0-10 V CV added (10 V = +100%) |
-| **h**, **p** outputs | each part alone, L and R (the levels only set **mix**). A mono buffer comes out of both |
+| **hrmn**, **perc** | the level of each part in **mix**, 0 to 200%, each with 0-10 V CV added (10 V = +100%) |
+| **hrmn**, **perc** outputs | each part alone, L and R (the levels only set **mix**). A mono buffer comes out of both |
 | **mix** | the two parts summed by the level knobs |
 | **pos** | two channels: where the H and P heads are in the loop, 0-10 V |
 | **eoc** | two channels: a 1 ms trigger when each head wraps or reaches its end |
-| **hit** | a 1 ms trigger at every hit played: in BEAT as each hit starts, in FREE as the H head passes an attack |
+| **hit** | a 1 ms trigger at every hit played: in BEAT as each hit starts (a triggered slot too), in FREE as the H head passes an attack |
 
 ## The menu
 
@@ -197,6 +220,7 @@ though a pure tone in P does not land exactly on the new pitch.
 | **Analysis** | **FFT size** 2048 / 4096 / 8192: larger separates tones better and smears time more. **Stereo mask** Linked (from the mid; the stereo image stays put) or Independent |
 | **Stretch engine** | **PV window** 2048 / 4096 / 8192: larger is smoother on long stretches, smeared on attacks. **PV phase**: Phase locked (default, the cleanest), Standard (phasier), Random (every frame new phases: at 32x and 8192, a still cloud). **Stereo phase** Linked keeps the stereo image, Independent lets it wander. **OLA window** 256 / 512 / 1024 for P: shorter keeps hits sharp and tails grainy. **OLA jitter** Off / Low / High: scatters the grains, breaking up repetition at long stretches and in freeze. **OLA reverse grains** (FREE): On, backwards like a tape; Off, the order runs backwards but each grain forwards, so the hits stay recognizable. **Pitch quantize** to semitones |
 | **Playback** | **Loop mode**: Independent (each head wraps by itself), Sync to H (when H wraps, P starts over), One-shot (playback stops at the end). **One-shot end**: Silence or Hold (keeps sounding the last moment) |
+| **Slices** | **Grid** 1/4, 1/8, 1/16 (default), 1/32: the grid **grid** cuts on and **quant** pulls towards. **SLOT input** and **TRIG plays**, see Slots |
 | **Clock** | **Pulses per beat** 1 / 2 / 4 / 24. **Loop beats** Auto (from the tempo found) or 1 to 32 |
 
 ## Files and patches

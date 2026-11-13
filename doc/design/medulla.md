@@ -51,7 +51,7 @@ Transitions:
 - REC start: EMPTY/READY → RECORDING.
 - REC stop or the maximum length reached: RECORDING → ANALYZING.
 - LOAD: any state but RECORDING → LOADING → ANALYZING. A LOAD during RECORDING is ignored.
-- An analysis parameter changed in READY: 500 ms debounce, then ANALYZING. An analysis in progress is cancelled and restarted. If only SENS or HIT changed, only the attacks are recomputed (a few ms).
+- An analysis parameter changed in READY: 500 ms debounce, then ANALYZING. An analysis in progress is cancelled and restarted. If only the slicing changed (SENS, HOLD, HIT, QUANT, the onset/grid switch, the grid), only the hits are recomputed (a few ms), on the same components.
 - End of analysis: atomic swap of the buffers → READY. The heads keep their relative position (fraction of the loop).
 - CLEAR: → EMPTY.
 
@@ -92,7 +92,7 @@ Property: H + P = original by construction (measured −193 dB).
 
 ### 6.3 Progress, and parameters without CV
 
-The worker updates a `std::atomic<float> progress` (0..1) that the display reads. H LEN, P LEN, BIAS, SENS, HIT and the menu's analysis options have no CV inputs: every change needs an offline analysis.
+The worker updates a `std::atomic<float> progress` (0..1) that the display reads. H LEN, P LEN, BIAS, SENS, HOLD, HIT, QUANT, the onset/grid switch and the menu's analysis options have no CV inputs: every change needs an offline analysis (of the hits only, for the slicing ones). They are trimpots: set once, then left alone.
 
 ### 6.4 Stereo
 
@@ -106,10 +106,13 @@ Computed after the HPSS, on the mid of the original and on the P component.
 
 1. **Novelty function**: STFT, Hann 1024, hop 128 (2.7 ms at 48 kHz). Spectral flux on compressed magnitudes, `Σ_k max(0, log(1 + 100|X_t|) − log(1 + 100|X_{t−1}|))`, normalised to its maximum (taken over the frames after the first: frame 0 is measured against silence and would dwarf the rest).
 2. **Adaptive threshold**: moving median of the novelty over ±50 ms plus an offset δ. SENS (0..1, default 0.5) maps δ from 0.30 (few hits, only the sharp ones) to 0.02 (ghost notes too).
-3. **Peaks**: local maxima above the threshold, at least 30 ms apart (on a tie, the higher one wins).
+3. **Peaks**: local maxima above the threshold, at least HOLD apart (10..500 ms, default 30 ms; the higher one wins). HOLD merges flams and rattles into one hit.
 4. **Position to the sample**: within ±4 hops of the point a quarter window after the peak's frame (where the Hann window rises fastest, so where the flux peaks for an attack), the point where the energy of the next millisecond most exceeds that of the last one, measured on the signal's first difference (on the raw signal a low tone under the hit, a kick's tail, swings the ratio with its own phase). The attack is moved 1 ms earlier (pre-roll) so the copied hit holds its whole front.
 5. **Hit length**: from the attack until the envelope of P (smoothed 5 ms) falls 12 dB below its local peak; at least 10 ms, at most HIT (10..200 ms, default 60 ms), never past the next attack minus 2 ms.
 6. **Source bpm**: from the autocorrelation of the novelty function over the whole buffer, peak between 60 and 180 bpm with a mild preference for 120, refined by parabolic interpolation. It gives the buffer's beat count, `beats = round(duration · bpm / 60)`, rounded to the nearest power of 2 if within 10%, and the bpm is restated from it. The display shows it.
+
+7. **Grid** (the onset/grid switch on grid): the buffer is cut on its beats (6) in steps of the menu's `Grid` (1/4, 1/8, 1/16 default, 1/32), from its start; each grid line is a slice whose hit is whatever starts there (its length as in 5). SENS, HOLD and QUANT play no part.
+8. **Quantization** (QUANT, 0..1, on onsets): each hit keeps where it is cut, but its place on the timeline, its **target**, moves from the attack towards the nearest grid line by QUANT: `t = o + QUANT · (grid(o) − o)`. Targets stay in order, at least 1 ms apart. At 1 a loosely played loop plays on the grid; at 0 the targets are the attacks.
 
 Cost: one small STFT and a few linear scans, a few ms for a minute.
 
@@ -190,16 +193,16 @@ MODE switch on the panel: **FREE** / **BEAT**. While the hits are not yet comput
 
 The loop [s, e) is divided into segments by the hits it holds: the boundaries are s, every attack o_i in (s, e), and e. A segment that starts on an attack has a **hit** (length h_i, 6.5) followed by its **tail**; the first segment, if s is not an attack, is all tail.
 
-With source length `L_i` and factor α, the segment lasts `L_i · α` at the output: every attack falls exactly on `s + (o_i − s) · α`, the scaled grid, and the groove is kept. Inside the segment:
+Each segment has a source span `[o_i, o_{i+1})` and a timeline span `[t_i, t_{i+1})`, from the targets (6.5; the same as the source without QUANT). With factor α the segment lasts `(t_{i+1} − t_i) · α` at the output: every attack falls exactly on `s + (t_i − s) · α`, the scaled grid, and the groove is kept, or straightened by QUANT. With `L_i = o_{i+1} − o_i` the source length and `D_i = (t_{i+1} − t_i) · α` the output length, inside the segment:
 
-- **hit**: the first `min(h_i, L_i·α − 2 ms)` output samples are the hit copied sample for sample (`source = o_i + u`, with u the output sample counted from the start of the segment);
-- **tail**: the rest. The source tail `[o_i + h_i, o_i + L_i)` fills the remaining output with the local factor `d_i = (L_i·α − h_i) / (L_i − h_i)`.
+- **hit**: the first `min(h_i, D_i − 2 ms)` output samples are the hit copied sample for sample (`source = o_i + u`, with u the output sample counted from the start of the segment);
+- **tail**: the rest. The source tail `[o_i + h_i, o_i + L_i)` fills the remaining output with the local factor `d_i = (D_i − h_i) / (L_i − h_i)`.
 
 If α is so small that the segment's output is shorter than its hit, the hit is cut with a 2 ms fade: the speed asked for wins over keeping the hit whole.
 
 ### 8.2 The cursor
 
-The playback state is a cursor (segment i, sample u). Every sample u += 1; when u reaches `L_i·α` (recomputed every sample, so STRETCH and CLOCK can be modulated) it moves to the next segment. The current source position `p(i, u)` comes from the map. The loop closes as in FREE (`Loop mode`: Independent and Sync to H are the same here, One-shot stops on the last segment).
+The playback state is a cursor (segment i, sample u). Every sample u += 1; when u reaches `D_i` (recomputed every sample, so STRETCH and CLOCK can be modulated) it moves to the next segment. The current source position `p(i, u)` comes from the map. The loop closes as in FREE (`Loop mode`: Independent and Sync to H are the same here, One-shot stops on the last segment).
 
 ### 8.3 The tails: Stretch or Natural
 
@@ -230,6 +233,16 @@ Example: TAILS on H with a drum loop slowed down: the ring of the toms and the k
 ### 8.6 The HIT output
 
 A 1 ms trigger at every hit played: in BEAT at the start of every segment that begins on an attack; in FREE when the H head passes an attack. Useful to play something else on the loop's hits.
+
+### 8.7 Slots from TRIG
+
+Every segment of the loop is a **slot**. With TRIG patched the cursor waits, silent, and a trigger plays one slot:
+
+- **Which**: from the SLOT input, by the menu `SLOT input`: **0..10 V across the slots** (default; `floor(V/10 · n)`) or **1/12 V per slot** (`round(V · 12)`, 0 V the first). Clamped to the slots there are.
+- **How**, menu `TRIG plays`: **One-shot** (default: the slot, then silence, with a 2 ms fade at its end and an EOC), **Gate** (while TRIG is high, at most the slot), **Thru** (the slot, then on through the loop as in BEAT).
+- A trigger while a slot sounds fades it out over 1 ms first, then jumps. The engines are primed on the new slot (8.4) so its stretched tail starts complete.
+- The slot plays at the current stretch, pitch and TAILS. HIT fires as it starts.
+- In FREE a trigger sends both heads to the slot's source start; they go on from there.
 
 ## 9. CLOCK
 
@@ -297,13 +310,16 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
   "oneShotEnd": "silence",
   "clockPpqn": 1,
   "loopBeats": 0,
+  "gridDiv": 4,
+  "slotSelect": "spread",
+  "trigMode": "oneshot",
   "freezeLatch": false,
   "reverseLatch": false,
   "renderStems": false
 }
 ```
 
-`loopBeats` 0 = Auto. MODE and TAILS are panel parameters, saved by Rack.
+`loopBeats` 0 = Auto. `gridDiv` is grid steps per beat (1, 2, 4, 8). `slotSelect` is `spread` or `semitone`, `trigMode` `oneshot`, `gate` or `thru`. MODE, TAILS and the onset/grid switch are panel parameters, saved by Rack.
 
 ## 13. Memory and limits
 
@@ -318,21 +334,26 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
 | Row | Contents |
 |---|---|
 | display | waveform, H and P overlaid, hit markers, loop, heads (one in BEAT); state, source bpm and beats, file name |
-| 1 | IN L, IN R, REC (button) and REC (jack), CLEAR · MODE (free / beat) · H LEN, P LEN, BIAS · SENS, HIT |
-| 2 | STRETCH, START, END, FREEZE, REV, PITCH · TAILS (h / h+p / p) · CLOCK · LEVEL H, LEVEL P |
-| 3 | the CVs under their knobs, the gates under FREEZE and REV, RESET under CLOCK and POS beside it |
-| outputs | H L/R · P L/R · MIX L/R · POS, EOC, HIT |
+| 1 | IN L, IN R, REC (button) and REC (jack), CLEAR · MODE (free / beat) · on trimpots, two rows: H LEN, P LEN, BIAS above SENS, HOLD, HIT, QUANT · the onset / grid switch |
+| 2 | STRETCH, START, END, FREEZE, REV, PITCH · TAILS (h / h+p / p, its labels beside it) · CLOCK, TRIG · HRMN, PERC levels |
+| 3 | the CVs under their knobs, the gates under FREEZE and REV, POS, RESET under CLOCK, SLOT under TRIG |
+| outputs | POS, EOC, HIT · HRMN L/R · PERC L/R · MIX L/R |
+
+The analysis controls are trimpots with 2.0 mm labels (the smallest the panel rules allow): they are set once per buffer, and take half the room of a knob.
 
 | Control | Type | Range | Default | CV |
 |---|---|---|---|---|
 | REC | button with LED | | | REC |
 | CLEAR | button | | | no |
 | MODE | 2-position switch | Free / Beat | Free | no |
-| H LEN | knob | 50..1000 ms | 200 ms | no |
-| P LEN | knob | 100..4000 Hz | 500 Hz | no |
-| BIAS | knob | −1..+1 | 0 | no |
-| SENS | knob | 0..1 | 0.5 | no |
-| HIT | knob | 10..200 ms | 60 ms | no |
+| H LEN | trimpot | 50..1000 ms | 200 ms | no |
+| P LEN | trimpot | 100..4000 Hz | 500 Hz | no |
+| BIAS | trimpot | −1..+1 | 0 | no |
+| SENS | trimpot | 0..1 | 0.5 | no |
+| HOLD | trimpot | 10..500 ms | 30 ms | no |
+| HIT | trimpot | 10..200 ms | 60 ms | no |
+| QUANT | trimpot | 0..1 | 0 | no |
+| onset / grid | 2-position switch | Onset / Grid | Onset | no |
 | STRETCH | knob, log | 1/8x..32x | 1x | yes, 1 V/oct |
 | LOOP START | knob | 0..1 | 0 | yes |
 | LOOP END | knob | 0..1 | 1 | yes |
@@ -342,7 +363,7 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
 | TAILS | 3-position switch | H / H+P / P | H+P | no |
 | LEVEL H, LEVEL P | knob | 0..2 | 1 | yes |
 
-Inputs: IN L, IN R, REC, RESET, FREEZE, REVERSE, PITCH, POS, STRETCH, LOOP START, LOOP END, CLOCK, LEVEL H, LEVEL P. Outputs: H L/R, P L/R, MIX L/R, POS (2 channels), EOC (2 channels), HIT.
+Inputs: IN L, IN R, REC, RESET, FREEZE, REVERSE, PITCH, POS, STRETCH, LOOP START, LOOP END, CLOCK, TRIG, SLOT, LEVEL H, LEVEL P. Outputs: POS (2 channels), EOC (2 channels), HIT, H L/R, P L/R, MIX L/R.
 
 ## 15. Context menu
 
@@ -372,6 +393,10 @@ Stretch engine
 Playback
   Loop mode           Independent / Sync to H / One-shot
   One-shot end        Silence / Hold
+Slices
+  Grid                1/4 / 1/8 / 1/16 / 1/32
+  SLOT input          0..10 V across the slots / 1/12 V per slot
+  TRIG plays          One-shot / Gate / Thru
 Clock
   Pulses per beat     1 / 2 / 4 / 24
   Loop beats          Auto / 1 / 2 / 4 / 8 / 16 / 32
@@ -406,8 +431,14 @@ Clock
 15. **BEAT, Natural**: with TAILS on H and α = 2, P after its natural tail is silent until the next hit.
 16. **BEAT, seams**: no click at the hit/tail joins on a test loop (the second difference within 2x that of the material).
 17. **CLOCK**: with a 120 bpm clock and a 4-beat loop at 100 bpm, the loop lasts 2.000 s (±1 ms) and locks back on at every turn.
+18. **HOLD**: pairs of hits 15 ms apart count as two at HOLD 10 ms and as one at HOLD 30 ms.
+19. **Grid**: 8 beats in sixteenths cut into 32 slots exactly on the grid.
+20. **QUANT**: on a loop played ±8 ms loose, at 100% every hit plays within 1 sample of its grid line (scaled by α); at 50% halfway.
+21. **Slots**: one-shot, gate and thru are silent before the trigger, play the slot's hit as the input (< −60 dB), then are silent (one-shot after the slot, gate after the gate) or go on into the next slot (thru). Retriggers every 90 ms cycling slots: no second difference beyond the loop's own.
 
 ## 18. Open questions
 
 - Formant preservation in the pitch shift of H.
+- Warp markers to drag by hand on the display (Ableton's warp markers), to move a hit's target freely; QUANT covers the common case for now. They need a display that zooms horizontally (at 140 mm for 60 s a millimetre is 0.4 s), and markers saved with the patch and tied to the file.
+- Filling slowed-down natural tails by looping them (forward or back and forth) and a fade per slice, after Ableton's Beats mode.
 - In BEAT, pitch on the hits too (by resampling them), as an option.
