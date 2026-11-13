@@ -1,0 +1,1634 @@
+// medulla.cpp - VCV Rack 2 module
+// medulla (Latin: "marrow, pith, the inmost part") takes the tonal core of a
+// sound out of its noisy rind. It records or loads up to 60 s of audio,
+// separates it offline into a harmonic part (H), a percussive/noisy part (P)
+// and what is neither (R), and plays the three back with stretch, direction
+// and pitch of their own: a phase vocoder for H, an overlap-add for P and R.
+// DELTA pulls the two stretches apart, so the body of a sound and its grain
+// can drift out of step with each other.
+//
+// doc/design/medulla.md is the specification. The engine lives in
+// src/medulla/ (hpss.hpp the analysis, engine.hpp the playback), free of
+// Rack, and test/medulla_probe measures it.
+//
+// Threads: process() records, swaps buffers and plays; it never allocates,
+// frees or locks. One worker thread per instance does everything else (load,
+// analyse, save, export, resample) and is the only thread that frees a
+// buffer: what the audio thread lets go of goes back to it through atomic
+// slots. The display reads an overview the worker draws up under a mutex the
+// audio thread never takes.
+
+#include "forsitan.hpp"
+#include "medulla/engine.hpp"
+#include "medulla/hpss.hpp"
+
+#include <osdialog.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+// dr_libs (public domain / MIT-0), compiled here and nowhere else: see
+// src/medulla/dr/SOURCES.md
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
+#define DR_WAV_IMPLEMENTATION
+#include "medulla/dr/dr_wav.h"
+#define DR_FLAC_IMPLEMENTATION
+#include "medulla/dr/dr_flac.h"
+#define DR_MP3_IMPLEMENTATION
+#include "medulla/dr/dr_mp3.h"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+namespace medulla {
+
+const float kVolts = 5.f;              // a full-scale file sample, in volts
+const long kMinLength = PhaseVocoder::kMaxN;   // shorter buffers are refused
+const float kDebounce = 0.5f;          // s, analysis knobs settle before a new analysis
+const float kTruncatedShow = 4.f;      // s the TRUNCATED flag stays up
+const float kEocPulse = 0.001f;        // s
+const int kOverviewColumns = 512;
+
+enum WorkerState { WS_IDLE = 0, WS_LOADING, WS_ANALYZING };
+enum RecMode { REC_GATE = 0, REC_TOGGLE };
+
+// The buffer as recorded or loaded, at its own sample rate.
+struct Original {
+    int channels = 0;
+    float sampleRate = 48000.f;
+    std::vector<float> ch[2];
+    long length() const { return (long)ch[0].size(); }
+};
+
+// One analysis: the components the engine plays. Built and freed by the
+// worker only; the audio thread swaps pointers to it.
+struct Analysis {
+    std::shared_ptr<const Original> orig;
+    std::vector<float> h[2], p[2], r[2];
+    bool hasR = false;
+    Material mat;
+    void view() {
+        mat = Material();
+        if (!orig) return;
+        mat.channels = orig->channels;
+        mat.length = orig->length();
+        for (int c = 0; c < 2; ++c) {
+            int cc = c < orig->channels ? c : 0;
+            mat.comp[COMP_H][c] = h[cc].data();
+            mat.comp[COMP_P][c] = p[cc].data();
+            mat.comp[COMP_R][c] = r[cc].data();
+        }
+    }
+};
+
+// A recording buffer, allocated by the worker at the length REC may fill.
+struct RecBuffer {
+    std::vector<float> ch[2];
+    int channels = 1;
+    long capacity = 0;
+    long written = 0;
+    float sampleRate = 48000.f;
+};
+
+// What the display draws: per column of the buffer, the original's extent
+// and the H and P peaks.
+struct Overview {
+    int columns = 0;
+    std::vector<float> lo, hi, h, p;
+};
+
+// A request from the UI thread that carries data.
+struct Job {
+    enum Kind { LOAD, SAVE, EXPORT_STEMS, EXPORT_RENDER } kind = LOAD;
+    std::string path;
+    bool fromPatch = false;
+    // render
+    Controls ctl;
+    float level[COMP_COUNT] = { 1.f, 1.f, 1.f };
+    bool stems = false;
+};
+
+// ---------------------------------------------------------------- audio files
+
+inline std::string lowerExt(const std::string& path) {
+    std::string e = system::getExtension(path);
+    for (char& c : e) c = (char)std::tolower((unsigned char)c);
+    return e;
+}
+
+// Decode a WAV, FLAC or MP3 file: up to two channels, as floats in -1..1,
+// at most maxSeconds of it (truncated says whether there was more).
+inline bool decodeFile(const std::string& path, Original& out, float maxSeconds, bool& truncated) {
+    unsigned int channels = 0, rate = 0;
+    drwav_uint64 frames = 0;
+    float* data = nullptr;
+    int lib = 0;   // which library's free goes with the data
+    std::string ext = lowerExt(path);
+    if (ext == ".wav" || ext == ".wave")
+        data = drwav_open_file_and_read_pcm_frames_f32(path.c_str(), &channels, &rate, &frames, nullptr);
+    else if (ext == ".flac") {
+        drflac_uint64 n = 0;
+        data = drflac_open_file_and_read_pcm_frames_f32(path.c_str(), &channels, &rate, &n, nullptr);
+        frames = n;
+        lib = 1;
+    }
+    else if (ext == ".mp3") {
+        drmp3_config cfg;
+        drmp3_uint64 n = 0;
+        data = drmp3_open_file_and_read_pcm_frames_f32(path.c_str(), &cfg, &n, nullptr);
+        channels = cfg.channels;
+        rate = cfg.sampleRate;
+        frames = n;
+        lib = 2;
+    }
+    auto release = [&]() {
+        if (!data) return;
+        if (lib == 1) drflac_free(data, nullptr);
+        else if (lib == 2) drmp3_free(data, nullptr);
+        else drwav_free(data, nullptr);
+    };
+    if (!data || channels == 0 || rate == 0 || frames == 0) {
+        release();
+        return false;
+    }
+    long n = (long)frames;
+    long maxFrames = (long)(maxSeconds * rate);
+    truncated = n > maxFrames;
+    if (truncated) n = maxFrames;
+    int keep = channels >= 2 ? 2 : 1;
+    out.channels = keep;
+    out.sampleRate = (float)rate;
+    for (int c = 0; c < keep; ++c) {
+        out.ch[c].resize(n);
+        for (long i = 0; i < n; ++i) out.ch[c][i] = data[(size_t)i * channels + c];
+    }
+    release();
+    return true;
+}
+
+// Resample every channel of o to rate, in place (speex, through Rack).
+inline void resampleTo(Original& o, float rate) {
+    if ((int)o.sampleRate == (int)rate || o.length() == 0) {
+        o.sampleRate = rate;
+        return;
+    }
+    for (int c = 0; c < o.channels; ++c) {
+        dsp::SampleRateConverter<1> src;
+        src.setQuality(8);
+        src.setRates((int)o.sampleRate, (int)rate);
+        const std::vector<float>& in = o.ch[c];
+        long want = (long)std::llround((double)in.size() * rate / o.sampleRate);
+        std::vector<float> out;
+        out.reserve(want + 1024);
+        int skip = src.st ? speex_resampler_get_output_latency(src.st) : 0;
+        std::vector<float> tail(4096, 0.f);
+        std::vector<float> chunk(16384);
+        long pos = 0, fed = 0, zeros = (long)tail.size() * 4;
+        while ((long)out.size() < want + skip) {
+            const float* ip;
+            int inN;
+            if (pos < (long)in.size()) {
+                ip = &in[pos];
+                inN = (int)std::min<long>(4096, (long)in.size() - pos);
+            }
+            else if (fed < zeros) {
+                ip = tail.data();
+                inN = (int)tail.size();
+            }
+            else break;
+            int outN = (int)chunk.size();
+            int used = inN;
+            src.process(ip, 1, &used, chunk.data(), 1, &outN);
+            if (pos < (long)in.size()) pos += used;
+            else fed += used;
+            out.insert(out.end(), chunk.begin(), chunk.begin() + outN);
+            if (used == 0 && outN == 0) break;
+        }
+        std::vector<float> fin(want, 0.f);
+        for (long i = 0; i < want && i + skip < (long)out.size(); ++i) fin[i] = out[i + skip];
+        o.ch[c].swap(fin);
+    }
+    o.sampleRate = rate;
+}
+
+// A stream of 32-bit float WAV frames, written as they come.
+struct WavWriter {
+    drwav wav;
+    bool open = false;
+    int channels = 1;
+    std::vector<float> inter;
+    bool begin(const std::string& path, int ch, float rate) {
+        drwav_data_format f;
+        f.container = drwav_container_riff;
+        f.format = DR_WAVE_FORMAT_IEEE_FLOAT;
+        f.channels = (drwav_uint32)ch;
+        f.sampleRate = (drwav_uint32)rate;
+        f.bitsPerSample = 32;
+        channels = ch;
+        open = drwav_init_file_write(&wav, path.c_str(), &f, nullptr);
+        return open;
+    }
+    // frames of each channel, in volts
+    void write(const float* const* data, long n) {
+        inter.resize((size_t)n * channels);
+        for (long i = 0; i < n; ++i)
+            for (int c = 0; c < channels; ++c) inter[(size_t)i * channels + c] = data[c][i] / kVolts;
+        drwav_write_pcm_frames(&wav, (drwav_uint64)n, inter.data());
+    }
+    void end() {
+        if (open) drwav_uninit(&wav);
+        open = false;
+    }
+    ~WavWriter() { end(); }
+};
+
+inline bool writeWav(const std::string& path, int channels, float rate,
+                     const std::vector<float>* ch, long n) {
+    WavWriter w;
+    if (!w.begin(path, channels, rate)) return false;
+    const float* d[2] = { ch[0].data(), channels > 1 ? ch[1].data() : ch[0].data() };
+    w.write(d, n);
+    w.end();
+    return true;
+}
+
+} // namespace medulla
+
+using namespace medulla;
+
+struct Medulla : Module {
+    enum ParamId {
+        REC_PARAM, CLEAR_PARAM,
+        HLEN_PARAM, PLEN_PARAM, BIAS_PARAM, MARGIN_PARAM,
+        STRETCH_PARAM, DELTA_PARAM, LOOP_START_PARAM, LOOP_END_PARAM,
+        FREEZE_PARAM, REVERSE_PARAM, PITCH_PARAM,
+        LEVEL_H_PARAM, LEVEL_P_PARAM, LEVEL_R_PARAM,
+        PARAMS_LEN
+    };
+    enum InputId {
+        IN_L_INPUT, IN_R_INPUT, REC_INPUT, RESET_INPUT, FREEZE_INPUT, REVERSE_INPUT,
+        PITCH_INPUT, POS_INPUT, STRETCH_INPUT, DELTA_INPUT, LOOP_START_INPUT, LOOP_END_INPUT,
+        LEVEL_H_INPUT, LEVEL_P_INPUT, LEVEL_R_INPUT,
+        INPUTS_LEN
+    };
+    enum OutputId {
+        H_L_OUTPUT, H_R_OUTPUT, P_L_OUTPUT, P_R_OUTPUT, R_L_OUTPUT, R_R_OUTPUT,
+        MIX_L_OUTPUT, MIX_R_OUTPUT, POS_OUTPUT, EOC_OUTPUT,
+        OUTPUTS_LEN
+    };
+    enum LightId {
+        REC_LIGHT, FREEZE_LIGHT, REVERSE_LIGHT,
+        LIGHTS_LEN
+    };
+
+    // ------------------------------------------------ menu (doc/design 13)
+    int maxSeconds = 60;
+    int recMode = REC_GATE;
+    bool normalize = false;
+    int fftSizeAnalysis = 4096;
+    bool binaryMask = false;
+    bool stereoMaskLinked = true;
+    int pvSize = 4096;
+    int pvPhase = PV_LOCKED;
+    bool stereoPhaseLinked = true;
+    int olaSize = 512;
+    int olaJitter = JITTER_LOW;
+    bool olaReverseGrains = true;
+    bool pitchQuantize = false;
+    int loopMode = LOOP_INDEPENDENT;
+    bool oneShotHold = false;
+    bool rFollowsH = false;
+    bool deltaOffsetInScrub = false;
+    bool renderStems = false;
+
+    // ------------------------------------------------ audio thread
+    medulla::Engine engine;
+    Controls ctl;
+    Analysis* active = nullptr;
+    RecBuffer* rec = nullptr;
+    bool recording = false;
+    bool recWanted = false;
+    bool recPending = false;    // a buffer has been asked for
+    bool freezeLatch = false, reverseLatch = false;
+    dsp::BooleanTrigger recButton, clearButton, freezeButton, reverseButton;
+    dsp::SchmittTrigger recTrigger, resetTrigger;
+    bool recGateHigh = false;
+    dsp::PulseGenerator eocPulse[COMP_COUNT];
+    dsp::ClockDivider controlDivider, lightDivider;
+    float analysisKey[8] = {};
+    float debounce = -1.f;
+
+    // ------------------------------------------------ shared with the worker
+    std::atomic<Analysis*> incoming{nullptr};
+    std::atomic<Analysis*> retired[4];
+    std::atomic<RecBuffer*> recReady{nullptr};
+    std::atomic<RecBuffer*> recDone{nullptr};
+    std::atomic<bool> reqRecord{false};
+    std::atomic<int> reqRecChannels{1};
+    std::atomic<bool> reqClear{false};
+    std::atomic<bool> reqAnalyze{false};
+    std::atomic<bool> reqResample{false};
+    std::atomic<bool> cancel{false};
+    std::atomic<float> progress{0.f};
+    std::atomic<int> workerState{WS_IDLE};
+    std::atomic<bool> hasMaterial{false};
+    std::atomic<bool> isRecording{false};
+    std::atomic<float> engineRate{48000.f};
+    std::atomic<float> recSeconds{0.f};
+
+    // display: heads as fractions of the buffer, loop, directions
+    std::atomic<float> headFrac[COMP_COUNT];
+    std::atomic<int> headDir[COMP_COUNT];
+    std::atomic<float> loopA{0.f}, loopB{1.f};
+
+    // ------------------------------------------------ worker
+    std::thread worker;
+    std::mutex jobMutex;
+    std::condition_variable jobCv;
+    std::deque<Job> jobs;
+    bool stopping = false;
+    std::shared_ptr<const Original> current;   // worker only
+    Analysis* lastPublished = nullptr;          // worker only, freed by the worker only
+
+    // under infoMutex: what the UI thread shows and saves
+    std::mutex infoMutex;
+    std::string filePath;
+    bool unsaved = false;
+    bool fileMissing = false;
+    bool tooShort = false;
+    bool loadFailed = false;
+    double truncatedUntil = 0.;
+    Overview overview;
+    int overviewVersion = 0;
+
+    Medulla() {
+        config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
+        // one literal line per control: tools/audition/modspec reads the
+        // defaults from them
+        configButton(REC_PARAM, "Record");
+        configButton(CLEAR_PARAM, "Clear the buffer");
+        configParam(HLEN_PARAM, 0.f, 1.f, 0.4628f, "H LEN (harmonic median, along time)", " ms", 20.f, 50.f);   // 200 ms
+        configParam(PLEN_PARAM, 0.f, 1.f, 0.4363f, "P LEN (percussive median, along frequency)", " Hz", 40.f, 100.f);   // 500 Hz
+        configParam(BIAS_PARAM, -1.f, 1.f, 0.f, "Bias (below 0 towards H, above towards P)");
+        configParam(MARGIN_PARAM, 1.f, 4.f, 1.f, "Margin (above 1 the residual R takes what is neither)");
+        configParam(STRETCH_PARAM, -3.f, 5.f, 0.f, "Stretch", "x", 2.f);
+        configParam(DELTA_PARAM, -4.f, 4.f, 0.f, "Delta (above 0 H slower and P faster)", " oct");
+        configParam(LOOP_START_PARAM, 0.f, 1.f, 0.f, "Loop start", "%", 0.f, 100.f);
+        configParam(LOOP_END_PARAM, 0.f, 1.f, 1.f, "Loop end", "%", 0.f, 100.f);
+        configButton(FREEZE_PARAM, "Freeze (latching)");
+        configButton(REVERSE_PARAM, "Reverse (latching)");
+        configParam(PITCH_PARAM, -24.f, 24.f, 0.f, "Pitch", " semitones");
+        configParam(LEVEL_H_PARAM, 0.f, 2.f, 1.f, "Level H", "%", 0.f, 100.f);
+        configParam(LEVEL_P_PARAM, 0.f, 2.f, 1.f, "Level P", "%", 0.f, 100.f);
+        configParam(LEVEL_R_PARAM, 0.f, 2.f, 1.f, "Level R", "%", 0.f, 100.f);
+
+        configInput(IN_L_INPUT, "Left");
+        configInput(IN_R_INPUT, "Right (patched when REC starts: a stereo recording)");
+        configInput(REC_INPUT, "Record (gate or toggle, see the menu)");
+        configInput(RESET_INPUT, "Reset trigger (every head to its start)");
+        configInput(FREEZE_INPUT, "Freeze gate (poly: H, P, R)");
+        configInput(REVERSE_INPUT, "Reverse gate (poly: H, P, R; flips the button)");
+        configInput(PITCH_INPUT, "Pitch 1 V/oct (poly: H, P, R)");
+        configInput(POS_INPUT, "Position 0..10 V (poly: H, P, R; patched = scrub)");
+        configInput(STRETCH_INPUT, "Stretch 1 V/oct (+1 V doubles the duration)");
+        configInput(DELTA_INPUT, "Delta 1 V/oct");
+        configInput(LOOP_START_INPUT, "Loop start CV (0..10 V)");
+        configInput(LOOP_END_INPUT, "Loop end CV (0..10 V)");
+        configInput(LEVEL_H_INPUT, "Level H CV (10 V = +100%)");
+        configInput(LEVEL_P_INPUT, "Level P CV (10 V = +100%)");
+        configInput(LEVEL_R_INPUT, "Level R CV (10 V = +100%)");
+        configOutput(H_L_OUTPUT, "Harmonic left");
+        configOutput(H_R_OUTPUT, "Harmonic right");
+        configOutput(P_L_OUTPUT, "Percussive left");
+        configOutput(P_R_OUTPUT, "Percussive right");
+        configOutput(R_L_OUTPUT, "Residual left (silent at MARGIN 1)");
+        configOutput(R_R_OUTPUT, "Residual right (silent at MARGIN 1)");
+        configOutput(MIX_L_OUTPUT, "Mix left");
+        configOutput(MIX_R_OUTPUT, "Mix right");
+        configOutput(POS_OUTPUT, "Position in the loop, 0..10 V (poly: H, P, R)");
+        configOutput(EOC_OUTPUT, "End of cycle trigger (poly: H, P, R)");
+        configLight(REC_LIGHT, "Recording");
+        configLight(FREEZE_LIGHT, "Freeze");
+        configLight(REVERSE_LIGHT, "Reverse");
+
+        for (int i = 0; i < 4; ++i) retired[i].store(nullptr);
+        for (int k = 0; k < COMP_COUNT; ++k) {
+            headFrac[k].store(0.f);
+            headDir[k].store(1);
+        }
+        readAnalysisKey(analysisKey);
+        controlDivider.setDivision(256);
+        lightDivider.setDivision(64);
+        float sr = APP && APP->engine ? APP->engine->getSampleRate() : 48000.f;
+        engineRate.store(sr);
+        engine.setSampleRate(sr);
+        worker = std::thread([this]() { workerLoop(); });
+    }
+
+    ~Medulla() {
+        cancel.store(true);
+        {
+            std::lock_guard<std::mutex> lk(jobMutex);
+            stopping = true;
+        }
+        jobCv.notify_all();
+        if (worker.joinable()) worker.join();
+        // the worker is gone: everything left is ours to free
+        Analysis* a = incoming.exchange(nullptr);
+        if (a && a != active) delete a;
+        for (int i = 0; i < 4; ++i) {
+            Analysis* r = retired[i].exchange(nullptr);
+            if (r && r != active) delete r;
+        }
+        delete active;
+        delete rec;
+        delete recReady.exchange(nullptr);
+        delete recDone.exchange(nullptr);
+    }
+
+    // ================================================================ requests
+
+    void pushJob(const Job& j) {
+        {
+            std::lock_guard<std::mutex> lk(jobMutex);
+            jobs.push_back(j);
+        }
+        jobCv.notify_all();
+    }
+
+    // LOAD from the UI thread; ignored while recording (doc/design 4)
+    void requestLoad(const std::string& path, bool fromPatch = false) {
+        if (isRecording.load()) return;
+        cancel.store(true);
+        Job j;
+        j.kind = Job::LOAD;
+        j.path = path;
+        j.fromPatch = fromPatch;
+        pushJob(j);
+    }
+
+    void requestClearFromUi() {
+        cancel.store(true);
+        reqClear.store(true);
+        jobCv.notify_all();
+    }
+
+    // ================================================================ worker
+
+    void sweepRetired() {
+        for (int i = 0; i < 4; ++i) {
+            Analysis* r = retired[i].exchange(nullptr);
+            if (r) {
+                if (r == lastPublished) lastPublished = nullptr;
+                delete r;
+            }
+        }
+    }
+
+    void publish(Analysis* a) {
+        sweepRetired();
+        Analysis* prev = incoming.exchange(a);
+        if (prev) {
+            // never reached the audio thread
+            if (prev == lastPublished) lastPublished = nullptr;
+            delete prev;
+        }
+        lastPublished = a;
+        hasMaterial.store(a && a->mat.length > 0);
+    }
+
+    HpssParams analysisParams() {
+        HpssParams p;
+        p.fftSize = fftSizeAnalysis;
+        p.hLenMs = 50.f * std::pow(20.f, params[HLEN_PARAM].getValue());
+        p.pLenHz = 100.f * std::pow(40.f, params[PLEN_PARAM].getValue());
+        p.bias = params[BIAS_PARAM].getValue();
+        p.margin = params[MARGIN_PARAM].getValue();
+        p.binary = binaryMask;
+        p.linked = stereoMaskLinked;
+        return p;
+    }
+
+    void makeOverview(const Analysis& a) {
+        Overview o;
+        const Original& src = *a.orig;
+        long n = src.length();
+        int cols = kOverviewColumns;
+        o.columns = cols;
+        o.lo.assign(cols, 0.f);
+        o.hi.assign(cols, 0.f);
+        o.h.assign(cols, 0.f);
+        o.p.assign(cols, 0.f);
+        for (int x = 0; x < cols && n > 0; ++x) {
+            long i0 = (long)((double)x / cols * n), i1 = std::max(i0 + 1, (long)((double)(x + 1) / cols * n));
+            float lo = 0.f, hi = 0.f, hp = 0.f, pp = 0.f;
+            for (long i = i0; i < i1 && i < n; ++i) {
+                for (int c = 0; c < src.channels; ++c) {
+                    float v = src.ch[c][i];
+                    lo = std::min(lo, v);
+                    hi = std::max(hi, v);
+                    hp = std::max(hp, std::fabs(a.h[c][i]));
+                    pp = std::max(pp, std::fabs(a.p[c][i]));
+                }
+            }
+            o.lo[x] = lo;
+            o.hi[x] = hi;
+            o.h[x] = hp;
+            o.p[x] = pp;
+        }
+        std::lock_guard<std::mutex> lk(infoMutex);
+        overview.lo.swap(o.lo);
+        overview.hi.swap(o.hi);
+        overview.h.swap(o.h);
+        overview.p.swap(o.p);
+        overview.columns = o.columns;
+        overviewVersion++;
+    }
+
+    void clearOverview() {
+        std::lock_guard<std::mutex> lk(infoMutex);
+        overview = Overview();
+        overviewVersion++;
+    }
+
+    // Analyse `current` and publish it. false if cancelled or failed.
+    bool analyseCurrent() {
+        if (!current || current->length() == 0) return false;
+        workerState.store(WS_ANALYZING);
+        progress.store(0.f);
+        // a sample rate change since the buffer was made: resample first
+        float rate = engineRate.load();
+        if ((int)current->sampleRate != (int)rate) {
+            std::shared_ptr<Original> o = std::make_shared<Original>(*current);
+            resampleTo(*o, rate);
+            current = o;
+        }
+        cancel.store(false);
+        std::unique_ptr<Analysis> a(new Analysis());
+        a->orig = current;
+        HpssParams prm = analysisParams();
+        const float* in[2] = { current->ch[0].data(), current->channels > 1 ? current->ch[1].data() : nullptr };
+        bool ok = hpss(in, current->channels, (size_t)current->length(), current->sampleRate, prm,
+                       a->h, a->p, a->r, &cancel, &progress);
+        workerState.store(WS_IDLE);
+        if (!ok) return false;
+        a->hasR = prm.margin > 1.f;
+        a->view();
+        makeOverview(*a);
+        publish(a.release());
+        return true;
+    }
+
+    // A new buffer from a recording or a file: checks, normalise, analyse.
+    bool adopt(std::shared_ptr<Original> o, const std::string& path, bool fromRecording) {
+        if (o->length() < kMinLength) {
+            std::lock_guard<std::mutex> lk(infoMutex);
+            tooShort = true;
+            return false;
+        }
+        if (normalize) {
+            float peak = 0.f;
+            for (int c = 0; c < o->channels; ++c)
+                for (float v : o->ch[c]) peak = std::max(peak, std::fabs(v));
+            if (peak > 1e-6f) {
+                float g = kVolts / peak;
+                for (int c = 0; c < o->channels; ++c)
+                    for (float& v : o->ch[c]) v *= g;
+            }
+        }
+        current = o;
+        {
+            std::lock_guard<std::mutex> lk(infoMutex);
+            filePath = path;
+            unsaved = fromRecording;
+            fileMissing = false;
+            tooShort = false;
+            loadFailed = false;
+        }
+        return analyseCurrent();
+    }
+
+    void doClear() {
+        current.reset();
+        std::unique_ptr<Analysis> empty(new Analysis());
+        publish(empty.release());
+        clearOverview();
+        std::lock_guard<std::mutex> lk(infoMutex);
+        filePath.clear();
+        unsaved = false;
+        fileMissing = false;
+        tooShort = false;
+        loadFailed = false;
+    }
+
+    void doLoad(const Job& j) {
+        if (j.fromPatch && !system::exists(j.path)) {
+            current.reset();
+            std::unique_ptr<Analysis> empty(new Analysis());
+            publish(empty.release());
+            clearOverview();
+            std::lock_guard<std::mutex> lk(infoMutex);
+            filePath = j.path;   // kept until CLEAR or a new load
+            fileMissing = true;
+            unsaved = false;
+            return;
+        }
+        workerState.store(WS_LOADING);
+        std::shared_ptr<Original> o = std::make_shared<Original>();
+        bool truncated = false;
+        bool ok = decodeFile(j.path, *o, (float)maxSeconds, truncated);
+        if (ok) {
+            for (int c = 0; c < o->channels; ++c)
+                for (float& v : o->ch[c]) v *= kVolts;
+            resampleTo(*o, engineRate.load());
+        }
+        workerState.store(WS_IDLE);
+        if (!ok) {
+            std::lock_guard<std::mutex> lk(infoMutex);
+            loadFailed = true;
+            return;
+        }
+        if (truncated) {
+            std::lock_guard<std::mutex> lk(infoMutex);
+            truncatedUntil = system::getTime() + kTruncatedShow;
+        }
+        adopt(o, j.path, false);
+    }
+
+    void doSave(const Job& j) {
+        if (!current) return;
+        if (!writeWav(j.path, current->channels, current->sampleRate, current->ch, current->length())) {
+            WARN("medulla: cannot write %s", j.path.c_str());
+            return;
+        }
+        std::lock_guard<std::mutex> lk(infoMutex);
+        filePath = j.path;
+        unsaved = false;
+        fileMissing = false;
+    }
+
+    static std::string stemBase(const std::string& path) {
+        std::string ext = system::getExtension(path);
+        return ext.empty() ? path : path.substr(0, path.size() - ext.size());
+    }
+
+    void doExportStems(const Job& j) {
+        Analysis* a = lastPublished;
+        if (!a || !a->orig) return;
+        std::string base = stemBase(j.path);
+        long n = a->mat.length;
+        int ch = a->orig->channels;
+        float rate = a->orig->sampleRate;
+        writeWav(base + "_H.wav", ch, rate, a->h, n);
+        writeWav(base + "_P.wav", ch, rate, a->p, n);
+        if (a->hasR) writeWav(base + "_R.wav", ch, rate, a->r, n);
+    }
+
+    // One full pass of the H head over the loop, offline, at the knob values.
+    void doExportRender(const Job& j) {
+        Analysis* a = lastPublished;
+        if (!a || !a->orig || a->mat.length <= 0) return;
+        std::string base = stemBase(j.path);
+        float rate = a->orig->sampleRate;
+        int ch = a->orig->channels;
+        std::unique_ptr<medulla::Engine> e(new medulla::Engine());
+        e->setSampleRate(rate);
+        Controls c = j.ctl;
+        for (int k = 0; k < COMP_COUNT; ++k) c.freeze[k] = false;   // a frozen pass never ends
+        c.scrub = false;
+        c.reset = true;
+        e->setMaterial(&a->mat, c);
+        e->tr.setLoop(c.loopStart, c.loopEnd, medulla::Engine::minLoop());
+        long latency = c.pvSize / 2;
+        long total = (long)std::ceil(e->tr.loopLength() * std::max(1.f / 16.f, c.alpha[COMP_H]));
+        WavWriter mix, stems[COMP_COUNT];
+        if (!mix.begin(base + "_render.wav", ch, rate)) return;
+        const char* names[COMP_COUNT] = { "_H_stretched.wav", "_P_stretched.wav", "_R_stretched.wav" };
+        if (j.stems)
+            for (int k = 0; k < COMP_COUNT; ++k)
+                if (k != COMP_R || a->hasR) stems[k].begin(base + names[k], ch, rate);
+        const long block = 4096;
+        std::vector<float> buf[1 + COMP_COUNT][2];
+        for (auto& b : buf) for (auto& v : b) v.resize(block);
+        long done = -latency;
+        cancel.store(false);
+        while (done < total && !cancel.load()) {
+            long n = 0;
+            while (n < block && done < total) {
+                Out o = e->process(c);
+                c.reset = false;
+                if (done >= 0) {
+                    for (int cc = 0; cc < 2; ++cc) {
+                        float m = 0.f;
+                        for (int k = 0; k < COMP_COUNT; ++k) {
+                            buf[1 + k][cc][n] = o.comp[k][cc];
+                            m += j.level[k] * o.comp[k][cc];
+                        }
+                        buf[0][cc][n] = m;
+                    }
+                    n++;
+                }
+                done++;
+            }
+            const float* d[2] = { buf[0][0].data(), buf[0][1].data() };
+            mix.write(d, n);
+            for (int k = 0; k < COMP_COUNT; ++k) {
+                if (!stems[k].open) continue;
+                const float* s[2] = { buf[1 + k][0].data(), buf[1 + k][1].data() };
+                stems[k].write(s, n);
+            }
+            progress.store((float)std::max(0L, done) / std::max(1L, total));
+        }
+    }
+
+    void finishRecording(RecBuffer* rb) {
+        std::unique_ptr<RecBuffer> hold(rb);
+        if (rb->written <= 0) return;
+        std::shared_ptr<Original> o = std::make_shared<Original>();
+        o->channels = rb->channels;
+        o->sampleRate = rb->sampleRate;
+        for (int c = 0; c < rb->channels; ++c) {
+            o->ch[c].assign(rb->ch[c].begin(), rb->ch[c].begin() + rb->written);
+        }
+        hold.reset();   // the 60 s buffer goes before the analysis needs memory
+        adopt(o, "", true);
+    }
+
+    void workerLoop() {
+        while (true) {
+            {
+                std::unique_lock<std::mutex> lk(jobMutex);
+                jobCv.wait_for(lk, std::chrono::milliseconds(20),
+                               [&]() { return stopping || !jobs.empty(); });
+                if (stopping) break;
+            }
+            sweepRetired();
+            try {
+                if (reqRecord.exchange(false)) {
+                    std::unique_ptr<RecBuffer> rb(new RecBuffer());
+                    rb->channels = reqRecChannels.load();
+                    rb->sampleRate = engineRate.load();
+                    rb->capacity = (long)(maxSeconds * rb->sampleRate);
+                    for (int c = 0; c < rb->channels; ++c) rb->ch[c].assign(rb->capacity, 0.f);
+                    delete recReady.exchange(rb.release());
+                    continue;
+                }
+                if (RecBuffer* rb = recDone.exchange(nullptr)) {
+                    finishRecording(rb);
+                    continue;
+                }
+                if (reqClear.exchange(false)) {
+                    doClear();
+                    continue;
+                }
+                Job j;
+                bool have = false;
+                {
+                    std::lock_guard<std::mutex> lk(jobMutex);
+                    if (!jobs.empty()) {
+                        j = jobs.front();
+                        jobs.pop_front();
+                        have = true;
+                    }
+                }
+                if (have) {
+                    switch (j.kind) {
+                        case Job::LOAD: doLoad(j); break;
+                        case Job::SAVE: doSave(j); break;
+                        case Job::EXPORT_STEMS: doExportStems(j); break;
+                        case Job::EXPORT_RENDER: doExportRender(j); break;
+                    }
+                    continue;
+                }
+                if (reqResample.exchange(false) | reqAnalyze.exchange(false)) {
+                    analyseCurrent();
+                    continue;
+                }
+            }
+            catch (const std::bad_alloc&) {
+                workerState.store(WS_IDLE);
+                WARN("medulla: out of memory");
+                std::lock_guard<std::mutex> lk(infoMutex);
+                loadFailed = true;
+            }
+            catch (...) {
+                workerState.store(WS_IDLE);
+                WARN("medulla: worker job failed");
+            }
+        }
+    }
+
+    // ================================================================ module
+
+    void onSampleRateChange(const SampleRateChangeEvent& e) override {
+        engineRate.store(e.sampleRate);
+        engine.setSampleRate(e.sampleRate);
+        cancel.store(true);
+        reqResample.store(true);
+    }
+
+    void onReset(const ResetEvent& e) override {
+        Module::onReset(e);
+        maxSeconds = 60;
+        recMode = REC_GATE;
+        normalize = false;
+        fftSizeAnalysis = 4096;
+        binaryMask = false;
+        stereoMaskLinked = true;
+        pvSize = 4096;
+        pvPhase = PV_LOCKED;
+        stereoPhaseLinked = true;
+        olaSize = 512;
+        olaJitter = JITTER_LOW;
+        olaReverseGrains = true;
+        pitchQuantize = false;
+        loopMode = LOOP_INDEPENDENT;
+        oneShotHold = false;
+        rFollowsH = false;
+        deltaOffsetInScrub = false;
+        renderStems = false;
+        freezeLatch = false;
+        reverseLatch = false;
+    }
+
+    json_t* dataToJson() override {
+        json_t* root = json_object();
+        {
+            std::lock_guard<std::mutex> lk(infoMutex);
+            // a recording nobody saved has no path, and is not kept (10.1)
+            json_object_set_new(root, "filePath", json_string(filePath.c_str()));
+        }
+        json_object_set_new(root, "maxLength", json_integer(maxSeconds));
+        json_object_set_new(root, "recInputMode", json_string(recMode == REC_TOGGLE ? "toggle" : "gate"));
+        json_object_set_new(root, "normalize", json_boolean(normalize));
+        json_object_set_new(root, "fftSizeAnalysis", json_integer(fftSizeAnalysis));
+        json_object_set_new(root, "maskType", json_string(binaryMask ? "binary" : "soft"));
+        json_object_set_new(root, "stereoMask", json_string(stereoMaskLinked ? "linked" : "independent"));
+        json_object_set_new(root, "pvSize", json_integer(pvSize));
+        const char* phases[3] = { "standard", "locked", "random" };
+        json_object_set_new(root, "pvPhase", json_string(phases[clamp(pvPhase, 0, 2)]));
+        json_object_set_new(root, "stereoPhase", json_string(stereoPhaseLinked ? "linked" : "independent"));
+        json_object_set_new(root, "olaSize", json_integer(olaSize));
+        const char* jit[3] = { "off", "low", "high" };
+        json_object_set_new(root, "olaJitter", json_string(jit[clamp(olaJitter, 0, 2)]));
+        const char* loops[3] = { "independent", "sync", "oneshot" };
+        json_object_set_new(root, "loopMode", json_string(loops[clamp(loopMode, 0, 2)]));
+        json_object_set_new(root, "oneShotEnd", json_string(oneShotHold ? "hold" : "silence"));
+        json_object_set_new(root, "rFollows", json_string(rFollowsH ? "H" : "P"));
+        json_object_set_new(root, "deltaInScrub", json_string(deltaOffsetInScrub ? "offset" : "ignore"));
+        json_object_set_new(root, "olaReverseGrains", json_boolean(olaReverseGrains));
+        json_object_set_new(root, "pitchQuantize", json_boolean(pitchQuantize));
+        json_object_set_new(root, "freezeLatch", json_boolean(freezeLatch));
+        json_object_set_new(root, "reverseLatch", json_boolean(reverseLatch));
+        json_object_set_new(root, "renderStems", json_boolean(renderStems));
+        return root;
+    }
+
+    static bool strIs(json_t* j, const char* s) {
+        return j && json_is_string(j) && std::string(json_string_value(j)) == s;
+    }
+
+    void dataFromJson(json_t* root) override {
+        json_t* j;
+        if ((j = json_object_get(root, "maxLength"))) {
+            int v = (int)json_integer_value(j);
+            maxSeconds = (v == 15 || v == 30 || v == 45) ? v : 60;
+        }
+        recMode = strIs(json_object_get(root, "recInputMode"), "toggle") ? REC_TOGGLE : REC_GATE;
+        normalize = (j = json_object_get(root, "normalize")) && json_boolean_value(j);
+        if ((j = json_object_get(root, "fftSizeAnalysis"))) {
+            int v = (int)json_integer_value(j);
+            fftSizeAnalysis = (v == 2048 || v == 8192) ? v : 4096;
+        }
+        binaryMask = strIs(json_object_get(root, "maskType"), "binary");
+        stereoMaskLinked = !strIs(json_object_get(root, "stereoMask"), "independent");
+        if ((j = json_object_get(root, "pvSize"))) {
+            int v = (int)json_integer_value(j);
+            pvSize = (v == 2048 || v == 8192) ? v : 4096;
+        }
+        j = json_object_get(root, "pvPhase");
+        pvPhase = strIs(j, "standard") ? PV_STANDARD : strIs(j, "random") ? PV_RANDOM : PV_LOCKED;
+        stereoPhaseLinked = !strIs(json_object_get(root, "stereoPhase"), "independent");
+        if ((j = json_object_get(root, "olaSize"))) {
+            int v = (int)json_integer_value(j);
+            olaSize = (v == 256 || v == 1024) ? v : 512;
+        }
+        j = json_object_get(root, "olaJitter");
+        olaJitter = strIs(j, "off") ? JITTER_OFF : strIs(j, "high") ? JITTER_HIGH : JITTER_LOW;
+        j = json_object_get(root, "loopMode");
+        loopMode = strIs(j, "sync") ? LOOP_SYNC_H : strIs(j, "oneshot") ? LOOP_ONESHOT : LOOP_INDEPENDENT;
+        oneShotHold = strIs(json_object_get(root, "oneShotEnd"), "hold");
+        rFollowsH = strIs(json_object_get(root, "rFollows"), "H");
+        deltaOffsetInScrub = strIs(json_object_get(root, "deltaInScrub"), "offset");
+        olaReverseGrains = !(j = json_object_get(root, "olaReverseGrains")) || json_boolean_value(j);
+        pitchQuantize = (j = json_object_get(root, "pitchQuantize")) && json_boolean_value(j);
+        freezeLatch = (j = json_object_get(root, "freezeLatch")) && json_boolean_value(j);
+        reverseLatch = (j = json_object_get(root, "reverseLatch")) && json_boolean_value(j);
+        renderStems = (j = json_object_get(root, "renderStems")) && json_boolean_value(j);
+        // set the analysis key now, so the first process() does not take the
+        // loaded knobs for a change and analyse the file twice
+        readAnalysisKey(analysisKey);
+        j = json_object_get(root, "filePath");
+        if (j && json_is_string(j) && json_string_length(j) > 0) requestLoad(json_string_value(j), true);
+    }
+
+    // ================================================================ audio
+
+    // Everything a new analysis depends on, to spot a change.
+    void readAnalysisKey(float* k) {
+        k[0] = params[HLEN_PARAM].getValue();
+        k[1] = params[PLEN_PARAM].getValue();
+        k[2] = params[BIAS_PARAM].getValue();
+        k[3] = params[MARGIN_PARAM].getValue();
+        k[4] = (float)fftSizeAnalysis;
+        k[5] = binaryMask ? 1.f : 0.f;
+        k[6] = stereoMaskLinked ? 1.f : 0.f;
+        k[7] = 0.f;
+    }
+
+    static float finite(float v) { return std::isfinite(v) ? v : 0.f; }
+
+    // poly input channel k, a mono cable feeding all three
+    static float polyVoltage(Input& in, int k) {
+        int n = in.getChannels();
+        if (n <= 0) return 0.f;
+        return finite(in.getVoltage(n == 1 ? 0 : std::min(k, n - 1)));
+    }
+
+    void readControls() {
+        float s = params[STRETCH_PARAM].getValue() + finite(inputs[STRETCH_INPUT].getVoltage());
+        float d = params[DELTA_PARAM].getValue() + finite(inputs[DELTA_INPUT].getVoltage());
+        float S = std::exp2(s);
+        ctl.alpha[COMP_H] = clamp(S * std::exp2(0.5f * d), 1.f / 16.f, 64.f);
+        ctl.alpha[COMP_P] = clamp(S * std::exp2(-0.5f * d), 1.f / 16.f, 64.f);
+        ctl.alpha[COMP_R] = rFollowsH ? ctl.alpha[COMP_H] : ctl.alpha[COMP_P];
+
+        bool revPatched = inputs[REVERSE_INPUT].isConnected();
+        bool frzPatched = inputs[FREEZE_INPUT].isConnected();
+        bool pitchPatched = inputs[PITCH_INPUT].isConnected();
+        float pitch = params[PITCH_PARAM].getValue() / 12.f;
+        for (int k = 0; k < COMP_COUNT; ++k) {
+            bool gate = revPatched && polyVoltage(inputs[REVERSE_INPUT], k) >= 1.f;
+            ctl.dir[k] = (reverseLatch != gate) ? -1 : 1;
+            bool fg = frzPatched && polyVoltage(inputs[FREEZE_INPUT], k) >= 1.f;
+            ctl.freeze[k] = freezeLatch || fg;
+            float oct = pitch + (pitchPatched ? polyVoltage(inputs[PITCH_INPUT], k) : 0.f);
+            if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
+            ctl.rho[k] = clamp(std::exp2(oct), 0.25f, 4.f);
+        }
+
+        ctl.loopStart = clamp(params[LOOP_START_PARAM].getValue() + finite(inputs[LOOP_START_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
+        ctl.loopEnd = clamp(params[LOOP_END_PARAM].getValue() + finite(inputs[LOOP_END_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
+
+        ctl.scrub = inputs[POS_INPUT].isConnected();
+        if (ctl.scrub) {
+            for (int k = 0; k < COMP_COUNT; ++k) {
+                float f = clamp(polyVoltage(inputs[POS_INPUT], k) / 10.f, 0.f, 1.f);
+                if (deltaOffsetInScrub && k != COMP_H) {
+                    f += 0.05f * d;
+                    f -= std::floor(f);
+                }
+                ctl.scrubFrac[k] = f;
+            }
+        }
+        ctl.loopMode = loopMode;
+        ctl.oneShotHold = oneShotHold;
+        ctl.reverseGrains = olaReverseGrains;
+        ctl.pvSize = pvSize;
+        ctl.pvPhase = pvPhase;
+        ctl.stereoLinked = stereoPhaseLinked;
+        ctl.olaSize = olaSize;
+        ctl.olaJitter = olaJitter;
+    }
+
+    void retire(Analysis* old) {
+        if (!old) return;
+        for (int i = 0; i < 4; ++i) {
+            Analysis* expected = nullptr;
+            if (retired[i].compare_exchange_strong(expected, old)) return;
+        }
+        // all four slots full means the worker has stalled; keeping the
+        // buffer alive is better than freeing it here
+    }
+
+    void stopRecording(bool discard) {
+        if (!rec) return;
+        if (discard) rec->written = 0;
+        // The slot is always empty here: the worker takes a finished buffer
+        // within 20 ms, and the next recording needs a round trip through
+        // the worker before it can finish. Were it ever full, the old buffer
+        // would leak rather than be freed on this thread.
+        recDone.store(rec);
+        rec = nullptr;
+        recording = false;
+        isRecording.store(false);
+    }
+
+    void handleRecording(float inL, float inR) {
+        // what REC asks for: the button toggles; the jack gates or toggles
+        if (recButton.process(params[REC_PARAM].getValue() > 0.5f)) recWanted = !recWanted;
+        bool rose = recTrigger.process(finite(inputs[REC_INPUT].getVoltage()), 0.1f, 1.f);
+        bool high = recTrigger.isHigh();
+        if (recMode == REC_TOGGLE) {
+            if (rose) recWanted = !recWanted;
+        }
+        else {
+            if (rose) recWanted = true;
+            if (!high && recGateHigh) recWanted = false;
+        }
+        recGateHigh = high;
+
+        if (recWanted && !recording && !recPending) {
+            reqRecChannels.store(inputs[IN_R_INPUT].isConnected() ? 2 : 1);
+            cancel.store(true);   // REC beats a load or an analysis in progress
+            reqRecord.store(true);
+            recPending = true;
+        }
+        if (recPending) {
+            RecBuffer* rb = recReady.exchange(nullptr);
+            if (rb) {
+                recPending = false;
+                rec = rb;
+                rec->written = 0;
+                if (recWanted) {
+                    recording = true;
+                    isRecording.store(true);
+                }
+                else {
+                    stopRecording(true);   // released before the buffer came
+                }
+            }
+        }
+        if (recording) {
+            if (!recWanted) {
+                stopRecording(false);
+            }
+            else {
+                rec->ch[0][rec->written] = inL;
+                if (rec->channels > 1) rec->ch[1][rec->written] = inR;
+                rec->written++;
+                if (rec->written >= rec->capacity) {
+                    stopRecording(false);
+                    recWanted = false;   // stops by itself at the maximum
+                }
+            }
+        }
+    }
+
+    void process(const ProcessArgs& args) override {
+        // a new analysis, if the worker has one
+        if (Analysis* a = incoming.exchange(nullptr, std::memory_order_acq_rel)) {
+            Analysis* old = active;
+            active = a;
+            engine.setMaterial(a->mat.length > 0 ? &a->mat : nullptr, ctl);
+            retire(old);
+        }
+
+        float inL = finite(inputs[IN_L_INPUT].getVoltage());
+        float inR = inputs[IN_R_INPUT].isConnected() ? finite(inputs[IN_R_INPUT].getVoltage()) : inL;
+        handleRecording(inL, inR);
+        if (recording) recSeconds.store(rec->written * args.sampleTime);
+
+        if (clearButton.process(params[CLEAR_PARAM].getValue() > 0.5f)) {
+            if (recording || rec) stopRecording(true);
+            recWanted = false;
+            cancel.store(true);
+            reqClear.store(true);
+        }
+        if (freezeButton.process(params[FREEZE_PARAM].getValue() > 0.5f)) freezeLatch = !freezeLatch;
+        if (reverseButton.process(params[REVERSE_PARAM].getValue() > 0.5f)) reverseLatch = !reverseLatch;
+
+        // analysis knobs: a new analysis once they have rested for 500 ms
+        if (controlDivider.process()) {
+            float key[8];
+            readAnalysisKey(key);
+            if (std::memcmp(key, analysisKey, sizeof key) != 0) {
+                std::memcpy(analysisKey, key, sizeof key);
+                debounce = kDebounce;
+            }
+            else if (debounce > 0.f) {
+                debounce -= 256 * args.sampleTime;
+                if (debounce <= 0.f && (hasMaterial.load() || workerState.load() == WS_ANALYZING)) {
+                    cancel.store(true);
+                    reqAnalyze.store(true);
+                }
+            }
+        }
+
+        readControls();
+        ctl.reset = resetTrigger.process(finite(inputs[RESET_INPUT].getVoltage()), 0.1f, 1.f);
+        Out o = engine.process(ctl);
+
+        float lv[COMP_COUNT];
+        lv[COMP_H] = clamp(params[LEVEL_H_PARAM].getValue() + finite(inputs[LEVEL_H_INPUT].getVoltage()) / 10.f, 0.f, 2.f);
+        lv[COMP_P] = clamp(params[LEVEL_P_PARAM].getValue() + finite(inputs[LEVEL_P_INPUT].getVoltage()) / 10.f, 0.f, 2.f);
+        lv[COMP_R] = clamp(params[LEVEL_R_PARAM].getValue() + finite(inputs[LEVEL_R_INPUT].getVoltage()) / 10.f, 0.f, 2.f);
+
+        float mix[2] = { 0.f, 0.f };
+        for (int k = 0; k < COMP_COUNT; ++k) {
+            for (int c = 0; c < 2; ++c) {
+                float v = finite(o.comp[k][c]);
+                outputs[H_L_OUTPUT + 2 * k + c].setVoltage(clamp(v, -12.f, 12.f));
+                mix[c] += lv[k] * v;
+            }
+        }
+        outputs[MIX_L_OUTPUT].setVoltage(clamp(mix[0], -12.f, 12.f));
+        outputs[MIX_R_OUTPUT].setVoltage(clamp(mix[1], -12.f, 12.f));
+
+        bool playing = engine.mat != nullptr;
+        outputs[POS_OUTPUT].setChannels(COMP_COUNT);
+        outputs[EOC_OUTPUT].setChannels(COMP_COUNT);
+        for (int k = 0; k < COMP_COUNT; ++k) {
+            if (o.eoc[k]) eocPulse[k].trigger(kEocPulse);
+            outputs[POS_OUTPUT].setVoltage(playing ? 10.f * o.posFrac[k] : 0.f, k);
+            outputs[EOC_OUTPUT].setVoltage(eocPulse[k].process(args.sampleTime) ? 10.f : 0.f, k);
+        }
+
+        if (lightDivider.process()) {
+            long len = engine.tr.length;
+            for (int k = 0; k < COMP_COUNT; ++k) {
+                headFrac[k].store(len > 0 ? (float)(engine.tr.pos[k] / len) : 0.f);
+                headDir[k].store(engine.tr.dir[k]);
+            }
+            loopA.store(len > 0 ? (float)(engine.tr.s / len) : 0.f);
+            loopB.store(len > 0 ? (float)(engine.tr.e / len) : 1.f);
+            // REC lit while recording, blinking while the buffer is on its way
+            float recLight = recording ? 1.f : (recPending ? 0.4f : 0.f);
+            lights[REC_LIGHT].setBrightness(recLight);
+            lights[FREEZE_LIGHT].setBrightness(freezeLatch ? 1.f : 0.f);
+            lights[REVERSE_LIGHT].setBrightness(reverseLatch ? 1.f : 0.f);
+        }
+    }
+
+    // Controls at the knob values, for an offline render (no CV).
+    Controls knobControls(float* level) {
+        Controls c;
+        float S = std::exp2(params[STRETCH_PARAM].getValue());
+        float d = params[DELTA_PARAM].getValue();
+        c.alpha[COMP_H] = clamp(S * std::exp2(0.5f * d), 1.f / 16.f, 64.f);
+        c.alpha[COMP_P] = clamp(S * std::exp2(-0.5f * d), 1.f / 16.f, 64.f);
+        c.alpha[COMP_R] = rFollowsH ? c.alpha[COMP_H] : c.alpha[COMP_P];
+        float oct = params[PITCH_PARAM].getValue() / 12.f;
+        if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
+        for (int k = 0; k < COMP_COUNT; ++k) {
+            c.dir[k] = reverseLatch ? -1 : 1;
+            c.rho[k] = clamp(std::exp2(oct), 0.25f, 4.f);
+        }
+        c.loopStart = params[LOOP_START_PARAM].getValue();
+        c.loopEnd = params[LOOP_END_PARAM].getValue();
+        c.loopMode = loopMode;
+        c.oneShotHold = oneShotHold;
+        c.reverseGrains = olaReverseGrains;
+        c.pvSize = pvSize;
+        c.pvPhase = pvPhase;
+        c.stereoLinked = stereoPhaseLinked;
+        c.olaSize = olaSize;
+        c.olaJitter = olaJitter;
+        level[COMP_H] = params[LEVEL_H_PARAM].getValue();
+        level[COMP_P] = params[LEVEL_P_PARAM].getValue();
+        level[COMP_R] = params[LEVEL_R_PARAM].getValue();
+        return c;
+    }
+};
+
+// ==================================================================== display
+
+struct MedullaDisplay : TransparentWidget {
+    Medulla* module = nullptr;
+    Overview ov;
+    int seen = -1;
+
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) {
+            TransparentWidget::drawLayer(args, layer);
+            return;
+        }
+        NVGcontext* vg = args.vg;
+        const float W = box.size.x, H = box.size.y;
+        const float textH = 9.f;
+        const float waveTop = 2.f, waveH = H - textH - 4.f;
+        const NVGcolor yellow = nvgRGB(0xff, 0xd5, 0x00);
+        const NVGcolor colH = nvgRGB(0xff, 0xd5, 0x00);
+        const NVGcolor colP = nvgRGB(0x4f, 0xc3, 0xf7);
+        const NVGcolor colR = nvgRGB(0xe0, 0x70, 0x50);
+        const NVGcolor grey = nvgRGB(0x80, 0x80, 0x80);
+
+        std::shared_ptr<window::Font> font = APP->window->loadFont(asset::system("res/fonts/ShareTechMono-Regular.ttf"));
+
+        std::string status, name, flags;
+        if (!module) {
+            status = "medulla";
+        }
+        else {
+            {
+                std::lock_guard<std::mutex> lk(module->infoMutex);
+                if (module->overviewVersion != seen) {
+                    ov = module->overview;
+                    seen = module->overviewVersion;
+                }
+                name = system::getFilename(module->filePath);
+                if (module->unsaved) flags += " UNSAVED";
+                if (system::getTime() < module->truncatedUntil) flags += " TRUNCATED";
+                if (module->fileMissing) flags += " FILE MISSING";
+                if (module->tooShort) flags += " TOO SHORT";
+                if (module->loadFailed) flags += " LOAD FAILED";
+            }
+            int ws = module->workerState.load();
+            if (module->isRecording.load())
+                status = string::f("REC %.1f s", module->recSeconds.load());
+            else if (ws == WS_LOADING)
+                status = "LOADING";
+            else if (ws == WS_ANALYZING)
+                status = string::f("ANALYZING %d%%", (int)(100.f * module->progress.load()));
+            else if (module->hasMaterial.load())
+                status = "READY";
+            else
+                status = "EMPTY";
+        }
+
+        // the buffer: original extent in grey, H and P peaks over it
+        bool wave = module && ov.columns > 0 && module->hasMaterial.load();
+        float mid = waveTop + waveH * 0.5f, half = waveH * 0.5f;
+        if (wave) {
+            float scale = 0.f;
+            for (int x = 0; x < ov.columns; ++x) scale = std::max(scale, std::max(-ov.lo[x], ov.hi[x]));
+            scale = scale > 1e-6f ? half / scale : 0.f;
+            float colW = W / ov.columns;
+
+            // loop region
+            float la = module->loopA.load() * W, lb = module->loopB.load() * W;
+            nvgBeginPath(vg);
+            nvgRect(vg, la, waveTop, std::max(1.f, lb - la), waveH);
+            nvgFillColor(vg, nvgRGBA(0xff, 0xd5, 0x00, 0x18));
+            nvgFill(vg);
+
+            nvgBeginPath(vg);
+            for (int x = 0; x < ov.columns; ++x)
+                nvgRect(vg, x * colW, mid - ov.hi[x] * scale, colW, std::max(0.5f, (ov.hi[x] - ov.lo[x]) * scale));
+            nvgFillColor(vg, nvgRGBA(0x80, 0x80, 0x80, 0x90));
+            nvgFill(vg);
+            // H above the line, P below, as envelopes
+            const NVGcolor cols[2] = { colH, colP };
+            const std::vector<float>* env[2] = { &ov.h, &ov.p };
+            for (int j = 0; j < 2; ++j) {
+                nvgBeginPath(vg);
+                for (int x = 0; x < ov.columns; ++x) {
+                    float y = mid + (j == 0 ? -1.f : 1.f) * (*env[j])[x] * scale;
+                    if (x == 0) nvgMoveTo(vg, 0.f, y);
+                    else nvgLineTo(vg, (x + 0.5f) * colW, y);
+                }
+                nvgStrokeColor(vg, cols[j]);
+                nvgStrokeWidth(vg, 0.8f);
+                nvgStroke(vg);
+            }
+            // the three heads, each with an arrow for its direction
+            const NVGcolor heads[3] = { colH, colP, colR };
+            for (int k = 0; k < COMP_COUNT; ++k) {
+                float x = module->headFrac[k].load() * W;
+                int d = module->headDir[k].load();
+                nvgBeginPath(vg);
+                nvgMoveTo(vg, x, waveTop);
+                nvgLineTo(vg, x, waveTop + waveH);
+                nvgStrokeColor(vg, heads[k]);
+                nvgStrokeWidth(vg, 1.f);
+                nvgStroke(vg);
+                float ay = waveTop + 3.f + 4.f * k;
+                nvgBeginPath(vg);
+                nvgMoveTo(vg, x + d * 4.f, ay);
+                nvgLineTo(vg, x, ay - 2.f);
+                nvgLineTo(vg, x, ay + 2.f);
+                nvgClosePath(vg);
+                nvgFillColor(vg, heads[k]);
+                nvgFill(vg);
+            }
+        }
+        else {
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, 0.f, mid);
+            nvgLineTo(vg, W, mid);
+            nvgStrokeColor(vg, nvgRGBA(0x80, 0x80, 0x80, 0x60));
+            nvgStrokeWidth(vg, 0.5f);
+            nvgStroke(vg);
+        }
+
+        // status line
+        if (font) {
+            nvgFontFaceId(vg, font->handle);
+            nvgFontSize(vg, 9.f);
+            float y = H - 2.f;
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+            nvgFillColor(vg, yellow);
+            float x = nvgText(vg, 2.f, y, status.c_str(), NULL);
+            if (!flags.empty()) {
+                nvgFillColor(vg, colR);
+                nvgText(vg, x, y, flags.c_str(), NULL);
+            }
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_BASELINE);
+            nvgFillColor(vg, grey);
+            nvgText(vg, W - 2.f, y, name.c_str(), NULL);
+        }
+        TransparentWidget::drawLayer(args, layer);
+    }
+
+    void draw(const DrawArgs& args) override {
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);
+        nvgFillColor(args.vg, nvgRGB(0x11, 0x11, 0x11));
+        nvgFill(args.vg);
+        nvgStrokeColor(args.vg, nvgRGB(0x55, 0x55, 0x55));
+        nvgStrokeWidth(args.vg, 0.8f);
+        nvgStroke(args.vg);
+    }
+};
+
+// ==================================================================== widget
+
+struct MedullaWidget : ModuleWidget {
+    MedullaWidget(Medulla* module) {
+        setModule(module);
+        setPanel(createPanel(asset::plugin(pluginInstance, "res/medulla.svg")));
+
+        MedullaDisplay* display = new MedullaDisplay();
+        display->module = module;
+        display->box.pos = mm2px(Vec(6.f, 10.f));
+        display->box.size = mm2px(Vec(140.4f, 28.f));
+        addChild(display);
+
+        // @layout:begin medulla 152.40 128.5
+// @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_BR ScrewSilver 3.5 screw "" 0.0
+// @elem IN_L_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem IN_R_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem REC_PARAM VCVLightBezel 3.6 param "" 0.0 light=REC_LIGHT
+// @elem REC_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem CLEAR_PARAM TL1105 2.6 param "" 0.0
+// @elem HLEN_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem PLEN_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem BIAS_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem MARGIN_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem STRETCH_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem DELTA_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LOOP_START_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LOOP_END_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem FREEZE_PARAM VCVLightBezel 3.6 param "" 0.0 light=FREEZE_LIGHT
+// @elem REVERSE_PARAM VCVLightBezel 3.6 param "" 0.0 light=REVERSE_LIGHT
+// @elem RESET_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem PITCH_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LEVEL_H_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LEVEL_P_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LEVEL_R_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem STRETCH_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem DELTA_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LOOP_START_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LOOP_END_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem FREEZE_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem REVERSE_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem POS_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem PITCH_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LEVEL_H_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LEVEL_P_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LEVEL_R_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem H_L_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem H_R_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem P_L_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem P_R_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem R_L_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem R_R_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem MIX_L_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem MIX_R_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem POS_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem EOC_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem LABEL_IN_L label 0.0 label "in L" 0.0 8.70 55.50
+// @elem LABEL_IN_R label 0.0 label "in R" 0.0 22.20 55.50
+// @elem LABEL_REC label 0.0 label "rec" 0.0 35.70 55.00
+// @elem LABEL_REC_IN label 0.0 label "rec" 0.0 49.20 55.50
+// @elem LABEL_CLEAR label 0.0 label "clear" 0.0 62.70 55.00
+// @elem LABEL_HLEN label 0.0 label "h len" 0.0 103.20 56.50
+// @elem LABEL_PLEN label 0.0 label "p len" 0.0 116.70 56.50
+// @elem LABEL_BIAS label 0.0 label "bias" 0.0 130.20 56.50
+// @elem LABEL_MARGIN label 0.0 label "margin" 0.0 143.70 56.50
+// @elem LABEL_STRETCH label 0.0 label "stretch" 0.0 8.70 76.50 size=2
+// @elem LABEL_DELTA label 0.0 label "delta" 0.0 22.20 76.50 size=2
+// @elem LABEL_START label 0.0 label "start" 0.0 35.70 76.50
+// @elem LABEL_END label 0.0 label "end" 0.0 49.20 76.50
+// @elem LABEL_FREEZE label 0.0 label "freeze" 0.0 62.70 75.00
+// @elem LABEL_REVERSE label 0.0 label "rev" 0.0 76.20 75.00
+// @elem LABEL_RESET label 0.0 label "reset" 0.0 89.70 75.50
+// @elem LABEL_PITCH label 0.0 label "pitch" 0.0 103.20 76.50
+// @elem LABEL_LEVEL_H label 0.0 label "h" 0.0 116.70 76.50
+// @elem LABEL_LEVEL_P label 0.0 label "p" 0.0 130.20 76.50
+// @elem LABEL_LEVEL_R label 0.0 label "r" 0.0 143.70 76.50
+// @elem LABEL_POS_IN label 0.0 label "pos" 0.0 89.70 91.50
+// @elem LABEL_LEVEL label 0.0 label "level" 0.0 130.20 91.50
+// @elem BOX_H_OUT panel_box 7.0 box "" 0.0 19.20 111.00 box=23x14
+// @elem BOX_P_OUT panel_box 7.0 box "" 0.0 47.70 111.00 box=23x14
+// @elem BOX_R_OUT panel_box 7.0 box "" 0.0 76.20 111.00 box=23x14
+// @elem BOX_MIX_OUT panel_box 7.0 box "" 0.0 104.70 111.00 box=23x14
+// @elem BOX_CV_OUT panel_box 7.0 box "" 0.0 133.20 111.00 box=23x14
+// @elem LABEL_H_OUT label 0.0 label "h" 0.0 19.20 100.00
+// @elem LABEL_P_OUT label 0.0 label "p" 0.0 47.70 100.00
+// @elem LABEL_R_OUT label 0.0 label "r" 0.0 76.20 100.00
+// @elem LABEL_MIX_OUT label 0.0 label "mix" 0.0 104.70 100.00
+// @elem LABEL_HL label 0.0 label "L" 0.0 13.20 117.00
+// @elem LABEL_HR label 0.0 label "R" 0.0 25.20 117.00
+// @elem LABEL_PL label 0.0 label "L" 0.0 41.70 117.00
+// @elem LABEL_PR label 0.0 label "R" 0.0 53.70 117.00
+// @elem LABEL_RL label 0.0 label "L" 0.0 70.20 117.00
+// @elem LABEL_RR label 0.0 label "R" 0.0 82.20 117.00
+// @elem LABEL_ML label 0.0 label "L" 0.0 98.70 117.00
+// @elem LABEL_MR label 0.0 label "R" 0.0 110.70 117.00
+// @elem LABEL_POS_OUT label 0.0 label "pos" 0.0 127.20 117.00
+// @elem LABEL_EOC_OUT label 0.0 label "eoc" 0.0 139.20 117.00
+// @elem LOGO forsitan_logo 0.0 logo "" 0.0 76.20 122.50
+
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(144.78f, 0.00f)))); // SCREW_TR
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(144.78f, 123.42f)))); // SCREW_BR
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(8.70f, 48.00f)), module, Medulla::IN_L_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.20f, 48.00f)), module, Medulla::IN_R_INPUT));
+        addParam(createLightParamCentered<VCVLightBezel<RedLight>>(mm2px(Vec(35.70f, 48.00f)), module, Medulla::REC_PARAM, Medulla::REC_LIGHT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(49.20f, 48.00f)), module, Medulla::REC_INPUT));
+        addParam(createParamCentered<TL1105>(mm2px(Vec(62.70f, 48.00f)), module, Medulla::CLEAR_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(103.20f, 48.00f)), module, Medulla::HLEN_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(116.70f, 48.00f)), module, Medulla::PLEN_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(130.20f, 48.00f)), module, Medulla::BIAS_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(143.70f, 48.00f)), module, Medulla::MARGIN_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(8.70f, 68.00f)), module, Medulla::STRETCH_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.20f, 68.00f)), module, Medulla::DELTA_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.70f, 68.00f)), module, Medulla::LOOP_START_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(49.20f, 68.00f)), module, Medulla::LOOP_END_PARAM));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(62.70f, 68.00f)), module, Medulla::FREEZE_PARAM, Medulla::FREEZE_LIGHT));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(76.20f, 68.00f)), module, Medulla::REVERSE_PARAM, Medulla::REVERSE_LIGHT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(89.70f, 68.00f)), module, Medulla::RESET_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(103.20f, 68.00f)), module, Medulla::PITCH_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(116.70f, 68.00f)), module, Medulla::LEVEL_H_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(130.20f, 68.00f)), module, Medulla::LEVEL_P_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(143.70f, 68.00f)), module, Medulla::LEVEL_R_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(8.70f, 84.00f)), module, Medulla::STRETCH_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.20f, 84.00f)), module, Medulla::DELTA_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.70f, 84.00f)), module, Medulla::LOOP_START_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(49.20f, 84.00f)), module, Medulla::LOOP_END_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(62.70f, 84.00f)), module, Medulla::FREEZE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(76.20f, 84.00f)), module, Medulla::REVERSE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(89.70f, 84.00f)), module, Medulla::POS_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(103.20f, 84.00f)), module, Medulla::PITCH_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(116.70f, 84.00f)), module, Medulla::LEVEL_H_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(130.20f, 84.00f)), module, Medulla::LEVEL_P_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(143.70f, 84.00f)), module, Medulla::LEVEL_R_INPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(13.20f, 109.00f)), module, Medulla::H_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(25.20f, 109.00f)), module, Medulla::H_R_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(41.70f, 109.00f)), module, Medulla::P_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(53.70f, 109.00f)), module, Medulla::P_R_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(70.20f, 109.00f)), module, Medulla::R_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(82.20f, 109.00f)), module, Medulla::R_R_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(98.70f, 109.00f)), module, Medulla::MIX_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(110.70f, 109.00f)), module, Medulla::MIX_R_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(127.20f, 109.00f)), module, Medulla::POS_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(139.20f, 109.00f)), module, Medulla::EOC_OUTPUT));
+        // @layout:end
+    }
+
+    void onPathDrop(const PathDropEvent& e) override {
+        Medulla* m = dynamic_cast<Medulla*>(module);
+        if (!m || e.paths.empty()) return;
+        m->requestLoad(e.paths[0]);
+    }
+
+    static std::string chooseFile(osdialog_file_action action, const std::string& dir, const char* name,
+                                  const char* filters) {
+        osdialog_filters* f = osdialog_filters_parse(filters);
+        char* p = osdialog_file(action, dir.empty() ? NULL : dir.c_str(), name, f);
+        osdialog_filters_free(f);
+        if (!p) return "";
+        std::string s(p);
+        std::free(p);
+        return s;
+    }
+
+    void appendContextMenu(Menu* menu) override {
+        Medulla* m = dynamic_cast<Medulla*>(module);
+        if (!m) return;
+        std::string dir, base;
+        {
+            std::lock_guard<std::mutex> lk(m->infoMutex);
+            dir = system::getDirectory(m->filePath);
+            base = system::getStem(m->filePath);
+        }
+        if (base.empty()) base = "medulla";
+
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuItem("Load audio...", "", [=]() {
+            std::string p = chooseFile(OSDIALOG_OPEN, dir, NULL, "Audio:wav,flac,mp3");
+            if (!p.empty()) m->requestLoad(p);
+        }));
+        menu->addChild(createMenuItem("Save buffer as...", "", [=]() {
+            std::string p = chooseFile(OSDIALOG_SAVE, dir, (base + ".wav").c_str(), "WAV:wav");
+            if (p.empty()) return;
+            if (system::getExtension(p).empty()) p += ".wav";
+            Job j;
+            j.kind = Job::SAVE;
+            j.path = p;
+            m->pushJob(j);
+        }));
+        menu->addChild(createMenuItem("Export stems...", "", [=]() {
+            std::string p = chooseFile(OSDIALOG_SAVE, dir, (base + ".wav").c_str(), "WAV:wav");
+            if (p.empty()) return;
+            Job j;
+            j.kind = Job::EXPORT_STEMS;
+            j.path = p;
+            m->pushJob(j);
+        }));
+        menu->addChild(createMenuItem("Export stretched render...", "", [=]() {
+            std::string p = chooseFile(OSDIALOG_SAVE, dir, (base + ".wav").c_str(), "WAV:wav");
+            if (p.empty()) return;
+            Job j;
+            j.kind = Job::EXPORT_RENDER;
+            j.path = p;
+            j.ctl = m->knobControls(j.level);
+            j.stems = m->renderStems;
+            m->pushJob(j);
+        }));
+        menu->addChild(createBoolPtrMenuItem("Include stretched stems", "", &m->renderStems));
+        menu->addChild(createMenuItem("Clear buffer", "", [=]() { m->requestClearFromUi(); }));
+
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createIndexSubmenuItem("Max length", {"15 s", "30 s", "45 s", "60 s"},
+            [=]() { return m->maxSeconds / 15 - 1; },
+            [=](int i) { m->maxSeconds = 15 * (i + 1); }));
+        menu->addChild(createIndexSubmenuItem("REC input", {"Gate", "Toggle"},
+            [=]() { return m->recMode; },
+            [=](int i) { m->recMode = i; }));
+        menu->addChild(createIndexSubmenuItem("Normalize", {"Off", "On"},
+            [=]() { return m->normalize ? 1 : 0; },
+            [=](int i) { m->normalize = i == 1; }));
+
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createSubmenuItem("Analysis", "", [=](Menu* sub) {
+            sub->addChild(createIndexSubmenuItem("FFT size", {"2048", "4096", "8192"},
+                [=]() { return m->fftSizeAnalysis == 2048 ? 0 : m->fftSizeAnalysis == 8192 ? 2 : 1; },
+                [=](int i) { m->fftSizeAnalysis = 2048 << i; }));
+            sub->addChild(createIndexSubmenuItem("Mask", {"Soft", "Binary"},
+                [=]() { return m->binaryMask ? 1 : 0; },
+                [=](int i) { m->binaryMask = i == 1; }));
+            sub->addChild(createIndexSubmenuItem("Stereo mask", {"Linked (mid)", "Independent"},
+                [=]() { return m->stereoMaskLinked ? 0 : 1; },
+                [=](int i) { m->stereoMaskLinked = i == 0; }));
+        }));
+        menu->addChild(createSubmenuItem("Stretch engine", "", [=](Menu* sub) {
+            sub->addChild(createIndexSubmenuItem("PV window", {"2048", "4096", "8192"},
+                [=]() { return m->pvSize == 2048 ? 0 : m->pvSize == 8192 ? 2 : 1; },
+                [=](int i) { m->pvSize = 2048 << i; }));
+            sub->addChild(createIndexSubmenuItem("PV phase", {"Standard", "Phase locked", "Random"},
+                [=]() { return m->pvPhase; },
+                [=](int i) { m->pvPhase = i; }));
+            sub->addChild(createIndexSubmenuItem("Stereo phase", {"Linked", "Independent"},
+                [=]() { return m->stereoPhaseLinked ? 0 : 1; },
+                [=](int i) { m->stereoPhaseLinked = i == 0; }));
+            sub->addChild(createIndexSubmenuItem("OLA window", {"256", "512", "1024"},
+                [=]() { return m->olaSize == 256 ? 0 : m->olaSize == 1024 ? 2 : 1; },
+                [=](int i) { m->olaSize = 256 << i; }));
+            sub->addChild(createIndexSubmenuItem("OLA jitter", {"Off", "Low", "High"},
+                [=]() { return m->olaJitter; },
+                [=](int i) { m->olaJitter = i; }));
+            sub->addChild(createIndexSubmenuItem("OLA reverse grains", {"On", "Off"},
+                [=]() { return m->olaReverseGrains ? 0 : 1; },
+                [=](int i) { m->olaReverseGrains = i == 0; }));
+            sub->addChild(createIndexSubmenuItem("Pitch quantize", {"Off", "Semitones"},
+                [=]() { return m->pitchQuantize ? 1 : 0; },
+                [=](int i) { m->pitchQuantize = i == 1; }));
+        }));
+        menu->addChild(createSubmenuItem("Playback", "", [=](Menu* sub) {
+            sub->addChild(createIndexSubmenuItem("Loop mode", {"Independent", "Sync to H", "One-shot"},
+                [=]() { return m->loopMode; },
+                [=](int i) { m->loopMode = i; }));
+            sub->addChild(createIndexSubmenuItem("One-shot end", {"Silence", "Hold"},
+                [=]() { return m->oneShotHold ? 1 : 0; },
+                [=](int i) { m->oneShotHold = i == 1; }));
+            sub->addChild(createIndexSubmenuItem("R follows", {"P", "H"},
+                [=]() { return m->rFollowsH ? 1 : 0; },
+                [=](int i) { m->rFollowsH = i == 1; }));
+            sub->addChild(createIndexSubmenuItem("Delta in scrub", {"Ignore", "Offset"},
+                [=]() { return m->deltaOffsetInScrub ? 1 : 0; },
+                [=](int i) { m->deltaOffsetInScrub = i == 1; }));
+        }));
+    }
+};
+
+Model* modelMedulla = createModel<Medulla, MedullaWidget>("medulla");

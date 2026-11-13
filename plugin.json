@@ -488,6 +488,18 @@
         "Polyphonic",
         "Expander"
       ]
+    },
+    {
+      "slug": "medulla",
+      "name": "medulla",
+      "description": "Splits a sound into tonal, noisy and residual parts and stretches each on its own.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/medulla.md",
+      "tags": [
+        "Sampler",
+        "Granular",
+        "Recording",
+        "Effect"
+      ]
     }
   ]
 }
