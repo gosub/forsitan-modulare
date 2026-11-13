@@ -82,6 +82,10 @@ LAYOUT_HEAD_RE = re.compile(
 # 2.0 mm floor: spira's switch labels, set in a column beside the switch.
 # A logo may carry `upright` to stand on its short side, as on the panels too
 # narrow for it lying down (libella, between the screws of a 3HP panel).
+# A label may carry it too: turned a quarter left, read from the bottom up,
+# with (X, Y) the middle of its baseline as ever, so the text stands in
+# X - size .. X and is centred on Y (medulla's output badges, named on their
+# left edge).
 ELEM_RE = re.compile(
     r'//\s*@elem\s+(\S+)\s+(\S+)\s+([\d.]+)\s+(\w+)\s+"([^"]*)"\s*([-\d.]+)'
     r'(?:\s+([\d.]+)\s+([\d.]+))?'
@@ -250,7 +254,7 @@ def generate_block(layout):
                 tail += ' outline'
             if e['kind'] == 'label' and e.get('size'):
                 tail += f' size={e["size"]:g}'
-            if e['kind'] == 'logo' and e.get('upright'):
+            if e['kind'] in ('logo', 'label') and e.get('upright'):
                 tail += ' upright'
             lines.append(
                 f'// @elem {e["id"]} {e["cpp_type"]} {e["radius"]} '
@@ -463,7 +467,9 @@ def regen_svg(layout, svg_path):
             d = text_path(lbl, el['x'], el['y'], sz)
             if d:
                 fill = '#1a1a1a' if in_any_box(el['x'], el['y']) else '#f9f9f9'
-                lines.append(f'  <path d="{d}" fill="{fill}"/>')
+                turn = (f' transform="rotate(-90 {el["x"]:.2f} {el["y"]:.2f})"'
+                        if el.get('upright') else '')
+                lines.append(f'  <path d="{d}" fill="{fill}"{turn}/>')
 
     # forsitan logo - horizontal orientation (12.5mm wide × 5.5mm tall)
     # Shape derived from alea.svg (pre-rotation geometry, 90° CCW from alea's vertical form)
@@ -749,6 +755,7 @@ function renderElem(el) {
       'font-size':'2.1','text-anchor':'middle','font-family':'monospace'});
     t.textContent=el.label||el.id;
     g.appendChild(t);
+    if (el.upright) g.setAttribute('transform',`rotate(-90 ${el.x} ${el.y})`);
     // invisible hit target for easier clicking
     g.appendChild(svgNS('rect',{
       x:el.x-7,y:el.y-2.8,width:14,height:3.5,

@@ -337,7 +337,9 @@ pre-baked `<path>` elements). Shared visual grammar:
   90°: `upright` on the logo's `@elem` line (libella).
 - **Input labels**: plain OCR-A text, light grey (`#e5e5e5`).
 - **Output labels**: OCR-A text in dark (`#1a1a1a`) sitting on a yellow
-  (`#ffd500`) badge.
+  (`#ffd500`) badge. A group badge can carry its name turned on its left
+  edge, read from the bottom up: `upright` on the label's `@elem` line
+  (medulla), which saves the row of names above the badges.
 - **Indicator LEDs** drawn as dark circles (`fill #333333`, `stroke #555555`).
 - **Screws** at the four standard VCV corners.
 - Canonical sizes: panel height 128.5mm; widths are multiples of 1HP = 5.08mm

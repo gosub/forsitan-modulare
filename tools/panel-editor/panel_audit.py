@@ -62,6 +62,9 @@ def bbox(el):
         cap = el.get('size', 2.2)
         w = text_w(el['label'], cap)
         desc = 0.7 * cap / 2.2 if any(c in DESCENDERS for c in el['label']) else 0.0
+        if el.get('upright'):
+            # turned a quarter left about (x, y): read from the bottom up
+            return (x - cap, y - w/2, x + desc, y + w/2)
         return (x - w/2, y - cap, x + w/2, y + desc)
     if k == 'box':
         hw, hh = el.get('box_w', 14.0) / 2, el.get('box_h', 14.0) / 2
