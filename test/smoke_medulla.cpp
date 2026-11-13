@@ -7,8 +7,8 @@
 //
 // Checked: an empty module is silent; a recording stops when REC is pressed
 // again, is analysed, plays back at its level and is marked unsaved; a
-// recording under the minimum length is refused; the REC jack gates; MARGIN
-// fills R after the debounce; Save writes a WAV and clears UNSAVED; a patch
+// recording under the minimum length is refused; the REC jack gates; BIAS
+// moves energy from H to P after the debounce; Save writes a WAV and clears UNSAVED; a patch
 // reloads its file, and one whose file is gone comes up empty with FILE
 // MISSING; CLEAR empties; stems and a stretched render are written, the
 // render one loop pass long; a file over Max length is truncated; a sample
@@ -30,7 +30,7 @@ struct Rig {
     Medulla m;
     long fr = 0;
     float sr = SR;
-    Stats mix, h, p, r;
+    Stats mix, h, p;
 
     Rig() {
         m.model = modelMedulla;
@@ -47,14 +47,13 @@ struct Rig {
         mix.add(m.outputs[Medulla::MIX_L_OUTPUT].getVoltage());
         h.add(m.outputs[Medulla::H_L_OUTPUT].getVoltage());
         p.add(m.outputs[Medulla::P_L_OUTPUT].getVoltage());
-        r.add(m.outputs[Medulla::R_L_OUTPUT].getVoltage());
     }
     template <typename F>
     void run(float seconds, F in) {
         for (long i = 0; i < (long)(seconds * sr); ++i) tick(in(fr));
     }
     void run(float seconds) { run(seconds, [](long) { return 0.f; }); }
-    void resetStats() { mix = Stats(); h = Stats(); p = Stats(); r = Stats(); }
+    void resetStats() { mix = Stats(); h = Stats(); p = Stats(); }
 
     void press(int param) {
         m.params[param].setValue(1.f);
@@ -137,18 +136,19 @@ static void testRecord() {
     double ratio = rig.mix.rms() / (3.0 / std::sqrt(2.0));
     report("medulla", "playback_mix_rms_over_tone", ratio, rig.mix.nans == 0 && ratio > 0.8 && ratio < 1.3);
     report("medulla", "playback_h_rms", rig.h.rms(), rig.h.rms() > 1.5);
-    report("medulla", "playback_r_silent_margin_1", rig.r.peak, rig.r.peak == 0.f);
+    double p0 = rig.p.rms();
 
-    // MARGIN up: after the debounce a new analysis fills R
-    rig.m.params[Medulla::MARGIN_PARAM].setValue(2.5f);
+    // BIAS full right: after the debounce a new analysis moves energy to P
+    rig.m.params[Medulla::BIAS_PARAM].setValue(1.f);
     rig.run(0.2f);
     bool notYet = rig.m.reqAnalyze.load() == false && rig.m.workerState.load() == WS_IDLE;
     rig.settle();
     rig.resetStats();
-    rig.run(1.f);
-    report("medulla", "margin_waits_for_debounce", notYet, notYet);
-    // R is exactly silent at MARGIN 1; anything in it means a new analysis
-    report("medulla", "margin_2_5_r_rms", rig.r.rms(), rig.r.rms() > 0.001);
+    rig.run(2.f);
+    report("medulla", "bias_waits_for_debounce", notYet, notYet);
+    // any change at all means a new analysis was swapped in (BIAS is a gentle
+    // control on a steady tone: P grows by a few percent)
+    report("medulla", "bias_1_p_rms_over_bias_0", rig.p.rms() / p0, rig.p.rms() > 1.01 * p0);
 }
 
 static void testTooShort() {
@@ -247,10 +247,9 @@ static long wavFrames(const char* path, int* channels = nullptr) {
 
 static void testExports() {
     Rig rig;
-    rig.m.params[Medulla::MARGIN_PARAM].setValue(2.f);
     record(rig, 1.f);
     rig.settle();
-    const char* names[3] = { "smoke_medulla_x_H.wav", "smoke_medulla_x_P.wav", "smoke_medulla_x_R.wav" };
+    const char* names[2] = { "smoke_medulla_x_H.wav", "smoke_medulla_x_P.wav" };
     for (auto n : names) std::remove(n);
     Job j;
     j.kind = Job::EXPORT_STEMS;
@@ -280,7 +279,6 @@ static void testExports() {
     std::remove("smoke_medulla_y_render.wav");
     std::remove("smoke_medulla_y_H_stretched.wav");
     std::remove("smoke_medulla_y_P_stretched.wav");
-    std::remove("smoke_medulla_y_R_stretched.wav");
 }
 
 static void testTruncate() {

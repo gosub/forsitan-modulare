@@ -1,11 +1,9 @@
 // medulla.cpp - VCV Rack 2 module
 // medulla (Latin: "marrow, pith, the inmost part") takes the tonal core of a
 // sound out of its noisy rind. It records or loads up to 60 s of audio,
-// separates it offline into a harmonic part (H), a percussive/noisy part (P)
-// and what is neither (R), and plays the three back with stretch, direction
-// and pitch of their own: a phase vocoder for H, an overlap-add for P and R.
-// DELTA pulls the two stretches apart, so the body of a sound and its grain
-// can drift out of step with each other.
+// separates it offline into a harmonic part (H) and a percussive/noisy part
+// (P), and plays the two back with stretch, direction and pitch: a phase
+// vocoder for H, an overlap-add for P.
 //
 // doc/design/medulla.md is the specification. The engine lives in
 // src/medulla/ (hpss.hpp the analysis, engine.hpp the playback), free of
@@ -78,8 +76,7 @@ struct Original {
 // worker only; the audio thread swaps pointers to it.
 struct Analysis {
     std::shared_ptr<const Original> orig;
-    std::vector<float> h[2], p[2], r[2];
-    bool hasR = false;
+    std::vector<float> h[2], p[2];
     Material mat;
     void view() {
         mat = Material();
@@ -90,7 +87,6 @@ struct Analysis {
             int cc = c < orig->channels ? c : 0;
             mat.comp[COMP_H][c] = h[cc].data();
             mat.comp[COMP_P][c] = p[cc].data();
-            mat.comp[COMP_R][c] = r[cc].data();
         }
     }
 };
@@ -118,7 +114,7 @@ struct Job {
     bool fromPatch = false;
     // render
     Controls ctl;
-    float level[COMP_COUNT] = { 1.f, 1.f, 1.f };
+    float level[COMP_COUNT] = { 1.f, 1.f };
     bool stems = false;
 };
 
@@ -273,20 +269,20 @@ using namespace medulla;
 struct Medulla : Module {
     enum ParamId {
         REC_PARAM, CLEAR_PARAM,
-        HLEN_PARAM, PLEN_PARAM, BIAS_PARAM, MARGIN_PARAM,
-        STRETCH_PARAM, DELTA_PARAM, LOOP_START_PARAM, LOOP_END_PARAM,
+        HLEN_PARAM, PLEN_PARAM, BIAS_PARAM,
+        STRETCH_PARAM, LOOP_START_PARAM, LOOP_END_PARAM,
         FREEZE_PARAM, REVERSE_PARAM, PITCH_PARAM,
-        LEVEL_H_PARAM, LEVEL_P_PARAM, LEVEL_R_PARAM,
+        LEVEL_H_PARAM, LEVEL_P_PARAM,
         PARAMS_LEN
     };
     enum InputId {
         IN_L_INPUT, IN_R_INPUT, REC_INPUT, RESET_INPUT, FREEZE_INPUT, REVERSE_INPUT,
-        PITCH_INPUT, POS_INPUT, STRETCH_INPUT, DELTA_INPUT, LOOP_START_INPUT, LOOP_END_INPUT,
-        LEVEL_H_INPUT, LEVEL_P_INPUT, LEVEL_R_INPUT,
+        PITCH_INPUT, POS_INPUT, STRETCH_INPUT, LOOP_START_INPUT, LOOP_END_INPUT,
+        LEVEL_H_INPUT, LEVEL_P_INPUT,
         INPUTS_LEN
     };
     enum OutputId {
-        H_L_OUTPUT, H_R_OUTPUT, P_L_OUTPUT, P_R_OUTPUT, R_L_OUTPUT, R_R_OUTPUT,
+        H_L_OUTPUT, H_R_OUTPUT, P_L_OUTPUT, P_R_OUTPUT,
         MIX_L_OUTPUT, MIX_R_OUTPUT, POS_OUTPUT, EOC_OUTPUT,
         OUTPUTS_LEN
     };
@@ -300,7 +296,6 @@ struct Medulla : Module {
     int recMode = REC_GATE;
     bool normalize = false;
     int fftSizeAnalysis = 4096;
-    bool binaryMask = false;
     bool stereoMaskLinked = true;
     int pvSize = 4096;
     int pvPhase = PV_LOCKED;
@@ -311,8 +306,6 @@ struct Medulla : Module {
     bool pitchQuantize = false;
     int loopMode = LOOP_INDEPENDENT;
     bool oneShotHold = false;
-    bool rFollowsH = false;
-    bool deltaOffsetInScrub = false;
     bool renderStems = false;
 
     // ------------------------------------------------ audio thread
@@ -384,9 +377,7 @@ struct Medulla : Module {
         configParam(HLEN_PARAM, 0.f, 1.f, 0.4628f, "H LEN (harmonic median, along time)", " ms", 20.f, 50.f);   // 200 ms
         configParam(PLEN_PARAM, 0.f, 1.f, 0.4363f, "P LEN (percussive median, along frequency)", " Hz", 40.f, 100.f);   // 500 Hz
         configParam(BIAS_PARAM, -1.f, 1.f, 0.f, "Bias (below 0 towards H, above towards P)");
-        configParam(MARGIN_PARAM, 1.f, 4.f, 1.f, "Margin (above 1 the residual R takes what is neither)");
         configParam(STRETCH_PARAM, -3.f, 5.f, 0.f, "Stretch", "x", 2.f);
-        configParam(DELTA_PARAM, -4.f, 4.f, 0.f, "Delta (above 0 H slower and P faster)", " oct");
         configParam(LOOP_START_PARAM, 0.f, 1.f, 0.f, "Loop start", "%", 0.f, 100.f);
         configParam(LOOP_END_PARAM, 0.f, 1.f, 1.f, "Loop end", "%", 0.f, 100.f);
         configButton(FREEZE_PARAM, "Freeze (latching)");
@@ -394,33 +385,28 @@ struct Medulla : Module {
         configParam(PITCH_PARAM, -24.f, 24.f, 0.f, "Pitch", " semitones");
         configParam(LEVEL_H_PARAM, 0.f, 2.f, 1.f, "Level H", "%", 0.f, 100.f);
         configParam(LEVEL_P_PARAM, 0.f, 2.f, 1.f, "Level P", "%", 0.f, 100.f);
-        configParam(LEVEL_R_PARAM, 0.f, 2.f, 1.f, "Level R", "%", 0.f, 100.f);
 
         configInput(IN_L_INPUT, "Left");
         configInput(IN_R_INPUT, "Right (patched when REC starts: a stereo recording)");
         configInput(REC_INPUT, "Record (gate or toggle, see the menu)");
         configInput(RESET_INPUT, "Reset trigger (every head to its start)");
-        configInput(FREEZE_INPUT, "Freeze gate (poly: H, P, R)");
-        configInput(REVERSE_INPUT, "Reverse gate (poly: H, P, R; flips the button)");
-        configInput(PITCH_INPUT, "Pitch 1 V/oct (poly: H, P, R)");
-        configInput(POS_INPUT, "Position 0..10 V (poly: H, P, R; patched = scrub)");
+        configInput(FREEZE_INPUT, "Freeze gate (poly: H, P)");
+        configInput(REVERSE_INPUT, "Reverse gate (poly: H, P; flips the button)");
+        configInput(PITCH_INPUT, "Pitch 1 V/oct (poly: H, P)");
+        configInput(POS_INPUT, "Position 0..10 V (poly: H, P; patched = scrub)");
         configInput(STRETCH_INPUT, "Stretch 1 V/oct (+1 V doubles the duration)");
-        configInput(DELTA_INPUT, "Delta 1 V/oct");
         configInput(LOOP_START_INPUT, "Loop start CV (0..10 V)");
         configInput(LOOP_END_INPUT, "Loop end CV (0..10 V)");
         configInput(LEVEL_H_INPUT, "Level H CV (10 V = +100%)");
         configInput(LEVEL_P_INPUT, "Level P CV (10 V = +100%)");
-        configInput(LEVEL_R_INPUT, "Level R CV (10 V = +100%)");
         configOutput(H_L_OUTPUT, "Harmonic left");
         configOutput(H_R_OUTPUT, "Harmonic right");
         configOutput(P_L_OUTPUT, "Percussive left");
         configOutput(P_R_OUTPUT, "Percussive right");
-        configOutput(R_L_OUTPUT, "Residual left (silent at MARGIN 1)");
-        configOutput(R_R_OUTPUT, "Residual right (silent at MARGIN 1)");
         configOutput(MIX_L_OUTPUT, "Mix left");
         configOutput(MIX_R_OUTPUT, "Mix right");
-        configOutput(POS_OUTPUT, "Position in the loop, 0..10 V (poly: H, P, R)");
-        configOutput(EOC_OUTPUT, "End of cycle trigger (poly: H, P, R)");
+        configOutput(POS_OUTPUT, "Position in the loop, 0..10 V (poly: H, P)");
+        configOutput(EOC_OUTPUT, "End of cycle trigger (poly: H, P)");
         configLight(REC_LIGHT, "Recording");
         configLight(FREEZE_LIGHT, "Freeze");
         configLight(REVERSE_LIGHT, "Reverse");
@@ -517,8 +503,6 @@ struct Medulla : Module {
         p.hLenMs = 50.f * std::pow(20.f, params[HLEN_PARAM].getValue());
         p.pLenHz = 100.f * std::pow(40.f, params[PLEN_PARAM].getValue());
         p.bias = params[BIAS_PARAM].getValue();
-        p.margin = params[MARGIN_PARAM].getValue();
-        p.binary = binaryMask;
         p.linked = stereoMaskLinked;
         return p;
     }
@@ -583,10 +567,9 @@ struct Medulla : Module {
         HpssParams prm = analysisParams();
         const float* in[2] = { current->ch[0].data(), current->channels > 1 ? current->ch[1].data() : nullptr };
         bool ok = hpss(in, current->channels, (size_t)current->length(), current->sampleRate, prm,
-                       a->h, a->p, a->r, &cancel, &progress);
+                       a->h, a->p, &cancel, &progress);
         workerState.store(WS_IDLE);
         if (!ok) return false;
-        a->hasR = prm.margin > 1.f;
         a->view();
         makeOverview(*a);
         publish(a.release());
@@ -695,7 +678,6 @@ struct Medulla : Module {
         float rate = a->orig->sampleRate;
         writeWav(base + "_H.wav", ch, rate, a->h, n);
         writeWav(base + "_P.wav", ch, rate, a->p, n);
-        if (a->hasR) writeWav(base + "_R.wav", ch, rate, a->r, n);
     }
 
     // One full pass of the H head over the loop, offline, at the knob values.
@@ -717,10 +699,10 @@ struct Medulla : Module {
         long total = (long)std::ceil(e->tr.loopLength() * std::max(1.f / 16.f, c.alpha[COMP_H]));
         WavWriter mix, stems[COMP_COUNT];
         if (!mix.begin(base + "_render.wav", ch, rate)) return;
-        const char* names[COMP_COUNT] = { "_H_stretched.wav", "_P_stretched.wav", "_R_stretched.wav" };
+        const char* names[COMP_COUNT] = { "_H_stretched.wav", "_P_stretched.wav" };
         if (j.stems)
             for (int k = 0; k < COMP_COUNT; ++k)
-                if (k != COMP_R || a->hasR) stems[k].begin(base + names[k], ch, rate);
+                stems[k].begin(base + names[k], ch, rate);
         const long block = 4096;
         std::vector<float> buf[1 + COMP_COUNT][2];
         for (auto& b : buf) for (auto& v : b) v.resize(block);
@@ -847,7 +829,6 @@ struct Medulla : Module {
         recMode = REC_GATE;
         normalize = false;
         fftSizeAnalysis = 4096;
-        binaryMask = false;
         stereoMaskLinked = true;
         pvSize = 4096;
         pvPhase = PV_LOCKED;
@@ -858,8 +839,6 @@ struct Medulla : Module {
         pitchQuantize = false;
         loopMode = LOOP_INDEPENDENT;
         oneShotHold = false;
-        rFollowsH = false;
-        deltaOffsetInScrub = false;
         renderStems = false;
         freezeLatch = false;
         reverseLatch = false;
@@ -876,7 +855,6 @@ struct Medulla : Module {
         json_object_set_new(root, "recInputMode", json_string(recMode == REC_TOGGLE ? "toggle" : "gate"));
         json_object_set_new(root, "normalize", json_boolean(normalize));
         json_object_set_new(root, "fftSizeAnalysis", json_integer(fftSizeAnalysis));
-        json_object_set_new(root, "maskType", json_string(binaryMask ? "binary" : "soft"));
         json_object_set_new(root, "stereoMask", json_string(stereoMaskLinked ? "linked" : "independent"));
         json_object_set_new(root, "pvSize", json_integer(pvSize));
         const char* phases[3] = { "standard", "locked", "random" };
@@ -888,8 +866,6 @@ struct Medulla : Module {
         const char* loops[3] = { "independent", "sync", "oneshot" };
         json_object_set_new(root, "loopMode", json_string(loops[clamp(loopMode, 0, 2)]));
         json_object_set_new(root, "oneShotEnd", json_string(oneShotHold ? "hold" : "silence"));
-        json_object_set_new(root, "rFollows", json_string(rFollowsH ? "H" : "P"));
-        json_object_set_new(root, "deltaInScrub", json_string(deltaOffsetInScrub ? "offset" : "ignore"));
         json_object_set_new(root, "olaReverseGrains", json_boolean(olaReverseGrains));
         json_object_set_new(root, "pitchQuantize", json_boolean(pitchQuantize));
         json_object_set_new(root, "freezeLatch", json_boolean(freezeLatch));
@@ -914,7 +890,6 @@ struct Medulla : Module {
             int v = (int)json_integer_value(j);
             fftSizeAnalysis = (v == 2048 || v == 8192) ? v : 4096;
         }
-        binaryMask = strIs(json_object_get(root, "maskType"), "binary");
         stereoMaskLinked = !strIs(json_object_get(root, "stereoMask"), "independent");
         if ((j = json_object_get(root, "pvSize"))) {
             int v = (int)json_integer_value(j);
@@ -932,8 +907,6 @@ struct Medulla : Module {
         j = json_object_get(root, "loopMode");
         loopMode = strIs(j, "sync") ? LOOP_SYNC_H : strIs(j, "oneshot") ? LOOP_ONESHOT : LOOP_INDEPENDENT;
         oneShotHold = strIs(json_object_get(root, "oneShotEnd"), "hold");
-        rFollowsH = strIs(json_object_get(root, "rFollows"), "H");
-        deltaOffsetInScrub = strIs(json_object_get(root, "deltaInScrub"), "offset");
         olaReverseGrains = !(j = json_object_get(root, "olaReverseGrains")) || json_boolean_value(j);
         pitchQuantize = (j = json_object_get(root, "pitchQuantize")) && json_boolean_value(j);
         freezeLatch = (j = json_object_get(root, "freezeLatch")) && json_boolean_value(j);
@@ -953,11 +926,9 @@ struct Medulla : Module {
         k[0] = params[HLEN_PARAM].getValue();
         k[1] = params[PLEN_PARAM].getValue();
         k[2] = params[BIAS_PARAM].getValue();
-        k[3] = params[MARGIN_PARAM].getValue();
-        k[4] = (float)fftSizeAnalysis;
-        k[5] = binaryMask ? 1.f : 0.f;
-        k[6] = stereoMaskLinked ? 1.f : 0.f;
-        k[7] = 0.f;
+        k[3] = (float)fftSizeAnalysis;
+        k[4] = stereoMaskLinked ? 1.f : 0.f;
+        for (int i = 5; i < 8; ++i) k[i] = 0.f;   // room for what BEAT adds
     }
 
     static float finite(float v) { return std::isfinite(v) ? v : 0.f; }
@@ -971,11 +942,8 @@ struct Medulla : Module {
 
     void readControls() {
         float s = params[STRETCH_PARAM].getValue() + finite(inputs[STRETCH_INPUT].getVoltage());
-        float d = params[DELTA_PARAM].getValue() + finite(inputs[DELTA_INPUT].getVoltage());
-        float S = std::exp2(s);
-        ctl.alpha[COMP_H] = clamp(S * std::exp2(0.5f * d), 1.f / 16.f, 64.f);
-        ctl.alpha[COMP_P] = clamp(S * std::exp2(-0.5f * d), 1.f / 16.f, 64.f);
-        ctl.alpha[COMP_R] = rFollowsH ? ctl.alpha[COMP_H] : ctl.alpha[COMP_P];
+        float S = clamp(std::exp2(s), 1.f / 16.f, 64.f);
+        ctl.alpha[COMP_H] = ctl.alpha[COMP_P] = S;
 
         bool revPatched = inputs[REVERSE_INPUT].isConnected();
         bool frzPatched = inputs[FREEZE_INPUT].isConnected();
@@ -997,12 +965,7 @@ struct Medulla : Module {
         ctl.scrub = inputs[POS_INPUT].isConnected();
         if (ctl.scrub) {
             for (int k = 0; k < COMP_COUNT; ++k) {
-                float f = clamp(polyVoltage(inputs[POS_INPUT], k) / 10.f, 0.f, 1.f);
-                if (deltaOffsetInScrub && k != COMP_H) {
-                    f += 0.05f * d;
-                    f -= std::floor(f);
-                }
-                ctl.scrubFrac[k] = f;
+                ctl.scrubFrac[k] = clamp(polyVoltage(inputs[POS_INPUT], k) / 10.f, 0.f, 1.f);
             }
         }
         ctl.loopMode = loopMode;
@@ -1136,7 +1099,6 @@ struct Medulla : Module {
         float lv[COMP_COUNT];
         lv[COMP_H] = clamp(params[LEVEL_H_PARAM].getValue() + finite(inputs[LEVEL_H_INPUT].getVoltage()) / 10.f, 0.f, 2.f);
         lv[COMP_P] = clamp(params[LEVEL_P_PARAM].getValue() + finite(inputs[LEVEL_P_INPUT].getVoltage()) / 10.f, 0.f, 2.f);
-        lv[COMP_R] = clamp(params[LEVEL_R_PARAM].getValue() + finite(inputs[LEVEL_R_INPUT].getVoltage()) / 10.f, 0.f, 2.f);
 
         float mix[2] = { 0.f, 0.f };
         for (int k = 0; k < COMP_COUNT; ++k) {
@@ -1177,11 +1139,8 @@ struct Medulla : Module {
     // Controls at the knob values, for an offline render (no CV).
     Controls knobControls(float* level) {
         Controls c;
-        float S = std::exp2(params[STRETCH_PARAM].getValue());
-        float d = params[DELTA_PARAM].getValue();
-        c.alpha[COMP_H] = clamp(S * std::exp2(0.5f * d), 1.f / 16.f, 64.f);
-        c.alpha[COMP_P] = clamp(S * std::exp2(-0.5f * d), 1.f / 16.f, 64.f);
-        c.alpha[COMP_R] = rFollowsH ? c.alpha[COMP_H] : c.alpha[COMP_P];
+        float S = clamp(std::exp2(params[STRETCH_PARAM].getValue()), 1.f / 16.f, 64.f);
+        c.alpha[COMP_H] = c.alpha[COMP_P] = S;
         float oct = params[PITCH_PARAM].getValue() / 12.f;
         if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
         for (int k = 0; k < COMP_COUNT; ++k) {
@@ -1200,7 +1159,6 @@ struct Medulla : Module {
         c.olaJitter = olaJitter;
         level[COMP_H] = params[LEVEL_H_PARAM].getValue();
         level[COMP_P] = params[LEVEL_P_PARAM].getValue();
-        level[COMP_R] = params[LEVEL_R_PARAM].getValue();
         return c;
     }
 };
@@ -1224,7 +1182,7 @@ struct MedullaDisplay : TransparentWidget {
         const NVGcolor yellow = nvgRGB(0xff, 0xd5, 0x00);
         const NVGcolor colH = nvgRGB(0xff, 0xd5, 0x00);
         const NVGcolor colP = nvgRGB(0x4f, 0xc3, 0xf7);
-        const NVGcolor colR = nvgRGB(0xe0, 0x70, 0x50);
+        const NVGcolor colWarn = nvgRGB(0xe0, 0x70, 0x50);
         const NVGcolor grey = nvgRGB(0x80, 0x80, 0x80);
 
         std::shared_ptr<window::Font> font = APP->window->loadFont(asset::system("res/fonts/ShareTechMono-Regular.ttf"));
@@ -1296,7 +1254,7 @@ struct MedullaDisplay : TransparentWidget {
                 nvgStroke(vg);
             }
             // the three heads, each with an arrow for its direction
-            const NVGcolor heads[3] = { colH, colP, colR };
+            const NVGcolor heads[COMP_COUNT] = { colH, colP };
             for (int k = 0; k < COMP_COUNT; ++k) {
                 float x = module->headFrac[k].load() * W;
                 int d = module->headDir[k].load();
@@ -1334,7 +1292,7 @@ struct MedullaDisplay : TransparentWidget {
             nvgFillColor(vg, yellow);
             float x = nvgText(vg, 2.f, y, status.c_str(), NULL);
             if (!flags.empty()) {
-                nvgFillColor(vg, colR);
+                nvgFillColor(vg, colWarn);
                 nvgText(vg, x, y, flags.c_str(), NULL);
             }
             nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_BASELINE);
@@ -1381,9 +1339,7 @@ struct MedullaWidget : ModuleWidget {
 // @elem HLEN_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem PLEN_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem BIAS_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem MARGIN_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem STRETCH_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem DELTA_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LOOP_START_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LOOP_END_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem FREEZE_PARAM VCVLightBezel 3.6 param "" 0.0 light=FREEZE_LIGHT
@@ -1392,9 +1348,7 @@ struct MedullaWidget : ModuleWidget {
 // @elem PITCH_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LEVEL_H_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LEVEL_P_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LEVEL_R_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem STRETCH_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem DELTA_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LOOP_START_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LOOP_END_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem FREEZE_INPUT PJ301MPort 4.01 input "" 0.0
@@ -1403,13 +1357,10 @@ struct MedullaWidget : ModuleWidget {
 // @elem PITCH_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LEVEL_H_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LEVEL_P_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LEVEL_R_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem H_L_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem H_R_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem P_L_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem P_R_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem R_L_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem R_R_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem MIX_L_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem MIX_R_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem POS_OUTPUT PJ301MPort 4.01 output "" 0.0
@@ -1422,9 +1373,7 @@ struct MedullaWidget : ModuleWidget {
 // @elem LABEL_HLEN label 0.0 label "h len" 0.0 103.20 56.50
 // @elem LABEL_PLEN label 0.0 label "p len" 0.0 116.70 56.50
 // @elem LABEL_BIAS label 0.0 label "bias" 0.0 130.20 56.50
-// @elem LABEL_MARGIN label 0.0 label "margin" 0.0 143.70 56.50
 // @elem LABEL_STRETCH label 0.0 label "stretch" 0.0 8.70 76.50 size=2
-// @elem LABEL_DELTA label 0.0 label "delta" 0.0 22.20 76.50 size=2
 // @elem LABEL_START label 0.0 label "start" 0.0 35.70 76.50
 // @elem LABEL_END label 0.0 label "end" 0.0 49.20 76.50
 // @elem LABEL_FREEZE label 0.0 label "freeze" 0.0 62.70 75.00
@@ -1433,24 +1382,19 @@ struct MedullaWidget : ModuleWidget {
 // @elem LABEL_PITCH label 0.0 label "pitch" 0.0 103.20 76.50
 // @elem LABEL_LEVEL_H label 0.0 label "h" 0.0 116.70 76.50
 // @elem LABEL_LEVEL_P label 0.0 label "p" 0.0 130.20 76.50
-// @elem LABEL_LEVEL_R label 0.0 label "r" 0.0 143.70 76.50
 // @elem LABEL_POS_IN label 0.0 label "pos" 0.0 89.70 91.50
 // @elem LABEL_LEVEL label 0.0 label "level" 0.0 130.20 91.50
 // @elem BOX_H_OUT panel_box 7.0 box "" 0.0 19.20 111.00 box=23x14
 // @elem BOX_P_OUT panel_box 7.0 box "" 0.0 47.70 111.00 box=23x14
-// @elem BOX_R_OUT panel_box 7.0 box "" 0.0 76.20 111.00 box=23x14
 // @elem BOX_MIX_OUT panel_box 7.0 box "" 0.0 104.70 111.00 box=23x14
 // @elem BOX_CV_OUT panel_box 7.0 box "" 0.0 133.20 111.00 box=23x14
 // @elem LABEL_H_OUT label 0.0 label "h" 0.0 19.20 100.00
 // @elem LABEL_P_OUT label 0.0 label "p" 0.0 47.70 100.00
-// @elem LABEL_R_OUT label 0.0 label "r" 0.0 76.20 100.00
 // @elem LABEL_MIX_OUT label 0.0 label "mix" 0.0 104.70 100.00
 // @elem LABEL_HL label 0.0 label "L" 0.0 13.20 117.00
 // @elem LABEL_HR label 0.0 label "R" 0.0 25.20 117.00
 // @elem LABEL_PL label 0.0 label "L" 0.0 41.70 117.00
 // @elem LABEL_PR label 0.0 label "R" 0.0 53.70 117.00
-// @elem LABEL_RL label 0.0 label "L" 0.0 70.20 117.00
-// @elem LABEL_RR label 0.0 label "R" 0.0 82.20 117.00
 // @elem LABEL_ML label 0.0 label "L" 0.0 98.70 117.00
 // @elem LABEL_MR label 0.0 label "R" 0.0 110.70 117.00
 // @elem LABEL_POS_OUT label 0.0 label "pos" 0.0 127.20 117.00
@@ -1469,9 +1413,7 @@ struct MedullaWidget : ModuleWidget {
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(103.20f, 48.00f)), module, Medulla::HLEN_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(116.70f, 48.00f)), module, Medulla::PLEN_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(130.20f, 48.00f)), module, Medulla::BIAS_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(143.70f, 48.00f)), module, Medulla::MARGIN_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(8.70f, 68.00f)), module, Medulla::STRETCH_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.20f, 68.00f)), module, Medulla::DELTA_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.70f, 68.00f)), module, Medulla::LOOP_START_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(49.20f, 68.00f)), module, Medulla::LOOP_END_PARAM));
         addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(62.70f, 68.00f)), module, Medulla::FREEZE_PARAM, Medulla::FREEZE_LIGHT));
@@ -1480,9 +1422,7 @@ struct MedullaWidget : ModuleWidget {
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(103.20f, 68.00f)), module, Medulla::PITCH_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(116.70f, 68.00f)), module, Medulla::LEVEL_H_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(130.20f, 68.00f)), module, Medulla::LEVEL_P_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(143.70f, 68.00f)), module, Medulla::LEVEL_R_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(8.70f, 84.00f)), module, Medulla::STRETCH_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.20f, 84.00f)), module, Medulla::DELTA_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.70f, 84.00f)), module, Medulla::LOOP_START_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(49.20f, 84.00f)), module, Medulla::LOOP_END_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(62.70f, 84.00f)), module, Medulla::FREEZE_INPUT));
@@ -1491,13 +1431,10 @@ struct MedullaWidget : ModuleWidget {
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(103.20f, 84.00f)), module, Medulla::PITCH_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(116.70f, 84.00f)), module, Medulla::LEVEL_H_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(130.20f, 84.00f)), module, Medulla::LEVEL_P_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(143.70f, 84.00f)), module, Medulla::LEVEL_R_INPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(13.20f, 109.00f)), module, Medulla::H_L_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(25.20f, 109.00f)), module, Medulla::H_R_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(41.70f, 109.00f)), module, Medulla::P_L_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(53.70f, 109.00f)), module, Medulla::P_R_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(70.20f, 109.00f)), module, Medulla::R_L_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(82.20f, 109.00f)), module, Medulla::R_R_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(98.70f, 109.00f)), module, Medulla::MIX_L_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(110.70f, 109.00f)), module, Medulla::MIX_R_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(127.20f, 109.00f)), module, Medulla::POS_OUTPUT));
@@ -1584,9 +1521,6 @@ struct MedullaWidget : ModuleWidget {
             sub->addChild(createIndexSubmenuItem("FFT size", {"2048", "4096", "8192"},
                 [=]() { return m->fftSizeAnalysis == 2048 ? 0 : m->fftSizeAnalysis == 8192 ? 2 : 1; },
                 [=](int i) { m->fftSizeAnalysis = 2048 << i; }));
-            sub->addChild(createIndexSubmenuItem("Mask", {"Soft", "Binary"},
-                [=]() { return m->binaryMask ? 1 : 0; },
-                [=](int i) { m->binaryMask = i == 1; }));
             sub->addChild(createIndexSubmenuItem("Stereo mask", {"Linked (mid)", "Independent"},
                 [=]() { return m->stereoMaskLinked ? 0 : 1; },
                 [=](int i) { m->stereoMaskLinked = i == 0; }));
@@ -1621,12 +1555,6 @@ struct MedullaWidget : ModuleWidget {
             sub->addChild(createIndexSubmenuItem("One-shot end", {"Silence", "Hold"},
                 [=]() { return m->oneShotHold ? 1 : 0; },
                 [=](int i) { m->oneShotHold = i == 1; }));
-            sub->addChild(createIndexSubmenuItem("R follows", {"P", "H"},
-                [=]() { return m->rFollowsH ? 1 : 0; },
-                [=](int i) { m->rFollowsH = i == 1; }));
-            sub->addChild(createIndexSubmenuItem("Delta in scrub", {"Ignore", "Offset"},
-                [=]() { return m->deltaOffsetInScrub ? 1 : 0; },
-                [=](int i) { m->deltaOffsetInScrub = i == 1; }));
         }));
     }
 };
