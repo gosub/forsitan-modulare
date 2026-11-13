@@ -1,285 +1,286 @@
-# Medulla: documento di design
+# medulla - design doc
 
-Nome: **Medulla** (latino: midollo, nucleo). Il modulo estrae il nucleo tonale di un suono e lo separa dalla sua scorza rumorosa.
+Name: **medulla** (Latin: marrow, pith, the inmost part). The module takes the tonal core of a sound out of its noisy rind.
 
-Stato: costruito il 2026-11-13 sul branch `medulla`. Il 2026-11-13 la componente residua (R, MARGIN) e DELTA sono stati tolti: nelle prove R non ha mai prodotto nulla di utile e gli stretch divergenti di H e P non interessano. Al loro posto la modalità **BEAT** (sezione 8). Il manuale è `doc/medulla.md`, il motore `src/medulla/`, le misure `test/medulla_probe` e `test/smoke_medulla`.
+Status: built 2026-11-13 on the `medulla` branch. The same day the residual component (R, MARGIN) and DELTA were removed: in testing R never produced anything useful, and diverging stretches for H and P were not wanted. The **BEAT** mode (section 8) took their place. The manual is `doc/medulla.md`, the engine `src/medulla/`, the measurements `test/medulla_probe` and `test/smoke_medulla`.
 
-## 1. Sommario
+## 1. Summary
 
-Modulo VCV Rack non-realtime nell'analisi e realtime nella riproduzione. Registra (mono/stereo) o carica un file audio fino a 60 s e lo separa in componente armonica (H) e percussiva/rumorosa (P) con HPSS a filtro mediano. Due modalità di riproduzione:
+A VCV Rack module, offline in its analysis and realtime in its playback. It records (mono/stereo) or loads an audio file of up to 60 s and separates it into a harmonic component (H) and a percussive/noisy component (P) by median-filtering HPSS. Two playback modes:
 
-- **FREE**: due testine, una per componente, con time-stretch, direzione e pitch: phase vocoder per H, overlap-add per P. Adatta a qualsiasi materiale.
-- **BEAT**: orientata ai loop ritmici. Il buffer viene tagliato a ogni attacco; i colpi escono copiati campione per campione, ciascuno sulla posizione che gli spetta nel nuovo tempo, e lo stretch lo assorbono soltanto le code tra un colpo e l'altro. Per ciascuna componente si sceglie se la sua coda si allunga (H con il phase vocoder, P con l'overlap-add) o suona naturale e viene troncata dal colpo successivo. Un ingresso CLOCK può fissare il tempo.
+- **FREE**: two heads, one per component, with time-stretch, direction and pitch: a phase vocoder for H, an overlap-add for P. Suits any material.
+- **BEAT**: for rhythmic loops. The buffer is cut at every attack; the hits come out copied sample for sample, each on the position it belongs at in the new tempo, and only the tails between one hit and the next take up the stretch. For each component you choose whether its tail is stretched (H by the phase vocoder, P by the overlap-add) or rings out naturally and is cut by the next hit. A CLOCK input can set the tempo.
 
-## 2. Riferimenti
+## 2. References
 
 - Fitzgerald, D. (2010). *Harmonic/Percussive Separation Using Median Filtering*. DAFx-10.
 - Driedger, J., Müller, M., Ewert, S. (2014). *Improving Time-Scale Modification of Music Signals Using Harmonic-Percussive Separation*. IEEE Signal Processing Letters 21(1).
 - Driedger, J., Müller, M. (2016). *A Review of Time-Scale Modification of Music Signals*. Applied Sciences 6(2).
 - Laroche, J., Dolson, M. (1999). *Improved Phase Vocoder Time-Scale Modification of Audio*. IEEE TSAP 7(3). (identity phase locking)
-- Laroche, J., Dolson, M. (1999). *New Phase-Vocoder Techniques for Real-Time Pitch Shifting, Chorusing, Harmonizing, and Other Exotic Audio Modifications*. JAES 47(11). (pitch shift per spostamento dei picchi)
-- Nasca, P. *Paul's Extreme Sound Stretch*. (randomizzazione delle fasi)
-- Bello, J. P. et al. (2005). *A Tutorial on Onset Detection in Music Signals*. IEEE TSAP 13(5). (spectral flux, soglia adattiva)
+- Laroche, J., Dolson, M. (1999). *New Phase-Vocoder Techniques for Real-Time Pitch Shifting, Chorusing, Harmonizing, and Other Exotic Audio Modifications*. JAES 47(11). (pitch shift by moving peaks)
+- Nasca, P. *Paul's Extreme Sound Stretch*. (phase randomisation)
+- Bello, J. P. et al. (2005). *A Tutorial on Onset Detection in Music Signals*. IEEE TSAP 13(5). (spectral flux, adaptive threshold)
 
-Ispirazioni: iZotope RX Deconstruct (gain per componente), Bitwig Transient Split (bias di analisi), FluCoMa HPSS, Tonecarver Blur e PaulXStretch (buffer con testina e freeze). Per BEAT: la dimostrazione "Stretching a drum loop, not its hits" (teropa, novembre 2026): colpi a ×1, code allungate, parte rumorosa delle code in overlap-add e parte tonale in phase vocoder, ogni colpo sulla griglia scalata.
+Inspirations: iZotope RX Deconstruct (gain per component), Bitwig Transient Split (analysis bias), FluCoMa HPSS, Tonecarver Blur and PaulXStretch (a buffer with a head and freeze). For BEAT: the demonstration "Stretching a drum loop, not its hits" (teropa, November 2026): hits at x1, tails stretched, the noisy part of the tails by overlap-add and the tonal part by phase vocoder, every hit on the scaled grid.
 
-## 3. Flusso
+## 3. Flow
 
 ```
 IN L/R ──REC──┐
-FILE ──LOAD───┴─> buffer originale ──(worker)── HPSS ──> H, P (durata originale)
-                                         └──── ATTACCHI ──> colpi, bpm sorgente
+FILE ──LOAD───┴─> original buffer ──(worker)── HPSS ──> H, P (original duration)
+                                       └──── ATTACKS ──> hits, source bpm
                                                               │
-   STRETCH, CLOCK, REVERSE, FREEZE, POS, LOOP, MODE ──> testine / cursore BEAT
+   STRETCH, CLOCK, REVERSE, FREEZE, POS, LOOP, MODE ──> heads / BEAT cursor
                                                               │
-                        PITCH, CODE ──> PV(H)  OLA(P)  copia dei colpi ──> uscite + MIX
+                       PITCH, TAILS ──> PV(H)  OLA(P)  copy of the hits ──> outputs + MIX
 ```
 
-La separazione e gli attacchi non dipendono da stretch, direzione e pitch: si calcolano una volta per buffer e per set di parametri di analisi. Stretch, direzione e pitch sono realtime e modulabili via CV.
+The separation and the attacks do not depend on stretch, direction or pitch: they are computed once per buffer and per set of analysis parameters. Stretch, direction and pitch are realtime and can be modulated by CV.
 
-## 4. Stati
+## 4. States
 
-| Stato | Descrizione | Uscite audio |
+| State | Description | Audio outputs |
 |---|---|---|
-| EMPTY | nessun buffer | silenzio |
-| RECORDING | scrittura del buffer in corso | ultimo buffer analizzato, se esiste, altrimenti silenzio |
-| LOADING | lettura file nel worker | come sopra |
-| ANALYZING | HPSS e attacchi nel worker | come sopra |
-| READY | buffer, componenti e colpi disponibili | riproduzione |
+| EMPTY | no buffer | silence |
+| RECORDING | the buffer is being written | the last analysed buffer, if any, otherwise silence |
+| LOADING | the worker is reading a file | as above |
+| ANALYZING | HPSS and attacks in the worker | as above |
+| READY | buffer, components and hits available | playback |
 
-Transizioni:
+Transitions:
 - REC start: EMPTY/READY → RECORDING.
-- REC stop o raggiungimento della durata massima: RECORDING → ANALYZING.
-- LOAD: qualsiasi stato tranne RECORDING → LOADING → ANALYZING. Un LOAD durante RECORDING viene ignorato.
-- Modifica di un parametro di analisi in READY: debounce 500 ms, poi ANALYZING. Un'analisi in corso viene annullata e riavviata. Se cambiano solo SENS o HIT si ricalcolano solo gli attacchi (pochi ms).
-- Fine analisi: swap atomico dei buffer → READY. Le testine mantengono la posizione relativa (frazione del loop).
+- REC stop or the maximum length reached: RECORDING → ANALYZING.
+- LOAD: any state but RECORDING → LOADING → ANALYZING. A LOAD during RECORDING is ignored.
+- An analysis parameter changed in READY: 500 ms debounce, then ANALYZING. An analysis in progress is cancelled and restarted. If only SENS or HIT changed, only the attacks are recomputed (a few ms).
+- End of analysis: atomic swap of the buffers → READY. The heads keep their relative position (fraction of the loop).
 - CLEAR: → EMPTY.
 
-## 5. Architettura
+## 5. Architecture
 
-### 5.1 Thread
+### 5.1 Threads
 
-- **Audio thread** (`process()`): registrazione, testine, PV, OLA, copia dei colpi, mix. Nessuna allocazione, nessun lock bloccante, nessun I/O.
-- **Worker thread** (uno per istanza, avviato nel costruttore, fermato nel distruttore): job `LOAD`, `ANALYZE`, `ONSETS`, `SAVE`, `EXPORT_STEMS`, `EXPORT_RENDER`, `RESAMPLE`. Ogni job controlla un flag atomico di cancellazione.
-- **Pubblicazione dei risultati**: il worker costruisce una struttura immutabile `Analysis { original, H, P, colpi, bpm, channels, length, sampleRate }` e la pubblica con un puntatore atomico. L'audio thread la legge all'inizio di ogni blocco. La struttura precedente non viene liberata dall'audio thread: torna al worker tramite slot atomici; il worker è l'unico thread che libera memoria.
-- **Buffer di registrazione**: allocato dal worker su richiesta alla durata massima corrente; lo stato RECORDING si attiva solo a buffer pronto.
+- **Audio thread** (`process()`): recording, heads, PV, OLA, copying the hits, mix. No allocation, no blocking lock, no I/O.
+- **Worker thread** (one per instance, started in the constructor, stopped in the destructor): jobs `LOAD`, `ANALYZE`, `ONSETS`, `SAVE`, `EXPORT_STEMS`, `EXPORT_RENDER`, `RESAMPLE`. Every job checks an atomic cancellation flag.
+- **Publishing results**: the worker builds an immutable `Analysis { original, H, P, hits, bpm, channels, length, sampleRate }` and publishes it through an atomic pointer. The audio thread reads it at the start of each block. The previous one is not freed by the audio thread: it goes back to the worker through atomic slots; the worker is the only thread that frees memory.
+- **Recording buffer**: allocated by the worker on request at the current maximum length; the RECORDING state starts only once the buffer is ready.
 
-### 5.2 Formato interno
+### 5.2 Internal format
 
-- Campioni `float`, in volt (±5 V nominali). Il file caricato è scalato da ±1.0 a ±5 V; il salvataggio fa l'inverso.
-- Mono o stereo. Il numero di canali è fissato all'inizio della registrazione (IN R collegato = stereo) o dal file (canali oltre il secondo ignorati).
-- Frequenza di campionamento: quella del motore Rack. I file con frequenza diversa vengono convertiti al caricamento (speex, tramite `dsp::SampleRateConverter`).
+- `float` samples, in volts (±5 V nominal). A loaded file is scaled from ±1.0 to ±5 V; saving does the inverse.
+- Mono or stereo. The channel count is fixed when the recording starts (IN R patched = stereo) or by the file (channels beyond the second are ignored).
+- Sample rate: the Rack engine's. Files at another rate are converted on loading (speex, through `dsp::SampleRateConverter`).
 
-## 6. Analisi
+## 6. Analysis
 
 ### 6.1 HPSS
 
-Per ogni canale (o sul mid, vedi 6.4):
+For each channel (or on the mid, see 6.4):
 
-1. STFT: finestra Hann, dimensione N_a (menu, default 4096), hop N_a/4.
-2. Spettrogramma di ampiezza |X|.
-3. **Stima armonica** H̃: filtro mediano lungo il tempo, lunghezza `H LEN` convertita in frame (`round(ms·sr/1000/hop)`, forzata dispari, minimo 3).
-4. **Stima percussiva** P̃: filtro mediano lungo la frequenza, lunghezza `P LEN` convertita in bin (`round(Hz·N_a/sr)`, forzata dispari, minimo 3).
-5. **Bias**: P̃ ← P̃ · 4^BIAS. BIAS > 0 sposta la classificazione verso P, BIAS < 0 verso H. Su un tono pieno l'effetto è lieve (misurato: P cresce di pochi punti percentuali a BIAS +1).
-6. **Maschera** soft: `M_H = H̃² / (H̃² + P̃²)`.
-7. H = ISTFT di `M_H · X` (overlap-add con divisione per la somma dei quadrati della finestra, campione per campione); **P = originale − H** nel tempo.
+1. STFT: Hann window, size N_a (menu, default 4096), hop N_a/4.
+2. Magnitude spectrogram |X|.
+3. **Harmonic estimate** H̃: median filter along time, length `H LEN` converted to frames (`round(ms·sr/1000/hop)`, forced odd, at least 3).
+4. **Percussive estimate** P̃: median filter along frequency, length `P LEN` converted to bins (`round(Hz·N_a/sr)`, forced odd, at least 3).
+5. **Bias**: P̃ ← P̃ · 4^BIAS. BIAS > 0 moves the classification towards P, BIAS < 0 towards H. On a steady tone the effect is slight (measured: P grows by a few percent at BIAS +1).
+6. **Mask**, soft: `M_H = H̃² / (H̃² + P̃²)`.
+7. H = ISTFT of `M_H · X` (overlap-add, divided sample by sample by the summed squared window); **P = original − H** in time.
 
-Proprietà: H + P = originale per costruzione (misurato −193 dB).
+Property: H + P = original by construction (measured −193 dB).
 
-### 6.2 Costi
+### 6.2 Costs
 
-60 s stereo a 48 kHz, N_a = 4096: circa 2800 frame per canale. Il filtro mediano domina; finestra mobile ordinata (si sostituisce il valore uscente con l'entrante e lo si sposta al suo posto). Misurato: 0.8 s ai default, 2.3 s con le mediane più lunghe. Obiettivo: < 5 s.
+60 s stereo at 48 kHz, N_a = 4096: about 2800 frames per channel. The median filter dominates; a sorted moving window (the outgoing value is overwritten by the incoming one, which is then moved to its place). Measured: 0.8 s at the defaults, 2.3 s with the longest medians. Target: < 5 s.
 
-### 6.3 Progresso e parametri senza CV
+### 6.3 Progress, and parameters without CV
 
-Il worker aggiorna un `std::atomic<float> progress` (0..1) letto dal display. H LEN, P LEN, BIAS, SENS, HIT e le opzioni di analisi del menu non hanno ingressi CV: ogni modifica richiede un'analisi offline.
+The worker updates a `std::atomic<float> progress` (0..1) that the display reads. H LEN, P LEN, BIAS, SENS, HIT and the menu's analysis options have no CV inputs: every change needs an offline analysis.
 
 ### 6.4 Stereo
 
 Menu `Stereo mask`:
-- **Linked (mid)** (default): H̃ e P̃ calcolati su |X_L + X_R|/2; la stessa maschera applicata a L e R. Evita ondeggiamenti dell'immagine stereo.
-- **Independent**: maschera per canale.
+- **Linked (mid)** (default): H̃ and P̃ computed on |X_L + X_R|/2; the same mask applied to L and R. Keeps the stereo image from wandering.
+- **Independent**: a mask per channel.
 
-### 6.5 Attacchi (per BEAT)
+### 6.5 Attacks (for BEAT)
 
-Calcolati dopo l'HPSS, sul mid dell'originale e sulla componente P.
+Computed after the HPSS, on the mid of the original and on the P component.
 
-1. **Funzione di novità**: STFT Hann 1024, hop 128 (2.7 ms a 48 kHz). Spectral flux su ampiezze compresse, `Σ_k max(0, log(1 + 100|X_t|) − log(1 + 100|X_{t−1}|))`, normalizzata al suo massimo.
-2. **Soglia adattiva**: mediana mobile della novità su ±50 ms più un offset δ. SENS (0..1, default 0.5) mappa δ da 0.30 (pochi colpi, solo i netti) a 0.02 (anche le ghost note).
-3. **Picchi**: massimi locali sopra la soglia, distanza minima 30 ms (a parità, vince il più alto).
-4. **Posizione al campione**: dentro ±1 hop dal picco, il punto in cui l'inviluppo dell'originale (valore assoluto, smussato 0.5 ms) sale più ripido; l'attacco viene anticipato di 1 ms (pre-roll) perché il colpo copiato contenga tutto il fronte.
-5. **Durata del colpo**: dall'attacco finché l'inviluppo di P (smussato 5 ms) non scende 12 dB sotto il proprio picco locale; almeno 10 ms, al massimo HIT (10..200 ms, default 60 ms), mai oltre l'attacco successivo meno 2 ms.
-6. **Bpm sorgente**: dall'autocorrelazione della funzione di novità sull'intero buffer, picco tra 60 e 180 bpm, raffinato per interpolazione parabolica. Ne segue il numero di battute del buffer, `beats = round(durata · bpm / 60)`, arrotondato alla potenza di 2 più vicina se ci si trova entro il 10%. Il display lo mostra.
+1. **Novelty function**: STFT, Hann 1024, hop 128 (2.7 ms at 48 kHz). Spectral flux on compressed magnitudes, `Σ_k max(0, log(1 + 100|X_t|) − log(1 + 100|X_{t−1}|))`, normalised to its maximum (taken over the frames after the first: frame 0 is measured against silence and would dwarf the rest).
+2. **Adaptive threshold**: moving median of the novelty over ±50 ms plus an offset δ. SENS (0..1, default 0.5) maps δ from 0.30 (few hits, only the sharp ones) to 0.02 (ghost notes too).
+3. **Peaks**: local maxima above the threshold, at least 30 ms apart (on a tie, the higher one wins).
+4. **Position to the sample**: within ±4 hops of the point a quarter window after the peak's frame (where the Hann window rises fastest, so where the flux peaks for an attack), the point where the energy of the next millisecond most exceeds that of the last one, measured on the signal's first difference (on the raw signal a low tone under the hit, a kick's tail, swings the ratio with its own phase). The attack is moved 1 ms earlier (pre-roll) so the copied hit holds its whole front.
+5. **Hit length**: from the attack until the envelope of P (smoothed 5 ms) falls 12 dB below its local peak; at least 10 ms, at most HIT (10..200 ms, default 60 ms), never past the next attack minus 2 ms.
+6. **Source bpm**: from the autocorrelation of the novelty function over the whole buffer, peak between 60 and 180 bpm with a mild preference for 120, refined by parabolic interpolation. It gives the buffer's beat count, `beats = round(duration · bpm / 60)`, rounded to the nearest power of 2 if within 10%, and the bpm is restated from it. The display shows it.
 
-Costo: una STFT piccola e qualche scansione lineare, pochi ms per un minuto.
+Cost: one small STFT and a few linear scans, a few ms for a minute.
 
-## 7. Riproduzione FREE
+## 7. FREE playback
 
-### 7.1 Testine
+### 7.1 Heads
 
-Due testine, `pos_H` e `pos_P` (in campioni, `double`). A ogni campione di uscita la testina avanza di `d_k/α`, dove α è il fattore di stretch (α > 1 = più lento) e d_k ∈ {+1, −1} la direzione (7.8).
+Two heads, `pos_H` and `pos_P` (in samples, `double`). On every output sample a head moves by `d_k/α`, where α is the stretch factor (α > 1 = slower) and d_k ∈ {+1, −1} the direction (7.8).
 
 ### 7.2 Stretch
 
-- `S` = STRETCH (manopola + CV) in ottave: `log2(S) = knob + V_stretch` (1 V = raddoppio della durata). Clamp in [1/16, 64].
-- Con CLOCK collegato S viene dal clock (9).
+- `S` = STRETCH (knob + CV) in octaves: `log2(S) = knob + V_stretch` (1 V = twice the duration). Clamped to [1/16, 64].
+- With CLOCK patched, S comes from the clock (9).
 
 ### 7.3 Loop
 
-- LOOP START e LOOP END: frazione 0..1 della durata del buffer, con CV (0..10 V → 0..1, sommato alla manopola). Se START > END, vengono scambiati. Lunghezza minima del loop: una finestra PV alla dimensione massima (8192 campioni).
+- LOOP START and LOOP END: a fraction 0..1 of the buffer's duration, with CV (0..10 V → 0..1, added to the knob). If START > END, they are swapped. Shortest loop: one PV window at the largest size (8192 samples).
 - Menu `Loop mode`:
-  - **Independent** (default): ogni testina cicla per conto proprio.
-  - **Sync to H**: al wrap di H, P viene riportata al punto di partenza della sua direzione (conta quando le due testine hanno direzione o freeze diversi).
-  - **One-shot**: ogni testina si ferma alla fine. Comportamento a fine corsa da menu `One-shot end`: **Silence** (default) o **Hold** (freeze sull'ultimo frame). Una testina ferma riparte se la sua direzione si gira.
-- RESET (trigger): tutte le testine al punto di partenza della propria direzione.
+  - **Independent** (default): each head loops on its own.
+  - **Sync to H**: when H wraps, P is put back at the start of its direction (it matters when the two heads have different directions or freezes).
+  - **One-shot**: each head stops at the end. What happens at the end, from the menu `One-shot end`: **Silence** (default) or **Hold** (freeze on the last frame). A stopped head starts again if its direction turns.
+- RESET (trigger): every head to the start of its own direction.
 
 ### 7.4 Freeze
 
-Ingresso FREEZE polifonico: canale 1 → H, canale 2 → P; con un cavo mono il gate vale per entrambe. Più il pulsante FREEZE (latch, in OR con il gate). In freeze la testina non avanza; il motore continua a sintetizzare dalla stessa posizione.
+FREEZE input, polyphonic: channel 1 → H, channel 2 → P; with a mono cable the gate holds both. Plus the FREEZE button (latching, ORed with the gate). Frozen, a head does not move; the engine keeps synthesising from the same position.
 
 ### 7.5 Scrub (POS)
 
-Se l'ingresso POS è collegato, le testine non avanzano liberamente: la posizione è `LOOP START + V/10 · (LOOP END − LOOP START)`. Polifonico: canali 1, 2 → H, P; mono → entrambe. Lo stretch effettivo è la velocità di variazione di POS, la direzione il suo verso; REVERSE in scrub non ha effetto.
+With the POS input patched the heads stop moving by themselves: the position is `LOOP START + V/10 · (LOOP END − LOOP START)`. Polyphonic: channels 1, 2 → H, P; mono → both. The effective stretch is how fast POS changes, the direction which way; REVERSE has no effect while scrubbing.
 
 ### 7.6 Phase vocoder (H)
 
-Streaming, a velocità variabile, robusto a freeze e scrub.
+Streaming, at variable speed, robust to freeze and scrub.
 
-- Finestra Hann N_pv (menu, default 4096), hop di sintesi Hs = N_pv/4.
-- A ogni hop di sintesi, con testina in posizione p:
-  1. analisi di due frame alla sorgente: in p − Hs e in p;
-  2. frequenza istantanea per bin dalla differenza di fase tra i due frame (con correzione di unwrapping rispetto alla frequenza del bin);
-  3. fase di uscita: `φ_out += ω · Hs`;
-  4. ampiezza: quella del frame in p;
-  5. pitch shift nel dominio spettrale, se ρ ≠ 1 (7.9);
-  6. IFFT, finestra di sintesi, overlap-add con normalizzazione.
-- Perché il frame dietro p e non davanti: a 1x la testina avanza proprio di Hs, quindi l'avanzamento di fase applicato è quello che l'ingresso ha fatto tra i due frame e la fase di uscita coincide con quella d'ingresso, anche per il rumore. Con il frame in p + Hs ogni hop applica l'avanzamento dell'hop successivo: sui toni stazionari non cambia nulla, ma il contenuto non stazionario di H si rimescola (misurato: MIX − ingresso a −20 dB invece di −65 dB).
-- Menu `PV phase`: **Standard** (propagazione per bin), **Phase locked** (default, identity phase locking di Laroche-Dolson: i bin nella regione di un picco mantengono la relazione di fase originale con il picco), **Random** (fasi casuali a ogni frame, PaulStretch; indicato per α > 8 con N_pv = 8192).
-- Menu `Stereo phase`: **Linked** (default; propagazione sul mid, ogni canale conserva il proprio scarto di fase dal mid) o **Independent**.
-- FFT: pffft (la libreria dietro `dsp::RealFFT`).
+- Hann window N_pv (menu, default 4096), synthesis hop Hs = N_pv/4.
+- At each synthesis hop, with the head at position p:
+  1. analysis of two frames of the source: at p − Hs and at p;
+  2. instantaneous frequency per bin from the phase difference between the two frames (unwrapped against the bin's own frequency);
+  3. output phase: `φ_out += ω · Hs`;
+  4. magnitude: that of the frame at p;
+  5. pitch shift in the spectral domain, if ρ ≠ 1 (7.9);
+  6. IFFT, synthesis window, overlap-add with normalisation.
+- Why the frame behind p and not ahead of it: at 1x the head moves exactly Hs, so the phase advance applied is the one the input made between the two frames, and the output phase is the input's, for noise as much as for tones. With the frame at p + Hs every hop applies the next hop's advance: on steady tones nothing changes, but the non-stationary content of H gets scrambled (measured: MIX − input at −20 dB instead of −65 dB).
+- Menu `PV phase`: **Standard** (propagation per bin), **Phase locked** (default, Laroche-Dolson identity phase locking: the bins in a peak's region keep their original phase relation to the peak), **Random** (random phases every frame, Paulstretch; meant for α > 8 with N_pv = 8192).
+- Menu `Stereo phase`: **Linked** (default; propagation on the mid, each channel keeping its own phase offset from the mid) or **Independent**.
+- FFT: pffft (the library behind `dsp::RealFFT`).
 
 ### 7.7 Overlap-add (P)
 
-- Finestra Hann N_ola (menu, default 512), hop di sintesi N_ola/2.
-- A ogni hop: lettura del segmento di sorgente centrato in p (con jitter), di lunghezza `N_ola · ρ` e ricampionato a N_ola campioni (Catmull-Rom; con ρ = 1 è una copia), finestra, overlap-add. Il ricampionamento del grano realizza il pitch shift.
+- Hann window N_ola (menu, default 512), synthesis hop N_ola/2.
+- At each hop: read the source segment centred on p (with jitter), `N_ola · ρ` long, resampled to N_ola samples (Catmull-Rom; at ρ = 1 a straight copy), windowed, overlap-added. Resampling the grain is the pitch shift.
 - Menu `OLA jitter`: **Off**, **Low** (±N_ola/4, default), **High** (±N_ola).
-- Nota: a α > 2 l'OLA ripete i transienti (flam) e rende granulari le code rumorose. È atteso, ed è ciò che BEAT evita.
-- Nota: i grani si incontrano con fasi arbitrarie, quindi un sinusoide puro in P non esce alla frequenza trasposta (a ρ = 2, 440 Hz escono a circa 815 Hz). Su rumore e transienti lo spettro si sposta del fattore ρ (verificato sul baricentro spettrale).
+- Note: at α > 2 the OLA repeats transients (flams) and turns noisy tails grainy. It is expected, and it is what BEAT avoids.
+- Note: grains meet at arbitrary phases, so a pure sine in P does not come out at the transposed frequency (at ρ = 2, 440 Hz comes out at about 815 Hz). On noise and transients the spectrum moves by the factor ρ (checked on the spectral centroid).
 
-### 7.8 Allineamento, direzione
+### 7.8 Alignment, direction
 
-- Ogni frame (PV) o grano (OLA) è centrato sulla testina e scritto a partire dal campione di uscita corrente: latenza N_pv/2 e N_ola/2. P viene ritardata di `(N_pv − N_ola)/2` così che a 1x MIX ≈ originale ritardato di N_pv/2.
-- REVERSE: pulsante latch e ingresso polifonico (canali 1, 2 → H, P), in XOR. Il cambio di direzione è immediato, senza reset di fase o di overlap-add. In reverse le ampiezze di H seguono la testina all'indietro (attacchi lenti, chiusure secche); per P, menu `OLA reverse grains`: **On** (default, nastro rovesciato) o **Off** (sequenza all'indietro, grani in avanti).
+- Each frame (PV) or grain (OLA) is centred on the head and written starting at the current output sample: latency N_pv/2 and N_ola/2. P is delayed by `(N_pv − N_ola)/2` so that at 1x MIX ≈ the original delayed by N_pv/2.
+- REVERSE: a latching button and a polyphonic input (channels 1, 2 → H, P), XORed. A change of direction is immediate, with no reset of phase or overlap-add. In reverse the magnitudes of H follow the head backwards (slow attacks, abrupt endings); for P, menu `OLA reverse grains`: **On** (default, tape reversed) or **Off** (the sequence backwards, the grains forwards).
 
 ### 7.9 Pitch shift
 
-- Manopola PITCH: −24..+24 semitoni. Ingresso PITCH polifonico, 1 V/oct (canali 1, 2 → H, P). `ρ_k = 2^(PITCH/12 + V_k)`, clamp in [1/4, 4]. Menu `Pitch quantize`: **Off** / **Semitones**.
-- H: con Phase locked, spostamento dei picchi (ogni regione di picco traslata in blocco a `round(ρ · k_picco)`, fase avanzata a ρ volte la frequenza del picco); con Standard e Random, scalatura dei bin.
-- P: ricampionamento del grano.
-- Nessuna conservazione delle formanti.
+- PITCH knob: −24..+24 semitones. PITCH input, polyphonic, 1 V/oct (channels 1, 2 → H, P). `ρ_k = 2^(PITCH/12 + V_k)`, clamped to [1/4, 4]. Menu `Pitch quantize`: **Off** / **Semitones**.
+- H: with Phase locked, peak shifting (each peak region moved whole to `round(ρ · k_peak)`, its phase advanced at ρ times the peak's frequency); with Standard and Random, bin scaling.
+- P: resampling the grain.
+- No formant preservation.
 
-### 7.10 Costi
+### 7.10 Costs
 
-PV stereo linked: 3 FFT + 2 IFFT per hop. Misurato: 0.8% di un core a 48 kHz (linked), 1.3% (independent).
+PV stereo linked: 3 FFT + 2 IFFT per hop. Measured: 0.8% of a core at 48 kHz (linked), 1.3% (independent).
 
-## 8. Riproduzione BEAT
+## 8. BEAT playback
 
-Interruttore MODE sul pannello: **FREE** / **BEAT**. Con i colpi non ancora calcolati, o un buffer senza attacchi, BEAT si comporta come FREE.
+MODE switch on the panel: **FREE** / **BEAT**. While the hits are not yet computed, or on a buffer with no attacks, BEAT behaves as FREE.
 
-### 8.1 La mappa del tempo
+### 8.1 The time map
 
-Il loop [s, e) viene diviso in segmenti dai colpi che contiene: i confini sono s, ogni attacco o_i in (s, e), ed e. Un segmento che comincia con un attacco ha un **colpo** (lunghezza h_i, 6.5) seguito dalla **coda**; il primo segmento, se s non è un attacco, è tutto coda.
+The loop [s, e) is divided into segments by the hits it holds: the boundaries are s, every attack o_i in (s, e), and e. A segment that starts on an attack has a **hit** (length h_i, 6.5) followed by its **tail**; the first segment, if s is not an attack, is all tail.
 
-Con lunghezza di sorgente `L_i` e fattore α, il segmento dura in uscita `L_i · α`: ogni attacco cade esattamente su `s + (o_i − s) · α`, cioè sulla griglia scalata, e il groove si conserva. Dentro il segmento:
+With source length `L_i` and factor α, the segment lasts `L_i · α` at the output: every attack falls exactly on `s + (o_i − s) · α`, the scaled grid, and the groove is kept. Inside the segment:
 
-- **colpo**: i primi `min(h_i, L_i·α − 2 ms)` campioni di uscita sono il colpo copiato campione per campione (`sorgente = o_i + u`, con u il campione di uscita dall'inizio del segmento);
-- **coda**: il resto. La coda di sorgente `[o_i + h_i, o_i + L_i)` riempie l'uscita rimanente con il fattore locale `d_i = (L_i·α − h_i) / (L_i − h_i)`.
+- **hit**: the first `min(h_i, L_i·α − 2 ms)` output samples are the hit copied sample for sample (`source = o_i + u`, with u the output sample counted from the start of the segment);
+- **tail**: the rest. The source tail `[o_i + h_i, o_i + L_i)` fills the remaining output with the local factor `d_i = (L_i·α − h_i) / (L_i − h_i)`.
 
-Se α è così piccolo che il segmento in uscita è più corto del colpo, il colpo viene troncato con una dissolvenza di 2 ms: la velocità richiesta vince sull'integrità del colpo.
+If α is so small that the segment's output is shorter than its hit, the hit is cut with a 2 ms fade: the speed asked for wins over keeping the hit whole.
 
-### 8.2 Il cursore
+### 8.2 The cursor
 
-Lo stato di riproduzione è un cursore (segmento i, campione u). A ogni campione u += 1; quando u raggiunge `L_i·α` (ricalcolato a ogni campione, quindi STRETCH e CLOCK sono modulabili) si passa al segmento successivo. La posizione di sorgente corrente `p(i, u)` è data dalla mappa. Il loop si chiude come in FREE (`Loop mode`: Independent e Sync to H coincidono, One-shot si ferma all'ultimo segmento).
+The playback state is a cursor (segment i, sample u). Every sample u += 1; when u reaches `L_i·α` (recomputed every sample, so STRETCH and CLOCK can be modulated) it moves to the next segment. The current source position `p(i, u)` comes from the map. The loop closes as in FREE (`Loop mode`: Independent and Sync to H are the same here, One-shot stops on the last segment).
 
-### 8.3 Le code: Stretch o Natural
+### 8.3 The tails: Stretch or Natural
 
-Interruttore CODE a tre posizioni: **H**, **H+P** (default), **P**: quali componenti hanno la coda allungata. Le altre suonano **naturali**.
+Three-position TAILS switch: **H**, **H+P** (default), **P**: which components have their tails stretched. The others ring out **naturally**.
 
-- **Stretch**: la componente segue la mappa; H nel phase vocoder alla posizione `p(i, u)`, P nell'overlap-add alla stessa posizione. È lo stretch "colpi intatti, code allungate".
-- **Natural**: la componente viene copiata a 1x da `o_i + u`: la coda dura quanto nell'originale. Rallentando, dopo la coda c'è silenzio fino al colpo successivo, come un batterista che suona più lento; accelerando, la coda viene troncata dal colpo successivo. In entrambi i casi la copia si ferma con una dissolvenza di 5 ms prima di `o_{i+1}`, perché non si risenta l'inizio del colpo successivo.
+- **Stretch**: the component follows the map; H in the phase vocoder at position `p(i, u)`, P in the overlap-add at the same position. This is "hits intact, tails stretched".
+- **Natural**: the component is copied at 1x from `o_i + u`: the tail lasts as long as in the original. Slowed down, there is silence after the tail until the next hit, like a drummer playing slower; sped up, the tail is cut by the next hit. Either way the copy fades out over the 2 ms before the source reaches `o_{i+1}`, so the start of the next hit is not heard twice. Its gain is the lower of that fade and the segment's own end fade, so at 1x the two are one and the hand-over to the next hit is exact.
 
-Esempio: CODE su H con un loop di batteria rallentato: il ronzio dei tom e del kick si allunga, hi-hat e rullante restano secchi.
+Example: TAILS on H with a drum loop slowed down: the ring of the toms and the kick lengthens, the hats and the snare stay dry.
 
-### 8.4 Cuciture e latenza
+### 8.4 Seams and latency
 
-- Durante il colpo l'uscita è la copia di H e P (`level_H · H + level_P · P`, che a livelli unitari è l'originale). PV e OLA continuano a sintetizzare per tutto il tempo, anche durante il colpo, così che entrando nella coda le fasi e l'overlap-add sono già a regime.
-- Il passaggio colpo → coda è un crossfade di 3 ms che finisce a `h_i`; quello coda → colpo successivo uno di 2 ms che finisce all'attacco (che ha già 1 ms di pre-roll). Poiché H + P = originale e PV e OLA a regime riproducono la posizione corrente, la cucitura non si sente.
-- **Latenza zero**: la mappa è nota in anticipo, quindi il PV viene alimentato con la posizione che la mappa darà fra N_pv/2 campioni e l'OLA con quella fra N_ola/2. Le loro uscite cadono allora sul campione giusto, e colpi copiati e code sono allineati senza ritardare nulla. Se STRETCH o CLOCK cambiano, la previsione sbaglia di poco per mezzo frame: è un errore di posizione, non un click.
+- During a hit the output is the copy of H and P (`level_H · H + level_P · P`, which at unit levels is the original). The PV and the OLA keep synthesising all the time, during the hit too, so that entering the tail their phases and overlap-add are already up to speed.
+- The hand-over hit → tail is a 3 ms crossfade starting at `h_i`; tail → next hit a 2 ms one ending at the attack (which already has 1 ms of pre-roll). Since H + P = original, and the PV and OLA up to speed reproduce the current position, the seam cannot be heard.
+- **Zero latency**: the map is known ahead, so the PV is fed the position the map will give N_pv/2 samples later and the OLA the one N_ola/2 later. Their outputs then land on the right sample, and the copied hits and the tails line up without delaying anything. If STRETCH or CLOCK change, the prediction is off by a little for half a frame: an error of position, not a click.
+- **Priming**: with no latency to hide behind, an engine that has just started would play an incomplete overlap for its first window. So on start and on switching into BEAT both engines run silently for one window on the source leading up to the start, and their first audible frame is complete.
 
-### 8.5 Gli altri controlli in BEAT
+### 8.5 The other controls in BEAT
 
-- **REVERSE**: i segmenti vengono suonati in ordine inverso, ogni segmento in avanti (colpo, poi coda). È un reverse del ritmo, non del suono. Con un cavo polifonico vale il canale 1.
-- **FREEZE**: il cursore si ferma. Dentro una coda allungata, PV e OLA tengono quel punto; dentro un colpo o una coda naturale l'uscita passa in 5 ms a PV e OLA sulla posizione corrente, e al rilascio torna alla copia. Con un cavo polifonico vale il canale 1.
-- **POS**: scrub attraverso la mappa: la tensione dà una frazione del loop in uscita, da cui segmento e u. Con un cavo polifonico vale il canale 1.
-- **PITCH**: solo sulle code allungate (H nel PV, P nell'OLA). I colpi e le code naturali restano come sono.
-- **RESET**: cursore al primo segmento (all'ultimo in reverse).
-- **EOC**: a ogni giro del loop, sui due canali.
-- **POS out**: la frazione del loop in uscita, sui due canali.
+- **REVERSE**: the segments are played in reverse order, each segment forwards (hit, then tail). It reverses the rhythm, not the sound. With a polyphonic cable, channel 1 counts.
+- **FREEZE**: the cursor stops. Inside a stretched tail the PV and OLA hold that point; inside a hit or a natural tail the output goes over in 5 ms to the PV and OLA at the current position, and back to the copy on release. With a polyphonic cable, channel 1 counts.
+- **POS**: scrubbing through the map: the voltage gives a fraction of the loop's output, and from it the segment and u. With a polyphonic cable, channel 1 counts.
+- **PITCH**: only on the stretched tails (H in the PV, P in the OLA). The hits and the natural tails stay as they are.
+- **RESET**: the cursor to the first segment (the last in reverse).
+- **EOC**: at every turn of the loop, on both channels.
+- **POS out**: the fraction of the loop's output, on both channels.
 
-### 8.6 L'uscita HIT
+### 8.6 The HIT output
 
-Un trigger di 1 ms a ogni colpo suonato: in BEAT all'inizio di ogni segmento che comincia con un attacco; in FREE quando la testina H passa su un attacco. Utile per far suonare altro sui colpi del loop.
+A 1 ms trigger at every hit played: in BEAT at the start of every segment that begins on an attack; in FREE when the H head passes an attack. Useful to play something else on the loop's hits.
 
 ## 9. CLOCK
 
-Ingresso CLOCK, valido in entrambe le modalità. Menu `Clock` per gli impulsi per battuta: **1** (default), **2**, **4**, **24**.
+CLOCK input, in both modes. Menu `Clock` for the pulses per beat: **1** (default), **2**, **4**, **24**.
 
-- Il periodo T è la media degli ultimi 4 intervalli tra fronti di salita. Senza fronti per più di 2 s il clock si considera fermo e lo stretch torna alla manopola.
-- Con il clock attivo, `α = beats_loop · T_battuta / durata_loop · 2^round(STRETCH + V_stretch)`, dove `beats_loop` è il numero di battute del loop dal bpm sorgente (6.5), oppure dal menu `Loop beats`: **Auto** (default), 1, 2, 4, 8, 16, 32. La manopola STRETCH diventa un moltiplicatore a passi di ×2: a metà, il loop dura esattamente le sue battute al tempo del clock.
-- Aggancio di fase: il modulo conta le battute del clock da RESET; a ogni giro di loop atteso (ogni `beats_loop · moltiplicatore` battute) il cursore, se non è già entro 5 ms dall'inizio del loop, viene riportato lì. Tra un giro e l'altro scorre libero sul periodo misurato.
+- The period T is the mean of the last 4 intervals between rising edges. With no edge for more than 2 s the clock counts as stopped and the stretch goes back to the knob.
+- With the clock active, `α = beats_loop · T_beat / loop_duration · 2^round(STRETCH + V_stretch)`, where `beats_loop` is the loop's beat count from the source bpm (6.5), or from the menu `Loop beats`: **Auto** (default), 1, 2, 4, 8, 16, 32. The STRETCH knob becomes a multiplier in steps of x2: at 1x the loop lasts exactly its beats at the clock's tempo.
+- Phase lock: the module counts the clock's beats from RESET; the first pulse is beat 1. At every expected turn of the loop (every `beats_loop · multiplier` beats, starting from beat 1) the cursor, unless it is already within 5 ms of the loop's start, is put back there. Between one turn and the next it runs free on the measured period.
 
-## 10. Mix e uscite
+## 10. Mix and outputs
 
-- LEVEL H, LEVEL P: 0..2 (0..+6 dB), default 1. CV 0..10 V sommato (10 V = +1).
-- MIX L/R = Σ level_k · componente_k. In BEAT i colpi copiati sono anch'essi pesati per componente.
-- Le uscite H e P portano ciascuna la propria componente intera (colpo e coda) a livello unitario.
-- Con buffer mono, le uscite R (destre) replicano le sinistre.
+- LEVEL H, LEVEL P: 0..2 (0..+6 dB), default 1. CV 0..10 V added (10 V = +1).
+- MIX L/R = Σ level_k · component_k. In BEAT the copied hits are weighted per component too.
+- The H and P outputs each carry their whole component (hit and tail) at unit level.
+- With a mono buffer, the R (right) outputs repeat the left ones.
 
-## 11. Registrazione
+## 11. Recording
 
-- Pulsante REC (toggle) e ingresso REC. Menu `REC input`: **Gate** (default: registra finché il gate è alto) o **Toggle**.
-- La registrazione parte sempre dall'inizio del buffer e si ferma da sola alla durata massima.
-- Canali: stereo se IN R è collegato all'avvio, altrimenti mono.
-- A fine registrazione: buffer marcato **unsaved**, analisi automatica.
-- Menu `Normalize`: **Off** (default) / **On**: picco a ±5 V dopo registrazione o caricamento.
+- REC button (toggle) and REC input. Menu `REC input`: **Gate** (default: records while the gate is high) or **Toggle**.
+- A recording always starts at the beginning of the buffer and stops by itself at the maximum length.
+- Channels: stereo if IN R is patched when it starts, otherwise mono.
+- At the end of a recording: the buffer is marked **unsaved**, and analysed at once.
+- Menu `Normalize`: **Off** (default) / **On**: peak to ±5 V after a recording or a load.
 
-## 12. File e persistenza
+## 12. Files and persistence
 
-### 12.1 Regola
+### 12.1 The rule
 
-L'audio non viene mai salvato con la patch. La patch conserva solo il percorso del file associato al buffer.
+Audio is never saved with the patch. The patch keeps only the path of the file the buffer belongs to.
 
-- Buffer da file: percorso salvato, ricaricato all'apertura della patch.
-- Registrazione non salvata: persa alla chiusura; il display mostra **UNSAVED**.
-- `Save buffer as...`: il file salvato diventa il percorso associato.
+- A buffer from a file: path saved, reloaded when the patch opens.
+- An unsaved recording: lost when the patch closes; the display shows **UNSAVED**.
+- `Save buffer as...`: the saved file becomes the buffer's path.
 
-### 12.2 Caricamento
+### 12.2 Loading
 
-- Drag&drop sul modulo e menu `Load audio...`. Formati: WAV, FLAC, MP3 (dr_wav, dr_flac, dr_mp3 in `src/medulla/dr/`).
-- File più lungo della durata massima: troncato, display **TRUNCATED** per qualche secondo.
-- File mancante all'apertura della patch: EMPTY, **FILE MISSING** e il nome; il percorso resta fino a CLEAR o a un nuovo caricamento.
+- Drag and drop on the module, and the menu's `Load audio...`. Formats: WAV, FLAC, MP3 (dr_wav, dr_flac, dr_mp3 in `src/medulla/dr/`).
+- A file longer than the maximum length: cut, the display shows **TRUNCATED** for a few seconds.
+- A file missing when the patch opens: EMPTY, **FILE MISSING** and the name; the path stays until CLEAR or a new load.
 
-### 12.3 Salvataggio ed export
+### 12.3 Saving and export
 
-- `Save buffer as...`: originale, WAV 32 bit float.
-- `Export stems...`: H e P non allungati, `<nome>_H.wav` e `<nome>_P.wav`.
-- `Export stretched render...`: render offline di un giro del loop ai valori delle manopole (senza CV, senza freeze, nella modalità corrente), `<nome>_render.wav`, più gli stem allungati con `Include stretched stems`. Con CLOCK collegato usa lo stretch che il clock dava al momento della richiesta.
+- `Save buffer as...`: the original, 32-bit float WAV.
+- `Export stems...`: H and P unstretched, `<name>_H.wav` and `<name>_P.wav`.
+- `Export stretched render...`: an offline render of one turn of the loop at the knob values (no CV, no freeze, in the current mode), `<name>_render.wav`, plus the stretched stems with `Include stretched stems`. With CLOCK patched it uses the stretch the clock gave at the moment of the request.
 
-### 12.4 JSON della patch
+### 12.4 Patch JSON
 
 ```json
 {
-  "filePath": "/percorso/file.wav",
+  "filePath": "/path/file.wav",
   "maxLength": 60,
   "recInputMode": "gate",
   "normalize": false,
@@ -302,48 +303,48 @@ L'audio non viene mai salvato con la patch. La patch conserva solo il percorso d
 }
 ```
 
-`loopBeats` 0 = Auto. MODE e CODE sono parametri a pannello, salvati da Rack.
+`loopBeats` 0 = Auto. MODE and TAILS are panel parameters, saved by Rack.
 
-## 13. Memoria e limiti
+## 13. Memory and limits
 
-- Menu `Max length`: 15, 30, 45, 60 s (default 60), per la prossima registrazione o caricamento.
-- A 60 s, stereo, 48 kHz: circa 23 MB per buffer; originale + H + P ≈ 69 MB, più un buffer di registrazione e, durante una nuova analisi, una seconda `Analysis`. La lista dei colpi è trascurabile (un minuto a 16 colpi al secondo: meno di mille).
-- Cambio di frequenza del motore: RESAMPLE dell'originale, poi nuova analisi.
+- Menu `Max length`: 15, 30, 45, 60 s (default 60), for the next recording or load.
+- At 60 s, stereo, 48 kHz: about 23 MB per buffer; original + H + P ≈ 69 MB, plus a recording buffer and, during a new analysis, a second `Analysis`. The H and P components are shared between analyses that differ only in their hits. The hit list is negligible (a minute at 16 hits a second: under a thousand).
+- A change of the engine's sample rate: RESAMPLE of the original, then a new analysis.
 
-## 14. Pannello
+## 14. Panel
 
-30HP, griglia a 11 colonne con passo 13.5 mm.
+30HP, an 11-column grid at a 13.5 mm pitch.
 
-| Riga | Contenuto |
+| Row | Contents |
 |---|---|
-| display | forma d'onda, H e P sovrapposti, marker dei colpi, loop, testine; in BEAT la mappa sorgente → uscita come linee; stato, bpm sorgente e battute, nome del file |
-| 1 | IN L, IN R, REC (pulsante) e REC (jack), CLEAR · MODE (free / beat) · H LEN, P LEN, BIAS · SENS, HIT |
-| 2 | STRETCH, START, END, FREEZE, REV, PITCH · CODE (h / h+p / p) · CLOCK · LEVEL H, LEVEL P |
-| 3 | i CV sotto le manopole, i gate sotto FREEZE e REV, RESET e POS sotto CODE |
-| uscite | H L/R · P L/R · MIX L/R · POS, EOC, HIT |
+| display | waveform, H and P overlaid, hit markers, loop, heads (one in BEAT); state, source bpm and beats, file name |
+| 1 | IN L, IN R, REC (button) and REC (jack), CLEAR · MODE (free / beat) · H LEN, P LEN, BIAS · SENS, HIT |
+| 2 | STRETCH, START, END, FREEZE, REV, PITCH · TAILS (h / h+p / p) · CLOCK · LEVEL H, LEVEL P |
+| 3 | the CVs under their knobs, the gates under FREEZE and REV, RESET under CLOCK and POS beside it |
+| outputs | H L/R · P L/R · MIX L/R · POS, EOC, HIT |
 
-| Controllo | Tipo | Range | Default | CV |
+| Control | Type | Range | Default | CV |
 |---|---|---|---|---|
-| REC | pulsante con LED | | | REC |
-| CLEAR | pulsante | | | no |
-| MODE | interruttore 2 posizioni | Free / Beat | Free | no |
-| H LEN | manopola | 50..1000 ms | 200 ms | no |
-| P LEN | manopola | 100..4000 Hz | 500 Hz | no |
-| BIAS | manopola | −1..+1 | 0 | no |
-| SENS | manopola | 0..1 | 0.5 | no |
-| HIT | manopola | 10..200 ms | 60 ms | no |
-| STRETCH | manopola, log | 1/8x..32x | 1x | sì, 1 V/oct |
-| LOOP START | manopola | 0..1 | 0 | sì |
-| LOOP END | manopola | 0..1 | 1 | sì |
-| FREEZE | pulsante latch con LED | | off | FREEZE (poly) |
-| REVERSE | pulsante latch con LED | | off | REVERSE (poly) |
-| PITCH | manopola | −24..+24 st | 0 | sì, 1 V/oct (poly) |
-| CODE | interruttore 3 posizioni | H / H+P / P | H+P | no |
-| LEVEL H, LEVEL P | manopola | 0..2 | 1 | sì |
+| REC | button with LED | | | REC |
+| CLEAR | button | | | no |
+| MODE | 2-position switch | Free / Beat | Free | no |
+| H LEN | knob | 50..1000 ms | 200 ms | no |
+| P LEN | knob | 100..4000 Hz | 500 Hz | no |
+| BIAS | knob | −1..+1 | 0 | no |
+| SENS | knob | 0..1 | 0.5 | no |
+| HIT | knob | 10..200 ms | 60 ms | no |
+| STRETCH | knob, log | 1/8x..32x | 1x | yes, 1 V/oct |
+| LOOP START | knob | 0..1 | 0 | yes |
+| LOOP END | knob | 0..1 | 1 | yes |
+| FREEZE | latching button with LED | | off | FREEZE (poly) |
+| REVERSE | latching button with LED | | off | REVERSE (poly) |
+| PITCH | knob | −24..+24 st | 0 | yes, 1 V/oct (poly) |
+| TAILS | 3-position switch | H / H+P / P | H+P | no |
+| LEVEL H, LEVEL P | knob | 0..2 | 1 | yes |
 
-Ingressi: IN L, IN R, REC, RESET, FREEZE, REVERSE, PITCH, POS, STRETCH, LOOP START, LOOP END, CLOCK, LEVEL H, LEVEL P. Uscite: H L/R, P L/R, MIX L/R, POS (2 canali), EOC (2 canali), HIT.
+Inputs: IN L, IN R, REC, RESET, FREEZE, REVERSE, PITCH, POS, STRETCH, LOOP START, LOOP END, CLOCK, LEVEL H, LEVEL P. Outputs: H L/R, P L/R, MIX L/R, POS (2 channels), EOC (2 channels), HIT.
 
-## 15. Menu contestuale
+## 15. Context menu
 
 ```
 Load audio...
@@ -376,37 +377,37 @@ Clock
   Loop beats          Auto / 1 / 2 / 4 / 8 / 16 / 32
 ```
 
-## 16. Casi limite
+## 16. Edge cases
 
-- REC con buffer READY: la riproduzione continua sul buffer precedente fino alla fine della nuova analisi.
-- REC durante LOADING o ANALYZING: l'analisi viene annullata, parte la registrazione.
-- LOAD durante RECORDING: ignorato.
-- Buffer più corto di 8192 campioni: rifiutato, **TOO SHORT**.
-- BEAT su un buffer senza attacchi (un drone): un solo segmento tutto coda, cioè FREE.
-- BEAT con il loop che taglia un colpo a metà: il primo segmento è tutto coda; il colpo tagliato si sente come coda allungata.
-- Modulo rimosso durante un job: il distruttore imposta la cancellazione e fa join del worker.
+- REC with a READY buffer: playback goes on with the previous buffer until the new analysis ends.
+- REC during LOADING or ANALYZING: the analysis is cancelled, the recording starts.
+- LOAD during RECORDING: ignored.
+- A buffer shorter than 8192 samples: refused, **TOO SHORT**.
+- BEAT on a buffer with no attacks (a drone): a single segment that is all tail, that is FREE.
+- BEAT with the loop cutting a hit in half: the first segment is all tail; the cut hit is heard as a stretched tail.
+- The module removed during a job: the destructor sets the cancellation and joins the worker.
 
-## 17. Criteri di accettazione
+## 17. Acceptance criteria
 
-1. FREE, S = 1x, pitch 0: MIX − originale ritardato < −30 dB (misurato −64..−72 dB).
-2. H + P = originale (< −80 dB).
-3. Nessuna allocazione e nessun lock bloccante in `process()`.
-4. Analisi di 60 s stereo a 48 kHz in < 5 s.
-5. Freeze su H senza click periodici.
-6. REVERSE a 1x con `OLA reverse grains` On: inviluppo dell'originale rovesciato.
-7. Inversione di direzione senza click.
-8. PITCH +12 su un sinusoide a 440 Hz: H a 880 Hz (±1 Hz), durata invariata; su P il baricentro spettrale di un rumore risonante moltiplicato per ρ (±5%).
-9. Salvataggio e riapertura: READY con gli stessi parametri; registrazione non salvata: EMPTY; file mancante: EMPTY con FILE MISSING.
-10. Cambio di sample rate durante la riproduzione: nuova analisi, nessun crash.
-11. **Attacchi**: su un loop sintetico di colpi noti (con code tonali e rumorose), ogni attacco trovato entro 2 ms da quello vero, nessun falso positivo a SENS default; bpm sorgente entro l'1%.
-12. **BEAT, griglia**: a α = 0.75, 1.5 e 2, ogni colpo in uscita cade entro 1 campione da `s + (o_i − s)·α`.
-13. **BEAT, colpi intatti**: dentro ogni colpo l'uscita coincide con l'originale ritardato a zero (errore < −60 dB sul tratto del colpo, escluse le dissolvenze).
-14. **BEAT, a 1x**: MIX coincide con l'originale (< −40 dB), senza latenza.
-15. **BEAT, Natural**: con CODE su H e α = 2, P dopo la sua coda naturale è silenzio fino al colpo successivo.
-16. **BEAT, cuciture**: nessun click alle giunzioni colpo/coda su un loop di prova (salto della derivata seconda entro 2x quello del materiale).
-17. **CLOCK**: con un clock a 120 bpm e un loop di 4 battute a 100 bpm, il loop dura 2.000 s (±1 ms) e si riaggancia a ogni giro.
+1. FREE, S = 1x, pitch 0: MIX − the delayed original < −30 dB (measured −64..−72 dB).
+2. H + P = original (< −80 dB).
+3. No allocation and no blocking lock in `process()`.
+4. Analysis of 60 s stereo at 48 kHz in < 5 s.
+5. Freeze on H without periodic clicks.
+6. REVERSE at 1x with `OLA reverse grains` On: the envelope of the original reversed.
+7. A change of direction without a click.
+8. PITCH +12 on a 440 Hz sine: H at 880 Hz (±1 Hz), duration unchanged; on P the spectral centroid of a resonant noise multiplied by ρ (±5%).
+9. Save and reopen: READY with the same parameters; an unsaved recording: EMPTY; a missing file: EMPTY with FILE MISSING.
+10. A sample rate change during playback: a new analysis, no crash.
+11. **Attacks**: on a synthetic loop of known hits (with tonal and noisy tails), every attack found within 2 ms of the true one, no false positives at the default SENS; source bpm within 1%.
+12. **BEAT, grid**: at α = 0.75, 1.5 and 2, every hit at the output falls within 1 sample of `s + (o_i − s)·α`.
+13. **BEAT, intact hits**: inside every hit the output matches the original at zero delay (error < −60 dB over the hit, fades excluded).
+14. **BEAT, at 1x**: MIX matches the original (< −40 dB), with no latency.
+15. **BEAT, Natural**: with TAILS on H and α = 2, P after its natural tail is silent until the next hit.
+16. **BEAT, seams**: no click at the hit/tail joins on a test loop (the second difference within 2x that of the material).
+17. **CLOCK**: with a 120 bpm clock and a 4-beat loop at 100 bpm, the loop lasts 2.000 s (±1 ms) and locks back on at every turn.
 
-## 18. Questioni aperte
+## 18. Open questions
 
-- Conservazione delle formanti nel pitch shift di H.
-- In BEAT, pitch anche sui colpi (ricampionandoli), come opzione.
+- Formant preservation in the pitch shift of H.
+- In BEAT, pitch on the hits too (by resampling them), as an option.
