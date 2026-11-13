@@ -15,7 +15,9 @@
 // rate change resamples and reanalyses; a recording stops itself at Max
 // length; NaN stays out. BEAT: a recording's attacks and tempo are found, HIT
 // fires on every hit played, SENS redoes the hits without a new separation,
-// and a clock sets how long the loop lasts.
+// and a clock sets how long the loop lasts. Slices: HOLD, QUANT and the grid
+// switch redo only the hits, the grid cuts the loop evenly, TRIG plays the
+// slot SLOT points at (both menu scalings) and then stays silent.
 
 #include "smoke_harness.hpp"
 #include "../src/medulla.cpp"
@@ -429,5 +431,62 @@ static void testClock() {
            eocs.size() >= 4 && worst <= 0.002 * SR);
 }
 
+static void testSlices() {
+    Rig rig;
+    record(rig, 2.f);
+    rig.settle();
+    rig.m.params[Medulla::MODE_PARAM].setValue(1.f);
+    const Components* c0 = rig.m.active ? rig.m.active->comps.get() : nullptr;
+
+    // HOLD, QUANT and the grid: new hits, the same components
+    rig.m.params[Medulla::HOLD_PARAM].setValue(0.6f);
+    rig.m.params[Medulla::QUANT_PARAM].setValue(1.f);
+    rig.settle();
+    bool same = rig.m.active && rig.m.active->comps.get() == c0;
+    rig.m.params[Medulla::SLICE_PARAM].setValue(1.f);   // grid, 1/16 by default
+    rig.settle();
+    same = same && rig.m.active && rig.m.active->comps.get() == c0;
+    report("medulla", "slices_redo_hits_only", same, same);
+    const Hits& h = rig.m.active->hits;
+    int beats = h.beats > 0 ? h.beats : 4;
+    report("medulla", "grid_slices", (double)h.size(), (int)h.size() == beats * 4);
+
+    // TRIG one-shot: silent until the trigger, the slot, silent again
+    rig.m.inputs[Medulla::TRIG_INPUT].channels = 1;
+    rig.m.inputs[Medulla::SLOT_INPUT].channels = 1;
+    connect(rig.m, Medulla::TRIG_INPUT, 0.f);
+    connect(rig.m, Medulla::SLOT_INPUT, 0.f);
+    rig.resetStats();
+    rig.run(0.2f);
+    double before = rig.mix.peak;
+    long n = (long)h.size();
+    long slotLen = (long)(rig.m.active->mat.length / n);
+    // slot 3 by 1/12 V per slot
+    rig.m.slotSelect = 1;
+    connect(rig.m, Medulla::SLOT_INPUT, 3.f / 12.f);
+    connect(rig.m, Medulla::TRIG_INPUT, 10.f);
+    rig.tick(0.f);
+    connect(rig.m, Medulla::TRIG_INPUT, 0.f);
+    long picked = rig.m.engine.beat.k;
+    rig.resetStats();
+    for (long i = 0; i < slotLen / 2; ++i) rig.tick(0.f);
+    double during = rig.mix.rms();
+    rig.run(0.05f + (float)slotLen / SR);
+    rig.resetStats();
+    rig.run(0.1f);
+    double after = rig.mix.peak;
+    report("medulla", "trig_silent_before", before, before == 0.f);
+    report("medulla", "trig_semitone_slot_3", (double)picked, picked == 3);
+    report("medulla", "trig_plays_the_slot_rms", during, during > 0.3);
+    report("medulla", "trig_silent_after", after, after == 0.f);
+    // slot by 0..10 V across them: 5 V is the middle one
+    rig.m.slotSelect = 0;
+    connect(rig.m, Medulla::SLOT_INPUT, 5.f);
+    connect(rig.m, Medulla::TRIG_INPUT, 10.f);
+    rig.tick(0.f);
+    connect(rig.m, Medulla::TRIG_INPUT, 0.f);
+    report("medulla", "trig_spread_slot_middle", (double)rig.m.engine.beat.k, rig.m.engine.beat.k == n / 2);
+}
+
 SMOKE_MAIN(testEmpty, testRecord, testTooShort, testGate, testSaveReload, testClear,
-           testExports, testTruncate, testMaxLength, testNan, testBeat, testClock)
+           testExports, testTruncate, testMaxLength, testNan, testBeat, testClock, testSlices)
