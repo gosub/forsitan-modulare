@@ -1,14 +1,12 @@
-// hpss.hpp - medulla's analysis: harmonic / percussive / residual separation
-// by median filtering (Fitzgerald 2010, with the margin and the residual of
-// Driedger, Mueller and Disch 2014).
+// hpss.hpp - medulla's analysis: harmonic / percussive separation by median
+// filtering (Fitzgerald 2010).
 //
 // An STFT of the whole buffer; on its magnitude, a median along time per bin
 // (what holds still is tonal: H~) and a median along frequency per frame
-// (what is broadband is percussive: P~). The two estimates give three masks
-// that sum to one, and each mask on the complex spectrum, resynthesised,
-// gives a component. The ISTFT divides by the summed squared window sample
-// by sample, so with the masks summing to one H + P + R is the input to
-// rounding error, edges included.
+// (what is broadband is percussive: P~). A soft mask H~^2 / (H~^2 + P~^2) on
+// the complex spectrum, resynthesised, gives H; the ISTFT divides by the
+// summed squared window sample by sample. P is the input minus H, in time,
+// so H + P is the input to rounding error by construction.
 //
 // Offline and Rack-free: medulla runs it on its worker thread, and
 // test/medulla_probe drives it directly. doc/design/medulla.md section 6 is
@@ -31,8 +29,6 @@ struct HpssParams {
     float hLenMs = 200.f;     // H LEN: the time median, ms
     float pLenHz = 500.f;     // P LEN: the frequency median, Hz
     float bias = 0.f;         // BIAS -1..+1: P~ is scaled by 4^bias
-    float margin = 1.f;       // MARGIN, beta >= 1; at 1 the residual is empty
-    bool binary = false;      // Mask: soft (Wiener-like) or binary
     bool linked = true;       // Stereo mask: one mask from the mid, or one per channel
 };
 
@@ -84,22 +80,18 @@ inline void slidingMedian(const float* x, int n, int stride, int len,
     }
 }
 
-// Separate `channels` (1 or 2) buffers of `length` samples into h, p and r
-// (each resized to length per channel). r is left all zeros when margin <= 1.
-// Returns false if cancelled or out of memory; the outputs are then
-// meaningless. progress, if given, goes 0..1.
+// Separate `channels` (1 or 2) buffers of `length` samples into h and p
+// (each resized to length per channel). Returns false if cancelled or out of
+// memory; the outputs are then meaningless. progress, if given, goes 0..1.
 inline bool hpss(const float* const* in, int channels, size_t length, float sr,
                  const HpssParams& prm,
-                 std::vector<float>* h, std::vector<float>* p, std::vector<float>* r,
+                 std::vector<float>* h, std::vector<float>* p,
                  const std::atomic<bool>* cancel = nullptr,
                  std::atomic<float>* progress = nullptr) {
     try {
         const int N = prm.fftSize;
         const int hop = N / 4;
         const int B = N / 2 + 1;
-        const bool residual = prm.margin > 1.f;
-        const float beta = std::max(1.f, prm.margin);
-        const float beta2 = beta * beta;
         const float biasGain = std::pow(4.f, prm.bias);
         const int Lt = hpssTimeFrames(prm, sr);
         const int Lf = std::min(hpssFreqBins(prm, sr), B | 1);
@@ -109,14 +101,13 @@ inline bool hpss(const float* const* in, int channels, size_t length, float sr,
         for (int c = 0; c < channels; ++c) {
             h[c].assign(length, 0.f);
             p[c].assign(length, 0.f);
-            r[c].assign(length, 0.f);
         }
         if (length == 0) return true;
 
         RealFft fft;
         if (!fft.init(N)) return false;
         AlignedBuf win(N), frame(N), spec(N), specL(N), out(N);
-        AlignedBuf sh(N), sp(N), sr_(N);
+        AlignedBuf sh(N);
         hann(win.p, N);
 
         // the summed squared window under each sample, for the ISTFT
@@ -211,32 +202,16 @@ inline bool hpss(const float* const* in, int channels, size_t length, float sr,
                     for (int k = 0; k < B; ++k) {
                         float H = hm[k] + 1e-9f;
                         float P = perc[k] * biasGain + 1e-9f;
-                        float mh, mp;
-                        if (prm.binary) {
-                            mh = (H / P > beta) ? 1.f : 0.f;
-                            mp = (P / H >= beta) ? 1.f : 0.f;
-                        }
-                        else {
-                            float H2 = H * H, P2 = P * P;
-                            mh = H2 / (H2 + beta2 * P2);
-                            mp = P2 / (P2 + beta2 * H2);
-                        }
-                        float mr = std::max(0.f, 1.f - mh - mp);
-                        scaleBin(spec.p, sh.p, k, mh);
-                        scaleBin(spec.p, sp.p, k, mp);
-                        if (residual) scaleBin(spec.p, sr_.p, k, mr);
+                        float H2 = H * H, P2 = P * P;
+                        scaleBin(spec.p, sh.p, k, H2 / (H2 + P2));
                     }
                     long start = t * hop - N / 2;
-                    float* dsts[3] = { h[c].data(), p[c].data(), r[c].data() };
-                    float* srcs[3] = { sh.p, sp.p, sr_.p };
-                    for (int j = 0; j < (residual ? 3 : 2); ++j) {
-                        fft.inverse(srcs[j], out.p);
-                        float* d = dsts[j];
-                        for (int i = 0; i < N; ++i) {
-                            long n = start + i;
-                            if (n >= 0 && n < (long)length)
-                                d[(size_t)n] += out[i] * win[i] * invN;
-                        }
+                    fft.inverse(sh.p, out.p);
+                    float* d = h[c].data();
+                    for (int i = 0; i < N; ++i) {
+                        long n = start + i;
+                        if (n >= 0 && n < (long)length)
+                            d[(size_t)n] += out[i] * win[i] * invN;
                     }
                 }
                 if (progress && (t & 63) == 0)
@@ -248,8 +223,7 @@ inline bool hpss(const float* const* in, int channels, size_t length, float sr,
             for (size_t n = 0; n < length; ++n) {
                 float g = wsq[n] > 1e-6f ? 1.f / wsq[n] : 0.f;
                 h[c][n] *= g;
-                p[c][n] *= g;
-                r[c][n] *= g;
+                p[c][n] = in[c][n] - h[c][n];
             }
         }
         if (progress) progress->store(1.f, std::memory_order_relaxed);

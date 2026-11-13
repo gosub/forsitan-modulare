@@ -1,12 +1,12 @@
-// heads.hpp - medulla's three playheads, one per component (H, P, R).
+// heads.hpp - medulla's two playheads, one per component (H, P).
 //
 // A head is a position in samples of the buffer, a double. Each sample it
 // moves by its signed rate (direction / stretch); the loop region keeps it
 // in bounds three ways (doc/design/medulla.md 7.3 and 7.10):
 //
 //   Independent  each head wraps on its own, in either direction
-//   Sync to H    as Independent, and when H wraps, P and R jump to the
-//                start of their own direction
+//   Sync to H    as Independent, and when H wraps, P jumps to the start of
+//                its own direction
 //   One-shot     a head stops at the end it runs into, and moves again only
 //                if its direction turns away from it or on RESET
 //
@@ -22,22 +22,22 @@
 namespace medulla {
 
 enum LoopMode { LOOP_INDEPENDENT = 0, LOOP_SYNC_H, LOOP_ONESHOT };
-enum Comp { COMP_H = 0, COMP_P, COMP_R, COMP_COUNT };
+enum Comp { COMP_H = 0, COMP_P, COMP_COUNT };
 
 struct HeadInput {
-    double rate[COMP_COUNT] = { 1., 1., 1. };   // signed samples per sample
-    bool freeze[COMP_COUNT] = { false, false, false };
+    double rate[COMP_COUNT] = { 1., 1. };   // signed samples per sample
+    bool freeze[COMP_COUNT] = { false, false };
     bool scrub = false;
-    double scrubFrac[COMP_COUNT] = { 0., 0., 0. };   // 0..1 of the loop
+    double scrubFrac[COMP_COUNT] = { 0., 0. };   // 0..1 of the loop
     bool reset = false;
     int loopMode = LOOP_INDEPENDENT;
 };
 
 struct Transport {
-    double pos[COMP_COUNT] = { 0., 0., 0. };
-    bool ended[COMP_COUNT] = { false, false, false };
-    bool eoc[COMP_COUNT] = { false, false, false };    // this sample
-    int dir[COMP_COUNT] = { 1, 1, 1 };                 // the way each head last moved
+    double pos[COMP_COUNT] = { 0., 0. };
+    bool ended[COMP_COUNT] = { false, false };
+    bool eoc[COMP_COUNT] = { false, false };    // this sample
+    int dir[COMP_COUNT] = { 1, 1 };                 // the way each head last moved
     bool scrubbing = false;
     long length = 0;
     double s = 0., e = 0.;   // the loop, [s, e)

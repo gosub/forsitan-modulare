@@ -1,14 +1,14 @@
-// engine.hpp - medulla's playback: three heads, a phase vocoder for H, an
-// overlap-add for P and one for R, and the delay that lines them up.
+// engine.hpp - medulla's playback: two heads, a phase vocoder for H, an
+// overlap-add for P, and the delay that lines them up.
 //
-// The engine reads a Material, the three components the analysis made, and
+// The engine reads a Material, the two components the analysis made, and
 // never owns or frees it: the module swaps materials between samples and
 // hands the old one back to its worker. Everything here is preallocated;
 // process() neither allocates nor locks.
 //
 // Alignment (doc/design/medulla.md 7.8): the PV trails its head by N_pv / 2,
-// an OLA by N_ola / 2, so P and R are delayed by the difference. At stretch
-// 1x and pitch 0 the three outputs then sum to the input, N_pv / 2 late.
+// an OLA by N_ola / 2, so P is delayed by the difference. At stretch 1x and
+// pitch 0 the two outputs then sum to the input, N_pv / 2 late.
 
 #pragma once
 
@@ -25,7 +25,7 @@ namespace medulla {
 struct Material {
     int channels = 0;
     long length = 0;
-    const float* comp[COMP_COUNT][2] = { { nullptr, nullptr }, { nullptr, nullptr }, { nullptr, nullptr } };
+    const float* comp[COMP_COUNT][2] = { { nullptr, nullptr }, { nullptr, nullptr } };
 
     Source source(int k) const {
         Source s;
@@ -38,13 +38,13 @@ struct Material {
 };
 
 struct Controls {
-    float alpha[COMP_COUNT] = { 1.f, 1.f, 1.f };   // stretch, > 1 slower
-    int dir[COMP_COUNT] = { 1, 1, 1 };              // +1 forward, -1 back
-    bool freeze[COMP_COUNT] = { false, false, false };
-    float rho[COMP_COUNT] = { 1.f, 1.f, 1.f };      // pitch factor
+    float alpha[COMP_COUNT] = { 1.f, 1.f };   // stretch, > 1 slower
+    int dir[COMP_COUNT] = { 1, 1 };              // +1 forward, -1 back
+    bool freeze[COMP_COUNT] = { false, false };
+    float rho[COMP_COUNT] = { 1.f, 1.f };      // pitch factor
     float loopStart = 0.f, loopEnd = 1.f;           // fractions of the buffer
     bool scrub = false;
-    float scrubFrac[COMP_COUNT] = { 0.f, 0.f, 0.f };
+    float scrubFrac[COMP_COUNT] = { 0.f, 0.f };
     bool reset = false;
     int loopMode = LOOP_INDEPENDENT;
     bool oneShotHold = false;
@@ -58,9 +58,9 @@ struct Controls {
 };
 
 struct Out {
-    float comp[COMP_COUNT][2] = { { 0.f, 0.f }, { 0.f, 0.f }, { 0.f, 0.f } };
-    float posFrac[COMP_COUNT] = { 0.f, 0.f, 0.f };
-    bool eoc[COMP_COUNT] = { false, false, false };
+    float comp[COMP_COUNT][2] = { { 0.f, 0.f }, { 0.f, 0.f } };
+    float posFrac[COMP_COUNT] = { 0.f, 0.f };
+    bool eoc[COMP_COUNT] = { false, false };
 };
 
 struct DelayLine {
@@ -83,17 +83,14 @@ struct DelayLine {
 struct Engine {
     Transport tr;
     PhaseVocoder pv;
-    GrainOla ola[2];           // P, R
-    DelayLine delay[2];        // P, R
+    GrainOla ola;              // P
+    DelayLine delay;           // P
     const Material* mat = nullptr;
     float sampleRate = 48000.f;
-    float endGain[COMP_COUNT] = { 1.f, 1.f, 1.f };   // one-shot Silence fade
+    float endGain[COMP_COUNT] = { 1.f, 1.f };   // one-shot Silence fade
     float fadeStep = 1.f / 240.f;
 
-    Engine() {
-        ola[0].seed(0x1234567u);
-        ola[1].seed(0x89abcdeu);
-    }
+    Engine() { ola.seed(0x1234567u); }
 
     void setSampleRate(float sr) {
         sampleRate = sr;
@@ -112,10 +109,8 @@ struct Engine {
 
     void clear() {
         pv.reset();
-        ola[0].reset();
-        ola[1].reset();
-        delay[0].clear();
-        delay[1].clear();
+        ola.reset();
+        delay.clear();
     }
 
     Out process(const Controls& c) {
@@ -136,10 +131,8 @@ struct Engine {
         pv.size = c.pvSize;
         pv.phaseMode = c.pvPhase;
         pv.linked = c.stereoLinked;
-        for (int j = 0; j < 2; ++j) {
-            ola[j].size = c.olaSize;
-            ola[j].jitter = c.olaJitter;
-        }
+        ola.size = c.olaSize;
+        ola.jitter = c.olaJitter;
 
         // H
         float l, r;
@@ -147,16 +140,13 @@ struct Engine {
         o.comp[COMP_H][0] = l;
         o.comp[COMP_H][1] = r;
 
-        // P and R, delayed to meet H
-        int d = std::max(0, pv.latency() - ola[0].latency());
-        for (int j = 0; j < 2; ++j) {
-            int k = COMP_P + j;
-            bool rev = tr.dir[k] < 0 && c.reverseGrains;
-            ola[j].process(mat->source(k), tr.pos[k], c.rho[k], rev, &l, &r);
-            delay[j].process(l, r, d);
-            o.comp[k][0] = l;
-            o.comp[k][1] = r;
-        }
+        // P, delayed to meet H
+        int d = std::max(0, pv.latency() - ola.latency());
+        bool rev = tr.dir[COMP_P] < 0 && c.reverseGrains;
+        ola.process(mat->source(COMP_P), tr.pos[COMP_P], c.rho[COMP_P], rev, &l, &r);
+        delay.process(l, r, d);
+        o.comp[COMP_P][0] = l;
+        o.comp[COMP_P][1] = r;
 
         // the heads move after the frames are read, so a frame read now is
         // centred on where the head stood this sample: latency exactly N / 2
