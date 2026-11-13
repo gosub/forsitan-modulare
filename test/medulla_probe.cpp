@@ -24,6 +24,10 @@
 //                            copied intact (with PITCH too), a natural tail
 //                            silent after its length, seams without clicks,
 //                            reverse plays the segments backwards, freeze
+//   ./medulla_probe slices   HOLD merges a flam, the grid cuts where it should,
+//                            QUANT puts a loose loop's hits on the grid (and
+//                            halfway at 50%), slots from TRIG: one-shot,
+//                            gate, thru, and a retrigger without a click
 //   ./medulla_probe clock    a 120 bpm clock on a 4-beat loop at 100 bpm:
 //                            the loop lasts 2 s and stays locked
 //   ./medulla_probe fuzz     random controls and events: finite and bounded
@@ -193,7 +197,7 @@ struct DrumLoop {
     int beats = 8;
 };
 
-static DrumLoop drumLoop(double bpm = 100., int bars = 2, unsigned seed = 9) {
+static DrumLoop drumLoop(double bpm = 100., int bars = 2, unsigned seed = 9, double jitterMs = 0.) {
     DrumLoop d;
     d.bpm = bpm;
     d.beats = 4 * bars;
@@ -209,6 +213,7 @@ static DrumLoop drumLoop(double bpm = 100., int bars = 2, unsigned seed = 9) {
     for (int bar = 0; bar < bars; ++bar)
     for (int k = 0; k < 16; ++k) {
         long t0 = (long)std::llround(step * (16 * bar + k));
+        if (jitterMs > 0. && t0 > 0) t0 += (long)std::lround(jitterMs * 0.001 * SR * u(rng));
         bool any = false;
         if (kick[k] == 'x') {
             any = true;
@@ -334,6 +339,7 @@ struct Bench {
         }
         mat.onset = hits.onset.empty() ? nullptr : hits.onset.data();
         mat.hitLen = hits.length.empty() ? nullptr : hits.length.data();
+        mat.target = hits.target.empty() ? nullptr : hits.target.data();
         mat.nHits = (long)hits.size();
     }
     // the hits, from the mid and P, as the worker finds them
@@ -744,14 +750,14 @@ static int cmdLoops() {
 
 // ---------------------------------------------------------------- beat
 
-static Bench drumBench(double bpm = 100.) {
+static Bench drumBench(double bpm = 100., double jitterMs = 0., const OnsetParams& prm = OnsetParams()) {
     Bench b;
-    DrumLoop d = drumLoop(bpm);
+    DrumLoop d = drumLoop(bpm, 2, 9, jitterMs);
     b.channels = 1;
     b.n = d.x.size();
     b.src[0] = d.x;
     b.analyse();
-    b.findAttacks();
+    b.findAttacks(prm);
     return b;
 }
 
@@ -942,6 +948,150 @@ static int cmdBeat() {
     return failures ? 1 : 0;
 }
 
+static int cmdSlices() {
+    printf("slices\n");
+    char what[200];
+
+    // HOLD: pairs of clicks 15 ms apart, every half second
+    {
+        size_t n = (size_t)(4.f * SR);
+        std::vector<float> x(n, 0.f);
+        std::mt19937 rng(5);
+        std::uniform_real_distribution<float> u(-1.f, 1.f);
+        size_t pairs = 0;
+        for (size_t t0 = 4800; t0 + 2000 < n; t0 += 24000, ++pairs)
+            for (size_t off : { (size_t)0, (size_t)(0.015 * SR) })
+                for (int j = 0; j < 400; ++j) x[t0 + off + j] += 4.f * std::exp(-j / 60.f) * u(rng);
+        std::vector<float> h[1], p[1];
+        const float* in[1] = { x.data() };
+        hpss(in, 1, n, SR, HpssParams(), h, p);
+        OnsetParams a, b;
+        a.holdMs = 10.f;
+        b.holdMs = 30.f;
+        size_t na = findHits(x, p[0], SR, a).size(), nb = findHits(x, p[0], SR, b).size();
+        snprintf(what, sizeof what, "flams 15 ms apart: HOLD 10 ms finds %zu, HOLD 30 ms finds %zu (%zu pairs)", na, nb, pairs);
+        check(na == 2 * pairs && nb == pairs, what);
+    }
+
+    // the grid: 8 beats in sixteenths, 32 slices exactly
+    {
+        OnsetParams g;
+        g.slice = SLICE_GRID;
+        g.gridDiv = 4;
+        Bench b = drumBench(100., 0., g);
+        double step = b.n / 32.;
+        double worst = 0.;
+        for (size_t i = 0; i < b.hits.size(); ++i)
+            worst = std::max(worst, std::fabs(b.hits.onset[i] - i * step));
+        snprintf(what, sizeof what, "grid 1/16: %zu slices, worst %.1f samples off the grid", b.hits.size(), worst);
+        check(b.hits.size() == 32 && worst <= 0.5, what);
+    }
+
+    // QUANT: a loose loop (+-8 ms) onto the grid, and halfway
+    for (float q : { 1.f, 0.5f }) {
+        OnsetParams prm;
+        prm.quant = q;
+        Bench b = drumBench(100., 8., prm);
+        double step = b.n / 32.;
+        double alpha = 1.5;
+        Controls c;
+        c.alpha[0] = c.alpha[1] = (float)alpha;
+        BeatRun r = runBeat(b, c, (size_t)(b.n * alpha));
+        double worst = 0.;
+        int counted = 0;
+        for (size_t j = 0; j < b.hits.size(); ++j) {
+            double o = b.hits.onset[j];
+            double want = (o + q * (std::round(o / step) * step - o)) * alpha;
+            if (want < 1. || want >= r.mix.size() - 2) continue;
+            double best = 1e9;
+            for (long t : r.hitAt) best = std::min(best, std::fabs((t + 1) - want));
+            worst = std::max(worst, best);
+            counted++;
+        }
+        // and how far the hits sat from the grid before
+        double loose = 0.;
+        for (long o : b.hits.onset) loose = std::max(loose, std::fabs(o - std::round(o / step) * step));
+        snprintf(what, sizeof what, "QUANT %.0f%%: %d hits within %.2f samples of their place (they were up to %.1f ms off)",
+                 q * 100., counted, worst, (loose - 48.) * 1000. / SR);
+        check(counted >= 20 && worst <= 1.0, what);
+    }
+
+    // slots
+    Bench b = drumBench();
+    long lead = (long)std::lround(kBeatLeadMs * 0.001 * SR);
+    for (int mode : { (int)TRIG_ONESHOT, (int)TRIG_GATE, (int)TRIG_THRU }) {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.slotMode = true;
+        run.c.trigMode = mode;
+        run.c.slot = 5;   // the view's slot 5 is hit 5 (the loop starts on a hit)
+        size_t len = (size_t)(1.5 * SR);
+        std::vector<float> y(len);
+        std::vector<long> hits;
+        size_t at = 4800, gateLen = (size_t)(0.02 * SR);
+        for (size_t i = 0; i < len; ++i) {
+            run.c.trig = i == at;
+            run.c.gate = i >= at && i < at + gateLen;
+            Out o = run.tick();
+            y[i] = o.comp[0][0] + o.comp[1][0];
+            if (o.hit) hits.push_back((long)i);
+        }
+        double before = 0.;
+        for (size_t i = 0; i < at; ++i) before = std::max(before, (double)std::fabs(y[i]));
+        long o5 = b.hits.onset[5], L5 = b.hits.onset[6] - o5, h5 = b.hits.length[5];
+        // the hit: the input, from the trigger on
+        double e = 0., ref = 0.;
+        size_t hitEnd = std::min((size_t)h5, mode == TRIG_GATE ? gateLen : (size_t)h5);
+        for (size_t u = 0; u + 1 < hitEnd; ++u) {
+            double d = y[at + u] - b.src[0][o5 + u];
+            e += d * d;
+            ref += (double)b.src[0][o5 + u] * b.src[0][o5 + u];
+        }
+        double after = 0.;
+        size_t quiet = at + (mode == TRIG_GATE ? gateLen + (size_t)(0.006 * SR) : (size_t)L5);
+        size_t until = mode == TRIG_THRU ? quiet : len;
+        for (size_t i = quiet; i < until; ++i) after = std::max(after, (double)std::fabs(y[i]));
+        const char* names[3] = { "one-shot", "gate    ", "thru    " };
+        if (mode == TRIG_THRU) {
+            bool next = false;
+            for (long t : hits) if (std::labs(t + 1 - (long)(at + L5)) <= 1) next = true;
+            snprintf(what, sizeof what, "%s: silent before (%.2g V), the hit is the input (%.1f dB), goes on into slot 6",
+                     names[mode], before, db(e / ref));
+            check(before == 0. && db(e / ref) < -60. && next, what);
+        }
+        else {
+            snprintf(what, sizeof what, "%s: silent before (%.2g V), the hit is the input (%.1f dB), silent after (%.2g V)",
+                     names[mode], before, db(e / ref), after);
+            check(before == 0. && db(e / ref) < -60. && after < 1e-4, what);
+        }
+        (void)lead;
+    }
+    // a retrigger every 90 ms, cycling slots: no jump beyond the loop's own
+    {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.slotMode = true;
+        run.c.trigMode = TRIG_ONESHOT;
+        size_t len = (size_t)(3. * SR);
+        double own = 0., worst = 0.;
+        for (size_t i = 2; i < b.n; ++i)
+            own = std::max(own, (double)std::fabs(b.src[0][i] - 2.f * b.src[0][i - 1] + b.src[0][i - 2]));
+        float y1 = 0.f, y2 = 0.f;
+        for (size_t i = 0; i < len; ++i) {
+            run.c.trig = (i % (size_t)(0.09 * SR)) == 100;
+            run.c.slot = (long)((i / (size_t)(0.09 * SR)) * 7 % 20);
+            Out o = run.tick();
+            float y = o.comp[0][0] + o.comp[1][0];
+            if (i >= 2) worst = std::max(worst, (double)std::fabs(y - 2.f * y1 + y2));
+            y2 = y1;
+            y1 = y;
+        }
+        snprintf(what, sizeof what, "retriggers every 90 ms: worst second difference %.2fx the loop's own", worst / own);
+        check(worst <= own, what);
+    }
+    return failures ? 1 : 0;
+}
+
 static int cmdClock() {
     printf("clock: 120 bpm on a 4-beat loop at 100 bpm\n");
     Bench b = drumBench(100.);   // 8 beats
@@ -1095,9 +1245,10 @@ int main(int argc, char** argv) {
     if (cmd == "loops") return cmdLoops();
     if (cmd == "onsets") return cmdOnsets();
     if (cmd == "beat") return cmdBeat();
+    if (cmd == "slices") return cmdSlices();
     if (cmd == "clock") return cmdClock();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
-    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|onsets|beat|clock|fuzz|cpu\n");
+    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|onsets|beat|slices|clock|fuzz|cpu\n");
     return 2;
 }

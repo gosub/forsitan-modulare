@@ -7,6 +7,10 @@
 // attacks, and each is placed to the sample on the rise of the waveform's
 // envelope, 1 ms early so a copied hit holds its whole front. A hit lasts
 // until the percussive part has fallen 12 dB from its peak, within HIT.
+// HOLD keeps a second attack from following too closely (flams, rattles).
+// The cut can also be a fixed grid (the buffer's beats in steps), and the
+// attacks can be pulled towards that grid by QUANT, which moves where each
+// one plays, never where it is cut.
 // The tempo comes from the autocorrelation of the novelty, and is rounded
 // so the buffer holds a whole number of beats.
 //
@@ -22,21 +26,30 @@
 
 namespace medulla {
 
+enum SliceMode { SLICE_ONSETS = 0, SLICE_GRID };
+
 struct OnsetParams {
     float sens = 0.5f;          // SENS 0..1: more attacks towards 1
+    float holdMs = 30.f;        // HOLD: no attack within this long of the last one
     float hitMaxMs = 60.f;      // HIT: the longest hit, ms
+    int slice = SLICE_ONSETS;   // cut at the attacks, or on a grid
+    int gridDiv = 4;            // grid steps per beat (4 = sixteenths)
+    float quant = 0.f;          // QUANT 0..1: attacks moved towards the grid
 };
 
 struct Hits {
     std::vector<long> onset;    // sample of each attack (pre-roll included), ascending
     std::vector<long> length;   // samples of each hit
+    // Where each attack goes on the playback timeline, in source samples (it
+    // is scaled by the stretch like the rest): the attack itself, or moved
+    // towards the grid by QUANT. Ascending, at least 1 ms apart.
+    std::vector<double> target;
     double bpm = 0.;            // tempo of the whole buffer, 0 if none was found
     int beats = 0;              // beats in the whole buffer
     size_t size() const { return onset.size(); }
 };
 
 const float kOnsetPreRollMs = 1.f;
-const float kOnsetMinGapMs = 30.f;
 const float kHitMinMs = 10.f;
 const float kHitGapMs = 2.f;      // a hit ends at least this long before the next
 
@@ -112,7 +125,7 @@ inline void onsetPick(const std::vector<float>& mid, const std::vector<float>& n
     if (T < 3) return;
     const float delta = onsetDelta(prm.sens);
     const int medHalf = std::max(1, (int)std::lround(0.05f * sr / hop));
-    const int minGap = std::max(1, (int)std::lround(kOnsetMinGapMs * 0.001f * sr / hop));
+    const int minGap = std::max(1, (int)std::lround(prm.holdMs * 0.001f * sr / hop));
 
     // candidates: local maxima above median + delta
     std::vector<long> cand;
@@ -249,15 +262,53 @@ inline void onsetTempo(const std::vector<float>& nov, int hop, float sr, long le
 }
 
 // Everything: attacks, lengths, tempo.
+// The grid: the buffer's beats (four if no tempo was found) times gridDiv
+// steps, from the buffer's start.
+inline double gridStep(const Hits& h, long length, int gridDiv) {
+    int beats = h.beats > 0 ? h.beats : 4;
+    return (double)length / (beats * std::max(1, gridDiv));
+}
+
+// Each attack's place on the timeline: moved by quant towards the nearest
+// grid line, kept in order and at least 1 ms after the one before.
+inline void placeTargets(Hits& h, long length, float sr, const OnsetParams& prm) {
+    h.target.resize(h.onset.size());
+    double step = gridStep(h, length, prm.gridDiv);
+    double q = std::min(1.f, std::max(0.f, prm.quant));
+    double gap = 0.001 * sr;
+    double last = -1e300;
+    for (size_t i = 0; i < h.onset.size(); ++i) {
+        double o = (double)h.onset[i];
+        double g = std::round(o / step) * step;
+        double t = o + q * (g - o);
+        t = std::max(t, last + gap);
+        t = std::min(std::max(t, 0.), (double)length - 1.);
+        h.target[i] = t;
+        last = t;
+    }
+}
+
+// Everything: attacks (or grid lines), lengths, tempo, places.
 inline Hits findHits(const std::vector<float>& mid, const std::vector<float>& perc, float sr,
                      const OnsetParams& prm) {
     Hits h;
     const int N = 1024, hop = 128;
+    long n = (long)mid.size();
     std::vector<float> nov;
     onsetNovelty(mid, N, hop, nov);
+    onsetTempo(nov, hop, sr, n, h.bpm, h.beats);
+    if (prm.slice == SLICE_GRID) {
+        // every grid line is a slice; its hit is whatever starts there
+        double step = gridStep(h, n, prm.gridDiv);
+        for (double x = 0.; x < n - 1; x += step) h.onset.push_back((long)std::lround(x));
+        h.onset.erase(std::unique(h.onset.begin(), h.onset.end()), h.onset.end());
+        onsetLengths(perc, sr, prm, h.onset, h.length);
+        h.target.assign(h.onset.begin(), h.onset.end());
+        return h;
+    }
     onsetPick(mid, nov, N, hop, sr, prm, h.onset);
     onsetLengths(perc, sr, prm, h.onset, h.length);
-    onsetTempo(nov, hop, sr, (long)mid.size(), h.bpm, h.beats);
+    placeTargets(h, n, sr, prm);
     return h;
 }
 

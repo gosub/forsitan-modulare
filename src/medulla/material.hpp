@@ -18,6 +18,7 @@ struct Material {
     // the hit lasts, in samples; none when the buffer has no attacks
     const long* onset = nullptr;
     const long* hitLen = nullptr;
+    const double* target = nullptr;   // where each attack plays (QUANT); null = the attack itself
     long nHits = 0;
 
     Source source(int k) const {

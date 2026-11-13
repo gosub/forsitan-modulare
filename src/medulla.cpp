@@ -102,6 +102,7 @@ struct Analysis {
         }
         mat.onset = hits.onset.empty() ? nullptr : hits.onset.data();
         mat.hitLen = hits.length.empty() ? nullptr : hits.length.data();
+        mat.target = hits.target.empty() ? nullptr : hits.target.data();
         mat.nHits = (long)hits.size();
     }
 };

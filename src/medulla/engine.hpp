@@ -46,6 +46,12 @@ struct Controls {
     // BEAT
     int mode = MODE_FREE;
     int tails = TAILS_BOTH;
+    // slots from TRIG
+    bool slotMode = false;      // TRIG patched
+    bool trig = false;          // its rising edge
+    bool gate = false;          // TRIG high
+    long slot = 0;
+    int trigMode = TRIG_ONESHOT;
 };
 
 struct Out {
@@ -217,6 +223,18 @@ struct Engine {
             processBeat(c, hi, o);
             return o;
         }
+        // FREE: a trigger sends both heads to the start of the slot asked for
+        if (c.slotMode && c.trig) {
+            beat.view.build(*mat, (long)std::floor(tr.s), (long)std::floor(tr.e));
+            long m = beat.view.count();
+            long k = std::min(std::max(0L, c.slot), m - 1);
+            double x = (double)beat.view.seg(k).begin;
+            for (int j = 0; j < COMP_COUNT; ++j) {
+                tr.pos[j] = x;
+                tr.ended[j] = false;
+            }
+            o.hit = beat.view.seg(k).onset;
+        }
 
         // H
         float l, r;
@@ -236,7 +254,7 @@ struct Engine {
         // centred on where the head stood this sample: latency exactly N / 2
         double hBefore = tr.pos[COMP_H];
         tr.step(hi);
-        o.hit = !hi.freeze[COMP_H] && crossed(hBefore, tr.pos[COMP_H], tr.dir[COMP_H]);
+        o.hit = o.hit || (!hi.freeze[COMP_H] && crossed(hBefore, tr.pos[COMP_H], tr.dir[COMP_H]));
 
         // One-shot Silence: a head stopped at its end fades out (Hold keeps
         // sounding: the head is still, so its frames are a freeze)
@@ -274,7 +292,19 @@ struct Engine {
         in.ahead[COMP_P] = ola.latency();
         in.due[COMP_H] = pv.due();
         in.due[COMP_P] = ola.due();
+        in.slotMode = c.slotMode;
+        in.trig = c.trig;
+        in.gate = c.gate;
+        in.slot = c.slot;
+        in.trigMode = c.trigMode;
         BeatFrame f = beat.tick(*mat, in);
+        if (f.jumped) {
+            // a slot starts afresh: the engines are primed on the source
+            // leading up to it, and fed it from now
+            primeEngines(beat.source(beat.k, 0., in.alpha), c);
+            f.feed[COMP_H] = beat.sourceAhead((double)pv.latency(), in);
+            f.feed[COMP_P] = beat.sourceAhead((double)ola.latency(), in);
+        }
 
         float eng[COMP_COUNT][2];
         pv.process(mat->source(COMP_H), f.feed[COMP_H], c.rho[COMP_H], &eng[COMP_H][0], &eng[COMP_H][1]);

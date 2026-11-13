@@ -35,6 +35,9 @@ namespace medulla {
 
 enum PlayMode { MODE_FREE = 0, MODE_BEAT };
 enum Tails { TAILS_P = 0, TAILS_BOTH, TAILS_H };   // which components' tails stretch
+enum TrigMode { TRIG_ONESHOT = 0, TRIG_GATE, TRIG_THRU };   // a slot played from TRIG
+
+const float kBeatChokeMs = 1.f;    // a retrigger fades the slot playing out first
 
 const float kBeatLeadMs = 2.f;     // into the next segment
 const float kBeatHitFadeMs = 3.f;  // a hit into its tail
@@ -57,21 +60,32 @@ inline float beatRead(const Material& m, int c, int ch, double x) {
 }
 
 // The loop's segments over the hits: a view, nothing stored per segment.
+// A segment is cut from the source at [begin, end) and plays over
+// [tBegin, tEnd) of the timeline (both in source samples, before the
+// stretch): the same span, unless QUANT moved the attacks.
 struct BeatView {
     const long* on = nullptr;
     const long* len = nullptr;
+    const double* tg = nullptr;
     long s = 0, e = 0;
     long j0 = 0, j1 = 0;     // the hits with s <= onset < e
     bool lead = true;        // a first segment from s to the first attack, with no hit
 
     struct Seg {
         long begin = 0, end = 0, hit = 0;
+        double tBegin = 0., tEnd = 0.;
         bool onset = false;
     };
+
+    double targetOf(long j) const {
+        double t = tg ? tg[j] : (double)on[j];
+        return std::min((double)e, std::max((double)s, t));
+    }
 
     void build(const Material& m, long s_, long e_) {
         on = m.onset;
         len = m.hitLen;
+        tg = m.target;
         s = s_;
         e = e_;
         if (!on || m.nHits <= 0) {
@@ -90,23 +104,30 @@ struct BeatView {
         if (lead && k == 0) {
             g.begin = s;
             g.end = j0 < j1 ? on[j0] : e;
+            g.tBegin = (double)s;
+            g.tEnd = j0 < j1 ? targetOf(j0) : (double)e;
             return g;
         }
         long j = j0 + k - (lead ? 1 : 0);
         g.begin = on[j];
         g.end = j + 1 < j1 ? on[j + 1] : e;
+        g.tBegin = targetOf(j);
+        g.tEnd = j + 1 < j1 ? targetOf(j + 1) : (double)e;
         g.hit = std::min(len[j], g.end - g.begin);
         g.onset = true;
         return g;
     }
 
-    // the segment holding source position x of the loop
+    // the segment holding timeline position x of the loop
     long locate(double x) const {
-        if (j0 == j1) return 0;
-        long idx = (long)(std::upper_bound(on + j0, on + j1, (long)std::floor(x)) - on);
-        long j = idx - 1;
-        if (j < j0) return 0;
-        return j - j0 + (lead ? 1 : 0);
+        long m = count();
+        long lo = 0, hi = m - 1;
+        while (lo < hi) {   // the last segment whose tBegin <= x
+            long mid = (lo + hi + 1) / 2;
+            if (seg(mid).tBegin <= x) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
     }
 };
 
@@ -123,6 +144,12 @@ struct BeatInput {
     long s = 0, e = 0;                // the loop, samples
     long ahead[COMP_COUNT] = { 0, 0 };   // each engine's latency
     bool due[COMP_COUNT] = { true, true };  // the engine reads its feed this sample
+    // slots: with TRIG patched the cursor waits, and a trigger plays one
+    bool slotMode = false;
+    bool trig = false;          // a rising edge this sample
+    bool gate = false;          // TRIG is high
+    long slot = 0;
+    int trigMode = TRIG_ONESHOT;
 };
 
 struct BeatFrame {
@@ -130,7 +157,8 @@ struct BeatFrame {
     float engine[COMP_COUNT] = { 0.f, 0.f };   // weight of each stretch engine
     double feed[COMP_COUNT] = { 0., 0. };      // where to feed it
     bool hit = false;       // a segment with an attack begins
-    bool eoc = false;       // the loop came round
+    bool eoc = false;       // the loop came round (or a triggered slot ended)
+    bool jumped = false;    // the cursor jumped to a slot: the engines start afresh
     double frac = 0.;       // where the cursor is in the loop's output, 0..1
     int dir = 1;
 };
@@ -145,6 +173,11 @@ struct BeatPlayer {
     long lastS = -1, lastE = -1;
     const Material* lastMat = nullptr;
     float freezeMix = 0.f, endGain = 1.f;
+    bool idle = false;          // slot mode: waiting for a trigger
+    bool wasSlotMode = false;
+    long pending = -1;          // a slot to jump to once the choke has faded
+    float choke = 1.f;
+    float chokeStep = 1.f / 48.f;
     float sr = 48000.f;
     long lead = 96, hitFade = 144;
     float rampStep = 1.f / 240.f;
@@ -154,18 +187,19 @@ struct BeatPlayer {
         lead = std::max(1L, (long)std::lround(kBeatLeadMs * 0.001f * rate));
         hitFade = std::max(1L, (long)std::lround(kBeatHitFadeMs * 0.001f * rate));
         rampStep = 1.f / std::max(1.f, kBeatFreezeMs * 0.001f * rate);
+        chokeStep = 1.f / std::max(1.f, kBeatChokeMs * 0.001f * rate);
     }
 
     double outLen(long kk, double alpha) const {
         BeatView::Seg g = view.seg(kk);
-        return (g.end - g.begin) * alpha;
+        return std::max(0., (g.tEnd - g.tBegin) * alpha);
     }
 
     // source position at output sample uu of segment kk
     double source(long kk, double uu, double alpha) const {
         BeatView::Seg g = view.seg(kk);
         double L = (double)(g.end - g.begin);
-        double out = L * alpha;
+        double out = std::max(0., (g.tEnd - g.tBegin) * alpha);
         double h = g.onset ? std::min((double)g.hit, out) : 0.;
         double x;
         if (uu < h) x = g.begin + uu;
@@ -204,7 +238,7 @@ struct BeatPlayer {
         double total = (view.e - view.s) * alpha;
         if (total <= 0.) return 0.;
         BeatView::Seg g = view.seg(k);
-        return std::min(1., std::max(0., ((g.begin - view.s) * alpha + u) / total));
+        return std::min(1., std::max(0., ((g.tBegin - view.s) * alpha + u) / total));
     }
 
     // put the cursor at a fraction of the loop
@@ -213,7 +247,7 @@ struct BeatPlayer {
         double x = view.s + f * (view.e - view.s);
         k = view.locate(x);
         BeatView::Seg g = view.seg(k);
-        u = std::max(0., (x - g.begin) * alpha);
+        u = std::max(0., (x - g.tBegin) * alpha);
     }
 
     void restart(int d) {
@@ -267,19 +301,52 @@ struct BeatPlayer {
         }
         if (!in.scrub && !ended) dir = d;
 
+        // slots: patched, the cursor waits for a trigger; a trigger plays the
+        // slot asked for, after a 1 ms choke if something is sounding
+        if (in.slotMode && !wasSlotMode) {
+            idle = true;
+            endGain = 0.f;
+        }
+        if (!in.slotMode) idle = false;
+        wasSlotMode = in.slotMode;
+        if (in.slotMode && !in.scrub) {
+            long m = view.count();
+            if (in.trig) pending = std::min(std::max(0L, in.slot), m - 1);
+            if (pending >= 0) {
+                bool sounding = !idle && endGain > 0.f;
+                if (sounding && choke > 0.f) {
+                    choke = std::max(0.f, choke - chokeStep);
+                }
+                else {
+                    k = pending;
+                    u = 0.;
+                    pending = -1;
+                    idle = false;
+                    ended = false;
+                    choke = 1.f;
+                    endGain = 1.f;
+                    f.jumped = true;
+                    f.hit = view.seg(k).onset;
+                }
+            }
+            if (in.trigMode == TRIG_GATE && !in.gate && pending < 0) idle = true;
+        }
+
         // what sounds at (k, u)
         const double alpha = in.alpha;
         BeatView::Seg g = view.seg(k);
         double L = (double)(g.end - g.begin);
-        double out = L * alpha;
+        double out = outLen(k, alpha);
         double hitEnd = g.onset ? std::min((double)g.hit, out) : 0.;
         // copy weight: whole through the hit, fading over hitFade after it
         float w = (float)std::min(1., std::max(0., 1. - (u - hitEnd) / hitFade));
         // the last `lead` samples hand over to a copy of what leads up to the
         // next segment's start (none past a one-shot's end)
-        bool hasNext = !(in.loopMode == LOOP_ONESHOT && atLast(k, dir));
+        bool slotStops = in.slotMode && in.trigMode != TRIG_THRU;
+        bool hasNext = !(in.loopMode == LOOP_ONESHOT && atLast(k, dir)) && !slotStops;
         BeatView::Seg gn = view.seg(next(k, dir));
-        float gEnd = hasNext ? (float)std::min(1., std::max(0., (out - u) / lead)) : 1.f;
+        // a slot that stops at its end fades out over the last `lead` samples
+        float gEnd = (hasNext || slotStops) ? (float)std::min(1., std::max(0., (out - u) / lead)) : 1.f;
         // a natural tail fades out as the source reaches the next attack; it
         // takes the lower of that and the segment's own end, so at 1x the
         // two are one fade and the hand-over to the next copy is exact
@@ -290,7 +357,7 @@ struct BeatPlayer {
             for (int ch = 0; ch < 2; ++ch) {
                 float cur = beatRead(m, c, ch, g.begin + u);
                 float own = st ? w * cur * gEnd : gNat * cur;
-                float nxt = gEnd < 1.f ? beatRead(m, c, ch, gn.begin - (out - u)) : 0.f;
+                float nxt = (hasNext && gEnd < 1.f) ? beatRead(m, c, ch, gn.begin - (out - u)) : 0.f;
                 f.copy[c][ch] = own + nxt * (1.f - gEnd);
             }
             f.engine[c] = st ? (1.f - w) * gEnd : 0.f;
@@ -301,13 +368,13 @@ struct BeatPlayer {
         float target = hold ? 1.f : 0.f;
         if (freezeMix < target) freezeMix = std::min(target, freezeMix + rampStep);
         else if (freezeMix > target) freezeMix = std::max(target, freezeMix - rampStep);
-        float mute = (ended && !in.oneShotHold) ? 0.f : 1.f;
+        float mute = ((ended && !in.oneShotHold) || idle) ? 0.f : 1.f;
         if (endGain < mute) endGain = std::min(mute, endGain + rampStep);
         else if (endGain > mute) endGain = std::max(mute, endGain - rampStep);
         double here = source(k, u, alpha);
         for (int c = 0; c < COMP_COUNT; ++c) {
-            for (int ch = 0; ch < 2; ++ch) f.copy[c][ch] *= (1.f - freezeMix) * endGain;
-            f.engine[c] = (f.engine[c] * (1.f - freezeMix) + freezeMix) * endGain;
+            for (int ch = 0; ch < 2; ++ch) f.copy[c][ch] *= (1.f - freezeMix) * endGain * choke;
+            f.engine[c] = (f.engine[c] * (1.f - freezeMix) + freezeMix) * endGain * choke;
             bool still = hold || in.scrub || freezeMix > 0.f;
             if (in.due[c]) f.feed[c] = still ? here : sourceAhead((double)in.ahead[c], in);
         }
@@ -315,12 +382,20 @@ struct BeatPlayer {
         f.dir = dir;
 
         // move on
-        if (!in.freeze && !in.scrub && !ended) {
+        if (!in.freeze && !in.scrub && !ended && !idle) {
             u += 1.;
             long m_ = view.count();
             for (long guard = 0; guard <= m_ + 1; ++guard) {
                 double o = outLen(k, alpha);
                 if (u < o) break;
+                if (slotStops) {
+                    // a triggered slot ends with itself
+                    idle = true;
+                    endGain = 0.f;
+                    u = o;
+                    f.eoc = true;
+                    break;
+                }
                 if (atLast(k, dir)) {
                     f.eoc = true;
                     if (in.loopMode == LOOP_ONESHOT) {
