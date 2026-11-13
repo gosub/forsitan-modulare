@@ -27,6 +27,20 @@
       "data": {
         "kit": "a subfolder of pellicula's kits folder, with eight different drums first"
       }
+    },
+    "medulla piano": {
+      "plugin": "forsitan",
+      "model": "medulla",
+      "data": {
+        "filePath": "/path/to/solo piano, tones and hammer attacks (wav, flac or mp3)"
+      }
+    },
+    "medulla drums": {
+      "plugin": "forsitan",
+      "model": "medulla",
+      "data": {
+        "filePath": "/path/to/a/drum/loop.wav"
+      }
     }
   }
 }
