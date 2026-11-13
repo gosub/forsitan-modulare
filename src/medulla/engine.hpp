@@ -100,8 +100,8 @@ struct Engine {
         fadeStep = 1.f / std::max(1.f, 0.005f * sr);   // 5 ms
     }
 
-    // the shortest loop: one PV frame at the largest size
-    static long minLoop() { return PhaseVocoder::kMaxN / 2; }
+    // the shortest loop: one PV frame at the largest size (doc/design 7.3)
+    static long minLoop() { return PhaseVocoder::kMaxN; }
 
     // A new material (or none). Heads keep their place in the loop; the
     // synthesis state runs on, so the swap sounds like a splice, not a stop.
