@@ -152,13 +152,14 @@ Streaming, a velocità variabile, robusto a freeze e scrub.
 
 - Finestra Hann N_pv (menu, default 4096), hop di sintesi Hs = N_pv/4.
 - A ogni hop di sintesi, con testina in posizione p:
-  1. analisi di due frame alla sorgente: in p e in p + Hs;
+  1. analisi di due frame alla sorgente: in p − Hs e in p;
   2. frequenza istantanea per bin dalla differenza di fase tra i due frame (con correzione di unwrapping rispetto alla frequenza del bin);
   3. fase di uscita: `φ_out += ω · Hs`;
   4. ampiezza: quella del frame in p;
   5. pitch shift nel dominio spettrale, se ρ_H ≠ 1 (7.11);
   6. IFFT, finestra di sintesi, overlap-add con normalizzazione.
-- La frequenza istantanea è stimata sempre dai frame in p e p + Hs, indipendentemente dalla direzione: in reverse cambia solo il verso in cui avanza p.
+- La frequenza istantanea è stimata sempre dai frame in p − Hs e p, indipendentemente dalla direzione: in reverse cambia solo il verso in cui avanza p.
+- Perché il frame dietro p e non davanti: a 1x la testina avanza proprio di Hs, quindi l'avanzamento di fase applicato è quello che l'ingresso ha fatto tra i due frame e la fase di uscita coincide con quella d'ingresso, anche per il rumore. Con il frame in p + Hs ogni hop applica l'avanzamento dell'hop successivo: sui toni stazionari non cambia nulla, ma il contenuto non stazionario di H si rimescola (misurato: MIX − ingresso a −20 dB invece di −65 dB).
 - Menu `PV phase`:
   - **Standard**: propagazione per bin.
   - **Phase locked** (default): identity phase locking (Laroche-Dolson). Si trovano i picchi dello spettro; i bin nella regione di un picco mantengono la relazione di fase originale con il picco.
@@ -175,10 +176,11 @@ Streaming, a velocità variabile, robusto a freeze e scrub.
 - In reverse il grano può essere letto al contrario (menu `OLA reverse grains`, 7.10).
 - Menu `OLA jitter`: **Off**, **Low** (±N_ola/4), **High** (±N_ola). Offset casuale della posizione di lettura a ogni frame. Riduce la periodicità udibile a stretch elevati e in freeze. Default Low.
 - Nota: a α > 2 l'OLA ripete i transienti (flam) e rende granulari le code rumorose. È un comportamento atteso, documentato nel manuale.
+- Nota: i grani si incontrano con fasi arbitrarie, quindi un sinusoide puro in P non esce alla frequenza trasposta (a ρ = 2, 440 Hz escono a circa 815 Hz). Su rumore e transienti, che sono il contenuto di P e R, lo spettro si sposta del fattore ρ (verificato sul baricentro spettrale).
 
 ### 7.8 Allineamento
 
-Il PV ha latenza N_pv, l'OLA N_ola. Le uscite P e R vengono ritardate di `N_pv − N_ola` campioni (linea di ritardo preallocata) così che a S = 1x, Δ = 0 le tre componenti siano allineate e MIX ≈ originale.
+Ogni frame (PV) o grano (OLA) è centrato sulla testina e scritto a partire dal campione di uscita corrente, quindi il PV ha latenza N_pv/2 e l'OLA N_ola/2. Le uscite P e R vengono ritardate di `(N_pv − N_ola)/2` campioni (linea di ritardo preallocata) così che a S = 1x, Δ = 0 le tre componenti siano allineate e MIX ≈ originale ritardato di N_pv/2.
 
 ### 7.9 Costi realtime
 
@@ -404,7 +406,7 @@ Le opzioni di `Analysis` riavviano l'analisi. Le opzioni di `Stretch engine` ven
 9. Cambio di sample rate del motore durante la riproduzione: nessun crash, nuova analisi, riproduzione ripresa.
 10. REVERSE a S = 1x, PITCH = 0, `OLA reverse grains` On: MIX percettivamente equivalente all'originale rovesciato.
 11. Inversione di direzione durante la riproduzione: nessun click udibile.
-12. PITCH = +12 su un sinusoide a 440 Hz caricato da file: uscita H a 880 Hz (±1 Hz), durata invariata.
+12. PITCH = +12 su un sinusoide a 440 Hz caricato da file: uscita H a 880 Hz (±1 Hz), durata invariata. Su P e R: baricentro spettrale di un rumore risonante moltiplicato per ρ (±5%).
 13. PITCH poly con canali diversi (es. H +7, P −12): ogni uscita trasposta del proprio valore, POS invariato.
 
 ## 16. Dipendenze
