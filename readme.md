@@ -53,7 +53,7 @@ A collection of VCV Rack modules.
 | [spira](doc/spira.md) | Looper of grains: short circles loop off the input while it plays on, and each turn can shrink or grow, speed up or slow down, fade, darken, pluck or swell, so a circle becomes a spiral; inward spirals end in a pitch |
 | [venefica](doc/venefica.md) | A witch's instrument: an oscillator poured into a crushed PT2399 delay with filters inside its loop (Make Noise's Bruxa fed by the Strega Tones), an envelope normalled to every stage, and a scrying glass that shows a rune, a sigil or a seal of the Goetia for each state of the work |
 | [libella](doc/libella.md) | pellicula's expander: a stereo mix with each voice's pan latched at the hit, spread like pavo when unpatched, plus a poly end-of-cycle trigger or gate and a poly decay envelope |
-| [medulla](doc/medulla.md) | Records or loads up to a minute of audio and splits it into its tonal part and its noisy and percussive part, then plays the two back with their own stretch, direction and pitch |
+| [medulla](doc/medulla.md) | Records or loads up to a minute of audio and splits it into its tonal part and its noisy and percussive part, then plays the two back with their own stretch, direction and pitch; in BEAT mode the hits of a loop stay intact on the new tempo's grid and only the tails between them stretch, or ring out at their own length, with a clock to set the tempo |
 
 ## Tools
 

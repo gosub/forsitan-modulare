@@ -492,7 +492,7 @@
     {
       "slug": "medulla",
       "name": "medulla",
-      "description": "Splits a sound into its tonal and noisy parts and stretches them on their own.",
+      "description": "Splits a sound into tonal and noisy parts and stretches them; BEAT keeps a loop's hits intact.",
       "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/medulla.md",
       "tags": [
         "Sampler",
