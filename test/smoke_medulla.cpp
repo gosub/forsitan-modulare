@@ -13,7 +13,9 @@
 // MISSING; CLEAR empties; stems and a stretched render are written, the
 // render one loop pass long; a file over Max length is truncated; a sample
 // rate change resamples and reanalyses; a recording stops itself at Max
-// length; NaN stays out.
+// length; NaN stays out. BEAT: a recording's attacks and tempo are found, HIT
+// fires on every hit played, SENS redoes the hits without a new separation,
+// and a clock sets how long the loop lasts.
 
 #include "smoke_harness.hpp"
 #include "../src/medulla.cpp"
@@ -136,19 +138,26 @@ static void testRecord() {
     double ratio = rig.mix.rms() / (3.0 / std::sqrt(2.0));
     report("medulla", "playback_mix_rms_over_tone", ratio, rig.mix.nans == 0 && ratio > 0.8 && ratio < 1.3);
     report("medulla", "playback_h_rms", rig.h.rms(), rig.h.rms() > 1.5);
-    double p0 = rig.p.rms();
+    auto pEnergy = [&]() {
+        double e = 0.;
+        if (rig.m.active && rig.m.active->comps)
+            for (float v : rig.m.active->comps->p[0]) e += (double)v * v;
+        return e;
+    };
+    double p0 = pEnergy();
+    const Components* c0 = rig.m.active ? rig.m.active->comps.get() : nullptr;
 
-    // BIAS full right: after the debounce a new analysis moves energy to P
+    // BIAS full right: after the debounce a new separation moves energy to
+    // P. (Measured on the analysis, not at the output: a window of output
+    // sees a different part of the loop each time.)
     rig.m.params[Medulla::BIAS_PARAM].setValue(1.f);
     rig.run(0.2f);
     bool notYet = rig.m.reqAnalyze.load() == false && rig.m.workerState.load() == WS_IDLE;
     rig.settle();
-    rig.resetStats();
-    rig.run(2.f);
+    bool fresh = rig.m.active && rig.m.active->comps.get() != c0;
     report("medulla", "bias_waits_for_debounce", notYet, notYet);
-    // any change at all means a new analysis was swapped in (BIAS is a gentle
-    // control on a steady tone: P grows by a few percent)
-    report("medulla", "bias_1_p_rms_over_bias_0", rig.p.rms() / p0, rig.p.rms() > 1.01 * p0);
+    // BIAS is a gentle control on a steady tone: P grows by some percent
+    report("medulla", "bias_1_p_energy_over_bias_0", pEnergy() / p0, fresh && pEnergy() > 1.01 * p0);
 }
 
 static void testTooShort() {
@@ -349,5 +358,76 @@ static void testNan() {
     report("medulla", "nan_inputs_finite", rig.mix.nans, rig.mix.nans == 0);
 }
 
+static long risingEdges(Rig& rig, int output, float seconds) {
+    long n = 0;
+    bool high = false;
+    for (long i = 0; i < (long)(seconds * rig.sr); ++i) {
+        rig.tick(0.f);
+        bool h = rig.m.outputs[output].getVoltage() > 5.f;
+        if (h && !high) n++;
+        high = h;
+    }
+    return n;
+}
+
+static void testBeat() {
+    Rig rig;
+    record(rig, 2.f);   // a tone with a hit every 0.25 s
+    rig.settle();
+    size_t hits = rig.m.active ? rig.m.active->hits.size() : 0;
+    double bpm = rig.m.active ? rig.m.active->hits.bpm : 0.;
+    // eight hits, a ninth at the far end, and the recording's own start
+    report("medulla", "beat_hits_found", (double)hits, hits >= 8 && hits <= 10);
+    report("medulla", "beat_tempo_bpm", bpm, bpm > 0.);
+
+    rig.m.params[Medulla::MODE_PARAM].setValue(1.f);
+    rig.run(0.1f);
+    long n = risingEdges(rig, Medulla::HIT_OUTPUT, 2.f);
+    report("medulla", "beat_hit_out_per_loop", (double)n, n >= (long)hits - 1 && n <= (long)hits + 1);
+    rig.resetStats();
+    rig.run(1.f);
+    report("medulla", "beat_plays", rig.mix.rms(), rig.mix.nans == 0 && rig.mix.rms() > 1.0);
+
+    // SENS: new hits from the same components, no new separation
+    const Components* before = rig.m.active ? rig.m.active->comps.get() : nullptr;
+    const Analysis* oldA = rig.m.active;
+    rig.m.params[Medulla::SENS_PARAM].setValue(0.f);
+    rig.settle();
+    bool fast = rig.m.active && rig.m.active != oldA && rig.m.active->comps.get() == before;
+    report("medulla", "sens_redoes_hits_only", fast, fast);
+
+    // HIT in FREE: the H head passing the attacks
+    rig.m.params[Medulla::MODE_PARAM].setValue(0.f);
+    rig.m.params[Medulla::SENS_PARAM].setValue(0.5f);
+    rig.settle();
+    rig.run(0.1f);
+    long nf = risingEdges(rig, Medulla::HIT_OUTPUT, 2.f);
+    report("medulla", "free_hit_out_per_loop", (double)nf, nf >= (long)hits - 1 && nf <= (long)hits + 1);
+}
+
+static void testClock() {
+    Rig rig;
+    record(rig, 2.f);
+    rig.settle();
+    rig.m.params[Medulla::MODE_PARAM].setValue(1.f);
+    double bpm = rig.m.active ? rig.m.active->hits.bpm : 0.;
+    int beats = loopBeatsAt(bpm, 2.0);
+    // a 150 bpm clock, one pulse a beat: the loop lasts beats * 0.4 s
+    long period = (long)(0.4 * SR);
+    std::vector<long> eocs;
+    bool high = false;
+    for (long i = 0; i < (long)(12.0 * SR); ++i) {
+        connect(rig.m, Medulla::CLOCK_INPUT, (i % period) < 48 ? 10.f : 0.f);
+        rig.tick(0.f);
+        bool h = rig.m.outputs[Medulla::EOC_OUTPUT].getVoltage(0) > 5.f;
+        if (h && !high) eocs.push_back(i);
+        high = h;
+    }
+    double want = beats * 0.4 * SR, worst = 0.;
+    for (size_t j = 2; j < eocs.size(); ++j) worst = std::max(worst, std::fabs((eocs[j] - eocs[j - 1]) - want));
+    report("medulla", "clock_loop_length_error_ms", worst * 1000. / SR,
+           eocs.size() >= 4 && worst <= 0.002 * SR);
+}
+
 SMOKE_MAIN(testEmpty, testRecord, testTooShort, testGate, testSaveReload, testClear,
-           testExports, testTruncate, testMaxLength, testNan)
+           testExports, testTruncate, testMaxLength, testNan, testBeat, testClock)
