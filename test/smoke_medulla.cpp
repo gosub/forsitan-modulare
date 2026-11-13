@@ -451,41 +451,62 @@ static void testSlices() {
     int beats = h.beats > 0 ? h.beats : 4;
     report("medulla", "grid_slices", (double)h.size(), (int)h.size() == beats * 4);
 
-    // TRIG one-shot: silent until the trigger, the slot, silent again
+    // PLAY one-shot on a slot: silent until the trigger, the slot, silent again
+    rig.m.params[Medulla::PLAY_PARAM].setValue(1.f);
     rig.m.inputs[Medulla::TRIG_INPUT].channels = 1;
     rig.m.inputs[Medulla::SLOT_INPUT].channels = 1;
     connect(rig.m, Medulla::TRIG_INPUT, 0.f);
-    connect(rig.m, Medulla::SLOT_INPUT, 0.f);
+    // slot 3 by 1/12 V per slot, the knob at the loop
+    rig.m.slotSelect = 1;
+    connect(rig.m, Medulla::SLOT_INPUT, 3.f / 12.f);
+    // switched to one-shot while playing, the region plays out, then waits
+    rig.run(0.5f);
+    long n = (long)h.size();
+    long slotLen = (long)(rig.m.active->mat.length / n);
+    long picked = rig.m.engine.slotNow + 1;
     rig.resetStats();
     rig.run(0.2f);
     double before = rig.mix.peak;
-    long n = (long)h.size();
-    long slotLen = (long)(rig.m.active->mat.length / n);
-    // slot 3 by 1/12 V per slot
-    rig.m.slotSelect = 1;
-    connect(rig.m, Medulla::SLOT_INPUT, 3.f / 12.f);
     connect(rig.m, Medulla::TRIG_INPUT, 10.f);
     rig.tick(0.f);
     connect(rig.m, Medulla::TRIG_INPUT, 0.f);
-    long picked = rig.m.engine.beat.k;
     rig.resetStats();
     for (long i = 0; i < slotLen / 2; ++i) rig.tick(0.f);
     double during = rig.mix.rms();
+    bool lit = rig.m.lights[Medulla::TRIG_LIGHT].getBrightness() > 0.5f;
     rig.run(0.05f + (float)slotLen / SR);
     rig.resetStats();
     rig.run(0.1f);
     double after = rig.mix.peak;
-    report("medulla", "trig_silent_before", before, before == 0.f);
-    report("medulla", "trig_semitone_slot_3", (double)picked, picked == 3);
+    bool unlit = rig.m.lights[Medulla::TRIG_LIGHT].getBrightness() < 0.5f;
+    report("medulla", "oneshot_silent_before", before, before == 0.f);
+    report("medulla", "slot_semitone_3", (double)picked, picked == 3);
     report("medulla", "trig_plays_the_slot_rms", during, during > 0.3);
-    report("medulla", "trig_silent_after", after, after == 0.f);
-    // slot by 0..10 V across them: 5 V is the middle one
+    report("medulla", "trig_light_while_playing", lit && unlit, lit && unlit);
+    report("medulla", "oneshot_silent_after", after, after == 0.f);
+    // the button does what the jack does
+    rig.m.params[Medulla::TRIG_PARAM].setValue(1.f);
+    rig.tick(0.f);
+    rig.m.params[Medulla::TRIG_PARAM].setValue(0.f);
+    rig.resetStats();
+    for (long i = 0; i < slotLen / 2; ++i) rig.tick(0.f);
+    report("medulla", "trig_button_plays_rms", rig.mix.rms(), rig.mix.rms() > 0.3);
+    // slot by 0..10 V across the loop and the slots: 5 V is the middle step
     rig.m.slotSelect = 0;
     connect(rig.m, Medulla::SLOT_INPUT, 5.f);
-    connect(rig.m, Medulla::TRIG_INPUT, 10.f);
     rig.tick(0.f);
-    connect(rig.m, Medulla::TRIG_INPUT, 0.f);
-    report("medulla", "trig_spread_slot_middle", (double)rig.m.engine.beat.k, rig.m.engine.beat.k == n / 2);
+    long mid = (long)std::floor(0.5 * (n + 1));
+    report("medulla", "slot_spread_middle", (double)(rig.m.engine.slotNow + 1), rig.m.engine.slotNow + 1 == mid);
+    // the knob alone, as a click on the display sets it
+    rig.m.inputs[Medulla::SLOT_INPUT].channels = 0;
+    rig.m.params[Medulla::SLOT_PARAM].setValue(Medulla::slotValue(4, (int)n));
+    rig.tick(0.f);
+    long s4 = rig.m.engine.slotNow + 1;
+    report("medulla", "slot_knob_4", (double)s4, s4 == 4 &&
+           rig.m.engine.regS == rig.m.active->hits.onset[3] && rig.m.engine.regE == rig.m.active->hits.onset[4]);
+    rig.m.params[Medulla::SLOT_PARAM].setValue(0.f);
+    rig.tick(0.f);
+    report("medulla", "slot_knob_left_is_the_loop", (double)rig.m.engine.slotNow, rig.m.engine.slotNow == -1);
 }
 
 SMOKE_MAIN(testEmpty, testRecord, testTooShort, testGate, testSaveReload, testClear,

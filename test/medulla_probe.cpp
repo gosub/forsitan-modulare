@@ -364,7 +364,7 @@ struct Run {
     ~Run() { delete e; }
     Out tick() {
         Out o = e->process(c);
-        c.reset = false;
+        c.trig = false;
         return o;
     }
 };
@@ -571,7 +571,7 @@ static int cmdReverse() {
     b.analyse();
     Run run(b);
     run.c.dir[0] = run.c.dir[1] = -1;
-    run.c.reset = true;
+    run.c.trig = true;
     run.c.olaJitter = JITTER_OFF;
     std::vector<float> y(b.n);
     for (size_t i = 0; i < b.n; ++i) y[i] = mixL(run.tick());
@@ -691,7 +691,7 @@ static int cmdLoops() {
         Run run(b);
         run.c.loopStart = 0.25f;
         run.c.loopEnd = 0.75f;
-        run.c.reset = true;
+        run.c.trig = true;
         int eocs = 0;
         double lo = 1., hi = 0.;
         for (size_t i = 0; i < (size_t)(3.f * SR); ++i) {
@@ -701,44 +701,75 @@ static int cmdLoops() {
             hi = std::max(hi, (double)run.e->tr.pos[0] / n);
         }
         // a 1 s loop from its start: wraps at 1 s and 2 s, the third falls at 3 s
-        snprintf(what, sizeof what, "independent, loop 0.25..0.75, 3 s: %d wraps, head in %.3f..%.3f", eocs, lo, hi);
+        snprintf(what, sizeof what, "loop 0.25..0.75, 3 s: %d wraps, head in %.3f..%.3f", eocs, lo, hi);
         check(eocs == 2 && lo >= 0.25 && hi < 0.75, what);
     }
     {
         Run run(b);
-        run.c.loopMode = LOOP_SYNC_H;
-        run.c.alpha[COMP_H] = 2.f;
-        run.c.alpha[COMP_P] = 0.7f;
-        run.c.reset = true;
-        double pAtWrap = -1.;
-        for (size_t i = 0; i < (size_t)(4.5f * SR); ++i) {
+        run.c.play = PLAY_PINGPONG;
+        run.c.loopStart = 0.25f;
+        run.c.loopEnd = 0.75f;
+        run.c.trig = true;
+        int eocs = 0;
+        double lo = 1., hi = 0., at125 = 0.;
+        int dir125 = 0;
+        for (size_t i = 0; i < (size_t)(3.f * SR); ++i) {
             Out o = run.tick();
-            if (o.eoc[0]) pAtWrap = run.e->tr.pos[1];
+            eocs += o.eoc[0];
+            lo = std::min(lo, (double)run.e->tr.pos[0] / n);
+            hi = std::max(hi, (double)run.e->tr.pos[0] / n);
+            if (i == (size_t)(1.25f * SR)) {
+                at125 = run.e->tr.pos[0] / n;
+                dir125 = run.e->tr.dir[0];
+            }
         }
-        snprintf(what, sizeof what, "sync to H: P back at the start when H wraps (at %.1f)", pAtWrap);
-        check(pAtWrap == 0., what);
+        // turns at 1 s and 2 s; a quarter second after the first turn it is
+        // a quarter of the way back
+        snprintf(what, sizeof what, "ping-pong, 3 s: %d turns, head in %.3f..%.3f, at 1.25 s %.4f going %+d",
+                 eocs, lo, hi, at125, dir125);
+        check(eocs == 2 && lo >= 0.25 && hi < 0.75 && std::fabs(at125 - 0.625) < 1e-3 && dir125 < 0, what);
     }
     for (int hold = 0; hold <= 1; ++hold) {
         Run run(b);
-        run.c.loopMode = LOOP_ONESHOT;
+        run.c.play = PLAY_ONESHOT;
         run.c.oneShotHold = hold;
-        run.c.reset = true;
         int eocs = 0;
-        double level = 0.;
-        size_t len = (size_t)(3.f * SR);
+        double level = 0., waiting = 0.;
+        size_t len = (size_t)(3.5f * SR), at = (size_t)(0.5f * SR);
         for (size_t i = 0; i < len; ++i) {
+            run.c.trig = i == at;
             Out o = run.tick();
             eocs += o.eoc[0];
+            if (i < at) waiting = std::max(waiting, (double)std::fabs(o.comp[0][0]));
             if (i > len - (size_t)(0.2f * SR)) level = std::max(level, (double)std::fabs(o.comp[0][0]));
         }
-        snprintf(what, sizeof what, "one-shot %s: one end of cycle, then peak %.2f V", hold ? "hold   " : "silence", level);
-        check(eocs == 1 && (hold ? level > 1. : level == 0.), what);
+        snprintf(what, sizeof what, "one-shot %s: silent until the trigger (%.2g V), one end of cycle, then peak %.2f V",
+                 hold ? "hold   " : "silence", waiting, level);
+        check(waiting == 0. && eocs == 1 && (hold ? level > 1. : level == 0.), what);
+    }
+    {
+        // a one-shot set to the gate plays while it is held
+        Run run(b);
+        run.c.play = PLAY_ONESHOT;
+        run.c.gateMode = true;
+        size_t at = 4800, held = (size_t)(0.3f * SR), len = (size_t)(1.f * SR);
+        double during = 0., after = 0.;
+        for (size_t i = 0; i < len; ++i) {
+            run.c.trig = i == at;
+            run.c.gate = i >= at && i < at + held;
+            Out o = run.tick();
+            double v = std::fabs(o.comp[0][0]);
+            if (i > at + held / 2 && i < at + held) during = std::max(during, v);
+            if (i > at + held + (size_t)(0.01f * SR)) after = std::max(after, v);
+        }
+        snprintf(what, sizeof what, "one-shot on the gate: %.2f V while held, %.2g V 10 ms after", during, after);
+        check(during > 1. && after == 0., what);
     }
     {
         Run run(b);
-        run.c.loopMode = LOOP_ONESHOT;
+        run.c.play = PLAY_ONESHOT;
         for (int k = 0; k < COMP_COUNT; ++k) run.c.dir[k] = -1;
-        run.c.reset = true;
+        run.c.trig = true;
         Out o = run.tick();
         double start = run.e->tr.pos[0] / n;
         for (size_t i = 0; i < (size_t)(2.5f * SR); ++i) o = run.tick();
@@ -772,7 +803,7 @@ static BeatRun runBeat(const Bench& b, Controls c, size_t len) {
     Run run(b);
     run.c = c;
     run.c.mode = MODE_BEAT;
-    run.c.reset = true;
+    run.c.trig = true;
     BeatRun r;
     r.mix.resize(len);
     r.h.resize(len);
@@ -906,7 +937,7 @@ static int cmdBeat() {
         Run run(b);
         run.c.mode = MODE_BEAT;
         run.c.dir[0] = run.c.dir[1] = -1;
-        run.c.reset = true;
+        run.c.trig = true;
         long prevK = -1, ups = 0, downs = 0;
         for (size_t i = 0; i < b.n; ++i) {
             run.tick();
@@ -925,7 +956,7 @@ static int cmdBeat() {
     {
         Run run(b);
         run.c.mode = MODE_BEAT;
-        run.c.reset = true;
+        run.c.trig = true;
         size_t len = (size_t)(3.f * SR);
         std::vector<float> y(len);
         size_t at = (size_t)(b.hits.onset[1] + b.hits.length[1] + 0.02 * SR);
@@ -1016,15 +1047,17 @@ static int cmdSlices() {
         check(counted >= 20 && worst <= 1.0, what);
     }
 
-    // slots
+    // slots: the region is the slot; over the whole buffer the drum loop's
+    // slot 6 (index 5) is hit 5, since the buffer starts on a hit
     Bench b = drumBench();
-    long lead = (long)std::lround(kBeatLeadMs * 0.001 * SR);
-    for (int mode : { (int)TRIG_ONESHOT, (int)TRIG_GATE, (int)TRIG_THRU }) {
+    long chokeLen = (long)std::lround(kBeatChokeMs * 0.001 * SR);
+    long o5 = b.hits.onset[5], L5 = b.hits.onset[6] - o5, h5 = b.hits.length[5];
+    for (int play : { (int)PLAY_ONESHOT, -1, (int)PLAY_LOOP }) {
         Run run(b);
         run.c.mode = MODE_BEAT;
-        run.c.slotMode = true;
-        run.c.trigMode = mode;
-        run.c.slot = 5;   // the view's slot 5 is hit 5 (the loop starts on a hit)
+        run.c.play = play < 0 ? PLAY_ONESHOT : play;
+        run.c.gateMode = play < 0;
+        run.c.slot = 5;
         size_t len = (size_t)(1.5 * SR);
         std::vector<float> y(len);
         std::vector<long> hits;
@@ -1036,42 +1069,76 @@ static int cmdSlices() {
             y[i] = o.comp[0][0] + o.comp[1][0];
             if (o.hit) hits.push_back((long)i);
         }
+        // a loop is playing when the trigger comes: it chokes for 1 ms first
+        size_t from = at + (play == PLAY_LOOP ? chokeLen : 0);
         double before = 0.;
         for (size_t i = 0; i < at; ++i) before = std::max(before, (double)std::fabs(y[i]));
-        long o5 = b.hits.onset[5], L5 = b.hits.onset[6] - o5, h5 = b.hits.length[5];
-        // the hit: the input, from the trigger on
         double e = 0., ref = 0.;
-        size_t hitEnd = std::min((size_t)h5, mode == TRIG_GATE ? gateLen : (size_t)h5);
+        size_t hitEnd = std::min((size_t)h5, play < 0 ? gateLen : (size_t)h5);
         for (size_t u = 0; u + 1 < hitEnd; ++u) {
-            double d = y[at + u] - b.src[0][o5 + u];
+            double d = y[from + u] - b.src[0][o5 + u];
             e += d * d;
             ref += (double)b.src[0][o5 + u] * b.src[0][o5 + u];
         }
-        double after = 0.;
-        size_t quiet = at + (mode == TRIG_GATE ? gateLen + (size_t)(0.006 * SR) : (size_t)L5);
-        size_t until = mode == TRIG_THRU ? quiet : len;
-        for (size_t i = quiet; i < until; ++i) after = std::max(after, (double)std::fabs(y[i]));
-        const char* names[3] = { "one-shot", "gate    ", "thru    " };
-        if (mode == TRIG_THRU) {
-            bool next = false;
-            for (long t : hits) if (std::labs(t + 1 - (long)(at + L5)) <= 1) next = true;
-            snprintf(what, sizeof what, "%s: silent before (%.2g V), the hit is the input (%.1f dB), goes on into slot 6",
-                     names[mode], before, db(e / ref));
-            check(before == 0. && db(e / ref) < -60. && next, what);
+        if (play == PLAY_LOOP) {
+            bool again = false;
+            for (long t : hits) if (std::labs(t - (long)(from + L5)) <= 1) again = true;
+            snprintf(what, sizeof what, "loop on slot 6: the trigger starts it 1 ms later, the hit is the input (%.1f dB), it comes round after one slot",
+                     db(e / ref));
+            check(db(e / ref) < -60. && again, what);
         }
         else {
-            snprintf(what, sizeof what, "%s: silent before (%.2g V), the hit is the input (%.1f dB), silent after (%.2g V)",
-                     names[mode], before, db(e / ref), after);
+            double after = 0.;
+            size_t quiet = at + (play < 0 ? gateLen + (size_t)(0.006 * SR) : (size_t)L5);
+            for (size_t i = quiet; i < len; ++i) after = std::max(after, (double)std::fabs(y[i]));
+            snprintf(what, sizeof what, "%s on slot 6: silent before (%.2g V), the hit is the input (%.1f dB), silent after (%.2g V)",
+                     play < 0 ? "one-shot on the gate" : "one-shot", before, db(e / ref), after);
             check(before == 0. && db(e / ref) < -60. && after < 1e-4, what);
         }
-        (void)lead;
+    }
+    // FREE: the slot is the region (widened to one PV window if shorter)
+    {
+        Run run(b);
+        run.c.slot = 5;
+        run.c.trig = true;
+        double lo = 1e18, hi = 0.;
+        for (size_t i = 0; i < (size_t)(2. * SR); ++i) {
+            run.tick();
+            lo = std::min(lo, run.e->tr.pos[0]);
+            hi = std::max(hi, run.e->tr.pos[0]);
+        }
+        long wide = std::max(L5, (long)PhaseVocoder::kMaxN);
+        snprintf(what, sizeof what, "FREE on slot 6: the head stays in %.0f..%.0f (slot %ld..%ld, widened to %ld)",
+                 lo, hi, o5, o5 + L5, wide);
+        check(lo >= o5 - 1 && hi < o5 + wide, what);
+    }
+    // BEAT ping-pong: the segments in order, then back, each played forward
+    {
+        Controls c;
+        c.play = PLAY_PINGPONG;
+        size_t T = b.n;
+        BeatRun r = runBeat(b, c, (size_t)(2.2 * T));
+        long m = (long)b.hits.size();
+        long lastLen = (long)T - b.hits.onset[m - 1];
+        // turns at the end of the last segment, and again at the start of the first
+        bool turns = r.eocAt.size() >= 2 && std::labs(r.eocAt[0] + 1 - (long)T) <= 1 &&
+                     std::labs(r.eocAt[1] + 1 - (long)(2 * T - lastLen)) <= 1;
+        // after the first turn, the hits come in reverse order: segment m-2
+        // at T, then m-3 its length later
+        long t1 = (long)T, t2 = t1 + (b.hits.onset[m - 1] - b.hits.onset[m - 2]);
+        bool back1 = false, back2 = false;
+        for (long t : r.hitAt) {
+            if (std::labs(t + 1 - t1) <= 1) back1 = true;
+            if (std::labs(t + 1 - t2) <= 1) back2 = true;
+        }
+        snprintf(what, sizeof what, "BEAT ping-pong: turns at the ends (%zu), hits back in reverse order", r.eocAt.size());
+        check(turns && back1 && back2, what);
     }
     // a retrigger every 90 ms, cycling slots: no jump beyond the loop's own
     {
         Run run(b);
         run.c.mode = MODE_BEAT;
-        run.c.slotMode = true;
-        run.c.trigMode = TRIG_ONESHOT;
+        run.c.play = PLAY_ONESHOT;
         size_t len = (size_t)(3. * SR);
         double own = 0., worst = 0.;
         for (size_t i = 2; i < b.n; ++i)
@@ -1098,7 +1165,7 @@ static int cmdClock() {
     Run run(b);
     run.c.mode = MODE_BEAT;
     run.c.loopEnd = 0.5f;        // the first bar: 4 beats, 2.4 s
-    run.c.reset = true;
+    run.c.trig = true;
     ClockFollower clk;
     double loopSec = 0.5 * b.n / SR;
     int beats = loopBeatsAt(b.hits.bpm, loopSec);
@@ -1163,8 +1230,11 @@ static int cmdFuzz() {
             c.loopStart = u(rng);
             c.loopEnd = u(rng);
             c.scrub = u(rng) < 0.15f;
-            c.reset = u(rng) < 0.1f;
-            c.loopMode = (int)(u(rng) * 3) % 3;
+            c.trig = u(rng) < 0.1f;
+            c.gate = u(rng) < 0.5f;
+            c.gateMode = u(rng) < 0.3f;
+            c.slot = u(rng) < 0.3f ? (long)(u(rng) * 40) - 5 : -1;
+            c.play = (int)(u(rng) * 3) % 3;
             c.oneShotHold = u(rng) < 0.5f;
             c.reverseGrains = u(rng) < 0.5f;
             int pv[3] = { 2048, 4096, 8192 }, ola[3] = { 256, 512, 1024 };

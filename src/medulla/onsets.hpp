@@ -33,7 +33,7 @@ struct OnsetParams {
     float holdMs = 30.f;        // HOLD: no attack within this long of the last one
     float hitMaxMs = 60.f;      // HIT: the longest hit, ms
     int slice = SLICE_ONSETS;   // cut at the attacks, or on a grid
-    int gridDiv = 4;            // grid steps per beat (4 = sixteenths)
+    double gridDiv = 4.;        // grid steps per beat (4 = sixteenths, 0.25 = a bar of 4/4)
     float quant = 0.f;          // QUANT 0..1: attacks moved towards the grid
 };
 
@@ -264,9 +264,9 @@ inline void onsetTempo(const std::vector<float>& nov, int hop, float sr, long le
 // Everything: attacks, lengths, tempo.
 // The grid: the buffer's beats (four if no tempo was found) times gridDiv
 // steps, from the buffer's start.
-inline double gridStep(const Hits& h, long length, int gridDiv) {
+inline double gridStep(const Hits& h, long length, double gridDiv) {
     int beats = h.beats > 0 ? h.beats : 4;
-    return (double)length / (beats * std::max(1, gridDiv));
+    return (double)length / (beats * std::max(1. / 64., gridDiv));
 }
 
 // Each attack's place on the timeline: moved by quant towards the nearest
