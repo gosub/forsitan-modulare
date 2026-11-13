@@ -19,6 +19,13 @@
 //   ./medulla_probe onsets   a synthetic drum loop: every attack found within
 //                            2 ms, no false ones, the tempo within 1%, hits
 //                            that end before the next attack
+//   ./medulla_probe beat     BEAT on a drum loop: 1x is the input with no
+//                            latency, every attack on the scaled grid, hits
+//                            copied intact (with PITCH too), a natural tail
+//                            silent after its length, seams without clicks,
+//                            reverse plays the segments backwards, freeze
+//   ./medulla_probe clock    a 120 bpm clock on a 4-beat loop at 100 bpm:
+//                            the loop lasts 2 s and stays locked
 //   ./medulla_probe fuzz     random controls and events: finite and bounded
 //   ./medulla_probe cpu      ns per sample, stereo, per PV size
 //
@@ -301,6 +308,7 @@ struct Bench {
     int channels = 1;
     size_t n = 0;
     std::vector<float> src[2], h[2], p[2];
+    Hits hits;
     Material mat;
     void analyse(const HpssParams& prm = HpssParams()) {
         const float* in[2] = { src[0].data(), channels > 1 ? src[1].data() : nullptr };
@@ -324,6 +332,19 @@ struct Bench {
             mat.comp[COMP_H][c] = h[cc].data();
             mat.comp[COMP_P][c] = p[cc].data();
         }
+        mat.onset = hits.onset.empty() ? nullptr : hits.onset.data();
+        mat.hitLen = hits.length.empty() ? nullptr : hits.length.data();
+        mat.nHits = (long)hits.size();
+    }
+    // the hits, from the mid and P, as the worker finds them
+    void findAttacks(const OnsetParams& prm = OnsetParams()) {
+        std::vector<float> mid(n), pm(n);
+        for (size_t i = 0; i < n; ++i) {
+            mid[i] = channels > 1 ? 0.5f * (src[0][i] + src[1][i]) : src[0][i];
+            pm[i] = channels > 1 ? 0.5f * (p[0][i] + p[1][i]) : p[0][i];
+        }
+        hits = findHits(mid, pm, SR, prm);
+        view();
     }
 };
 
@@ -721,6 +742,249 @@ static int cmdLoops() {
     return failures ? 1 : 0;
 }
 
+// ---------------------------------------------------------------- beat
+
+static Bench drumBench(double bpm = 100.) {
+    Bench b;
+    DrumLoop d = drumLoop(bpm);
+    b.channels = 1;
+    b.n = d.x.size();
+    b.src[0] = d.x;
+    b.analyse();
+    b.findAttacks();
+    return b;
+}
+
+// Run BEAT for `len` samples from a reset; MIX, H and P left, and the
+// samples at which a hit was played.
+struct BeatRun {
+    std::vector<float> mix, h, p;
+    std::vector<long> hitAt;
+    std::vector<long> eocAt;
+};
+static BeatRun runBeat(const Bench& b, Controls c, size_t len) {
+    Run run(b);
+    run.c = c;
+    run.c.mode = MODE_BEAT;
+    run.c.reset = true;
+    BeatRun r;
+    r.mix.resize(len);
+    r.h.resize(len);
+    r.p.resize(len);
+    for (size_t i = 0; i < len; ++i) {
+        Out o = run.tick();
+        r.h[i] = o.comp[COMP_H][0];
+        r.p[i] = o.comp[COMP_P][0];
+        r.mix[i] = r.h[i] + r.p[i];
+        if (o.hit) r.hitAt.push_back((long)i);
+        if (o.eoc[0]) r.eocAt.push_back((long)i);
+    }
+    return r;
+}
+
+static int cmdBeat() {
+    printf("beat: a drum loop at 100 bpm\n");
+    Bench b = drumBench();
+    char what[200];
+    printf("  %zu hits, tempo %.2f bpm, %d beats\n", b.hits.size(), b.hits.bpm, b.hits.beats);
+
+    // 1x: the input itself, no latency
+    for (int tails : { (int)TAILS_BOTH, (int)TAILS_H, (int)TAILS_P }) {
+        Controls c;
+        c.tails = tails;
+        c.olaJitter = JITTER_OFF;
+        BeatRun r = runBeat(b, c, b.n - 2400);
+        double e = 0., ref = 0.;
+        for (size_t i = 0; i < r.mix.size(); ++i) {
+            double dd = r.mix[i] - b.src[0][i];
+            e += dd * dd;
+            ref += (double)b.src[0][i] * b.src[0][i];
+        }
+        const char* tn[3] = { "P", "H+P", "H" };
+        snprintf(what, sizeof what, "1x, tails %-3s: MIX - input (no delay) %.1f dB", tn[tails], db(e / ref));
+        check(db(e / ref) < -40., what);
+    }
+
+    // the grid, and the hits intact
+    for (double alpha : { 0.75, 1.5, 2.0 }) {
+        Controls c;
+        c.alpha[0] = c.alpha[1] = (float)alpha;
+        c.olaJitter = JITTER_OFF;
+        size_t len = (size_t)(b.n * alpha);
+        BeatRun r = runBeat(b, c, len);
+        // the hit played at sample i begins the next sample: compare i + 1
+        double worst = 0.;
+        size_t matched = 0;
+        for (size_t j = 0; j < b.hits.size(); ++j) {
+            double want = b.hits.onset[j] * alpha;
+            if (want >= len - 2) break;
+            double best = 1e9;
+            for (long t : r.hitAt) best = std::min(best, std::fabs((t + 1) - want));
+            // the hit at the loop start is played on the reset, at 0
+            if (b.hits.onset[j] == 0) best = 0.;
+            worst = std::max(worst, best);
+            matched++;
+        }
+        snprintf(what, sizeof what, "x%.2f: %zu attacks on the scaled grid, worst %.2f samples", alpha, matched, worst);
+        check(matched == b.hits.size() && worst <= 1.0, what);
+
+        if (alpha == 2.0) {
+            // inside every hit the output is the input, sample for sample
+            double e = 0., ref = 0.;
+            for (size_t j = 0; j < b.hits.size(); ++j) {
+                long t0 = b.hits.onset[j] * 2;
+                long l = b.hits.length[j];
+                for (long u = 0; u < l && t0 + u < (long)len; ++u) {
+                    double dd = r.mix[t0 + u] - b.src[0][b.hits.onset[j] + u];
+                    e += dd * dd;
+                    ref += (double)b.src[0][b.hits.onset[j] + u] * b.src[0][b.hits.onset[j] + u];
+                }
+            }
+            snprintf(what, sizeof what, "x2.00: inside the hits, output - input %.1f dB", db(e / ref));
+            check(db(e / ref) < -60., what);
+
+            // the same with PITCH +7: the hits are not transposed
+            Controls cp = c;
+            cp.rho[0] = cp.rho[1] = std::pow(2.f, 7.f / 12.f);
+            BeatRun rp = runBeat(b, cp, len);
+            double e2 = 0.;
+            for (size_t j = 0; j < b.hits.size(); ++j) {
+                long t0 = b.hits.onset[j] * 2;
+                for (long u = 0; u < b.hits.length[j] && t0 + u < (long)len; ++u) {
+                    double dd = rp.mix[t0 + u] - b.src[0][b.hits.onset[j] + u];
+                    e2 += dd * dd;
+                }
+            }
+            snprintf(what, sizeof what, "x2.00, PITCH +7: inside the hits, output - input %.1f dB", db(e2 / ref));
+            check(db(e2 / ref) < -60., what);
+        }
+    }
+
+    // natural P: after its own length, silence until the next hit's lead-in
+    {
+        Controls c;
+        c.alpha[0] = c.alpha[1] = 2.f;
+        c.tails = TAILS_H;
+        size_t len = b.n * 2;
+        BeatRun r = runBeat(b, c, len);
+        double worst = 0.;
+        long lead = (long)std::lround(kBeatLeadMs * 0.001 * SR);
+        for (size_t j = 0; j + 1 < b.hits.size(); ++j) {
+            long L = b.hits.onset[j + 1] - b.hits.onset[j];
+            long t0 = b.hits.onset[j] * 2;
+            for (long u = L; u < 2 * L - lead - 1; ++u) worst = std::max(worst, (double)std::fabs(r.p[t0 + u]));
+        }
+        snprintf(what, sizeof what, "x2, tails H: P after its natural length peaks at %.2g V", worst);
+        check(worst < 1e-6, what);
+    }
+
+    // seams: no jump in the second difference beyond the loop's own
+    {
+        double own = 0.;
+        for (size_t i = 2; i < b.n; ++i)
+            own = std::max(own, (double)std::fabs(b.src[0][i] - 2.f * b.src[0][i - 1] + b.src[0][i - 2]));
+        for (double alpha : { 0.75, 1.5 }) {
+            Controls c;
+            c.alpha[0] = c.alpha[1] = (float)alpha;
+            BeatRun r = runBeat(b, c, (size_t)(b.n * alpha));
+            double worst = 0.;
+            for (size_t i = 2; i < r.mix.size(); ++i)
+                worst = std::max(worst, (double)std::fabs(r.mix[i] - 2.f * r.mix[i - 1] + r.mix[i - 2]));
+            snprintf(what, sizeof what, "x%.2f: worst second difference %.2fx the loop's own", alpha, worst / own);
+            check(worst <= 2. * own, what);
+        }
+    }
+
+    // reverse: the segments in descending order, each played forwards
+    {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.dir[0] = run.c.dir[1] = -1;
+        run.c.reset = true;
+        long prevK = -1, ups = 0, downs = 0;
+        for (size_t i = 0; i < b.n; ++i) {
+            run.tick();
+            long k = run.e->beat.k;
+            if (prevK >= 0 && k != prevK) {
+                if (k < prevK) downs++;
+                else ups++;
+            }
+            prevK = k;
+        }
+        snprintf(what, sizeof what, "reverse: %ld steps down the segments, %ld up (the wrap)", downs, ups);
+        check(downs >= (long)b.hits.size() - 2 && ups <= 1, what);
+    }
+
+    // freeze inside a tail: steady, no clicks
+    {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.reset = true;
+        size_t len = (size_t)(3.f * SR);
+        std::vector<float> y(len);
+        size_t at = (size_t)(b.hits.onset[1] + b.hits.length[1] + 0.02 * SR);
+        for (size_t i = 0; i < len; ++i) {
+            run.c.freeze[0] = run.c.freeze[1] = i >= at;
+            Out o = run.tick();
+            y[i] = o.comp[0][0] + o.comp[1][0];
+        }
+        double own = 0., worst = 0.;
+        for (size_t i = 2; i < b.n; ++i)
+            own = std::max(own, (double)std::fabs(b.src[0][i] - 2.f * b.src[0][i - 1] + b.src[0][i - 2]));
+        for (size_t i = at + 2; i < len; ++i)
+            worst = std::max(worst, (double)std::fabs(y[i] - 2.f * y[i - 1] + y[i - 2]));
+        double e = 0.;
+        for (size_t i = len - (size_t)SR; i < len; ++i) e += (double)y[i] * y[i];
+        snprintf(what, sizeof what, "freeze in a tail: sounding (%.2f V rms), worst second difference %.2fx the loop's",
+                 std::sqrt(e / SR), worst / own);
+        check(e > 0. && worst <= own, what);
+    }
+    return failures ? 1 : 0;
+}
+
+static int cmdClock() {
+    printf("clock: 120 bpm on a 4-beat loop at 100 bpm\n");
+    Bench b = drumBench(100.);   // 8 beats
+    Run run(b);
+    run.c.mode = MODE_BEAT;
+    run.c.loopEnd = 0.5f;        // the first bar: 4 beats, 2.4 s
+    run.c.reset = true;
+    ClockFollower clk;
+    double loopSec = 0.5 * b.n / SR;
+    int beats = loopBeatsAt(b.hits.bpm, loopSec);
+    long period = (long)(0.5 * SR);   // 120 bpm, one pulse a beat
+    std::vector<long> eocs;
+    size_t len = (size_t)(20. * SR);
+    for (size_t i = 0; i < len; ++i) {
+        bool edge = (i % period) == 0;
+        bool pulse = clk.tick(edge, 1. / SR);
+        if (clk.active()) {
+            float a = (float)clockAlpha(beats, clk.period(), loopSec, 1.);
+            run.c.alpha[0] = run.c.alpha[1] = a;
+        }
+        // the first pulse after RESET is beat 1: a loop starts on 1, 5, 9...
+        if (pulse && (clk.pulses - 1) % beats == 0) run.e->resync(0.005 * SR, run.c);
+        Out o = run.tick();
+        if (o.eoc[0]) eocs.push_back((long)i);
+    }
+    char what[160];
+    double worst = 0.;
+    for (size_t j = 2; j < eocs.size(); ++j)
+        worst = std::max(worst, std::fabs((eocs[j] - eocs[j - 1]) - 2.0 * SR));
+    snprintf(what, sizeof what, "%d beats, %zu loops; each lasts 2.000 s within %.2f ms", beats,
+             eocs.size(), worst * 1000. / SR);
+    check(beats == 4 && eocs.size() >= 8 && worst <= 0.001 * SR, what);
+    // locked: every loop starts on a clock pulse that is a multiple of 4 beats
+    double off = 0.;
+    for (size_t j = 2; j < eocs.size(); ++j) {
+        long rem = (eocs[j] + 1) % (4 * period);   // the loop restarts the sample after its end
+        off = std::max(off, (double)std::min(rem, 4 * period - rem));
+    }
+    snprintf(what, sizeof what, "every loop starts within %.2f ms of a bar of the clock", off * 1000. / SR);
+    check(off <= 0.001 * SR, what);
+    return failures ? 1 : 0;
+}
+
 static int cmdFuzz() {
     printf("fuzz: random controls\n");
     Bench b;
@@ -730,6 +994,7 @@ static int cmdFuzz() {
     b.src[1] = mixture(b.n, 494.f, 2.f, 0.31f, 3.f, 0.4f, 32);
     HpssParams prm;
     b.analyse(prm);
+    b.findAttacks();
     std::mt19937 rng(77);
     std::uniform_real_distribution<float> u(0.f, 1.f);
     Run run(b);
@@ -758,6 +1023,8 @@ static int cmdFuzz() {
             c.stereoLinked = u(rng) < 0.5f;
             c.olaSize = ola[(int)(u(rng) * 3) % 3];
             c.olaJitter = (int)(u(rng) * 3) % 3;
+            c.mode = u(rng) < 0.5f ? MODE_BEAT : MODE_FREE;
+            c.tails = (int)(u(rng) * 3) % 3;
         }
         Out o = run.tick();
         for (int k = 0; k < COMP_COUNT; ++k)
@@ -798,6 +1065,20 @@ static int cmdCpu() {
         printf("  PV %d %s: %.0f ns/sample, %.2f%% of a core at 48 kHz%s\n", size,
                linked ? "linked" : "indep ", ns, ns * SR / 1e9 * 100., sink == 12345.f ? "!" : "");
     }
+    b.findAttacks();
+    {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.alpha[0] = run.c.alpha[1] = 1.7f;
+        size_t len = (size_t)(10.f * SR);
+        float sink = 0.f;
+        auto t0 = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < len; ++i) sink += mixL(run.tick());
+        double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        double ns = s * 1e9 / len;
+        printf("  BEAT, PV 4096 linked, %zu hits: %.0f ns/sample, %.2f%% of a core at 48 kHz%s\n", b.hits.size(),
+               ns, ns * SR / 1e9 * 100., sink == 12345.f ? "!" : "");
+    }
     return 0;
 }
 
@@ -813,8 +1094,10 @@ int main(int argc, char** argv) {
     if (cmd == "pitch") return cmdPitch();
     if (cmd == "loops") return cmdLoops();
     if (cmd == "onsets") return cmdOnsets();
+    if (cmd == "beat") return cmdBeat();
+    if (cmd == "clock") return cmdClock();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
-    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|onsets|fuzz|cpu\n");
+    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|onsets|beat|clock|fuzz|cpu\n");
     return 2;
 }

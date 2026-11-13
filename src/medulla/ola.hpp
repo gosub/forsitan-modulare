@@ -55,6 +55,7 @@ struct GrainOla {
     }
 
     int latency() const { return (N ? N : size) / 2; }
+    bool due() const { return counter == 0; }   // the next process() reads its position
 
     const float* winFor(int n) const { return n == 256 ? win256 : n == 1024 ? win1024 : win512; }
 

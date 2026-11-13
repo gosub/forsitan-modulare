@@ -1,0 +1,386 @@
+// beat.hpp - medulla's BEAT playback: hits copied on the scaled grid, tails
+// stretched or left natural. doc/design/medulla.md section 8 is the
+// specification; test/medulla_probe `beat` measures it.
+//
+// The loop is cut at every attack it holds. A segment runs from one attack
+// to the next; it opens with its hit (copied sample for sample) and goes on
+// with its tail. At stretch alpha a segment of L source samples lasts
+// L * alpha output samples, so every attack lands on the loop's grid scaled
+// by alpha, and the tail takes up the difference: its source is laid out
+// over what is left with the local factor (L * alpha - hit) / (L - hit).
+//
+// Playback is a cursor (segment k, output sample u within it). The player
+// does not synthesise: each sample it says, per component, how much of a
+// straight copy of the source to play and from where, how much of the
+// stretch engine (the phase vocoder for H, the overlap-add for P), and where
+// to feed each engine. Because the map is known ahead, the engines are fed
+// the position the map will reach half a window later, which is exactly
+// their latency: copies and engines meet on the same sample and nothing is
+// delayed.
+//
+// Seams: a hit fades into its tail over 3 ms after the hit ends; the last
+// 2 ms of every segment fade into a copy of what leads up to the next
+// segment's start, so the next hit starts from its own pre-roll. A natural
+// tail is a 1x copy that fades out over the 2 ms before the source reaches
+// the next attack. Since H + P is the input, a copy of both is the input itself.
+
+#pragma once
+
+#include "material.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace medulla {
+
+enum PlayMode { MODE_FREE = 0, MODE_BEAT };
+enum Tails { TAILS_P = 0, TAILS_BOTH, TAILS_H };   // which components' tails stretch
+
+const float kBeatLeadMs = 2.f;     // into the next segment
+const float kBeatHitFadeMs = 3.f;  // a hit into its tail
+const float kBeatFreezeMs = 5.f;   // into and out of a freeze
+
+// Catmull-Rom read of component c, channel ch, at a fractional position;
+// zero outside the buffer. Exact on whole samples.
+inline float beatRead(const Material& m, int c, int ch, double x) {
+    const float* d = m.comp[c][ch < m.channels ? ch : 0];
+    if (!d) return 0.f;
+    long i = (long)std::floor(x);
+    float t = (float)(x - i);
+    auto at = [&](long n) { return (n >= 0 && n < m.length) ? d[n] : 0.f; };
+    if (t == 0.f) return at(i);
+    float y0 = at(i - 1), y1 = at(i), y2 = at(i + 1), y3 = at(i + 2);
+    float a = -0.5f * y0 + 1.5f * y1 - 1.5f * y2 + 0.5f * y3;
+    float b = y0 - 2.5f * y1 + 2.f * y2 - 0.5f * y3;
+    float cc = -0.5f * y0 + 0.5f * y2;
+    return ((a * t + b) * t + cc) * t + y1;
+}
+
+// The loop's segments over the hits: a view, nothing stored per segment.
+struct BeatView {
+    const long* on = nullptr;
+    const long* len = nullptr;
+    long s = 0, e = 0;
+    long j0 = 0, j1 = 0;     // the hits with s <= onset < e
+    bool lead = true;        // a first segment from s to the first attack, with no hit
+
+    struct Seg {
+        long begin = 0, end = 0, hit = 0;
+        bool onset = false;
+    };
+
+    void build(const Material& m, long s_, long e_) {
+        on = m.onset;
+        len = m.hitLen;
+        s = s_;
+        e = e_;
+        if (!on || m.nHits <= 0) {
+            j0 = j1 = 0;
+            lead = true;
+            return;
+        }
+        j0 = (long)(std::lower_bound(on, on + m.nHits, s) - on);
+        j1 = (long)(std::lower_bound(on, on + m.nHits, e) - on);
+        lead = j0 == j1 || on[j0] > s;
+    }
+    long count() const { return (j1 - j0) + (lead ? 1 : 0); }
+
+    Seg seg(long k) const {
+        Seg g;
+        if (lead && k == 0) {
+            g.begin = s;
+            g.end = j0 < j1 ? on[j0] : e;
+            return g;
+        }
+        long j = j0 + k - (lead ? 1 : 0);
+        g.begin = on[j];
+        g.end = j + 1 < j1 ? on[j + 1] : e;
+        g.hit = std::min(len[j], g.end - g.begin);
+        g.onset = true;
+        return g;
+    }
+
+    // the segment holding source position x of the loop
+    long locate(double x) const {
+        if (j0 == j1) return 0;
+        long idx = (long)(std::upper_bound(on + j0, on + j1, (long)std::floor(x)) - on);
+        long j = idx - 1;
+        if (j < j0) return 0;
+        return j - j0 + (lead ? 1 : 0);
+    }
+};
+
+struct BeatInput {
+    double alpha = 1.;
+    int dir = 1;
+    bool freeze = false;
+    bool scrub = false;
+    double scrubFrac = 0.;
+    bool reset = false;
+    int loopMode = LOOP_INDEPENDENT;
+    bool oneShotHold = false;
+    bool stretch[COMP_COUNT] = { true, true };
+    long s = 0, e = 0;                // the loop, samples
+    long ahead[COMP_COUNT] = { 0, 0 };   // each engine's latency
+    bool due[COMP_COUNT] = { true, true };  // the engine reads its feed this sample
+};
+
+struct BeatFrame {
+    float copy[COMP_COUNT][2] = { { 0.f, 0.f }, { 0.f, 0.f } };
+    float engine[COMP_COUNT] = { 0.f, 0.f };   // weight of each stretch engine
+    double feed[COMP_COUNT] = { 0., 0. };      // where to feed it
+    bool hit = false;       // a segment with an attack begins
+    bool eoc = false;       // the loop came round
+    double frac = 0.;       // where the cursor is in the loop's output, 0..1
+    int dir = 1;
+};
+
+struct BeatPlayer {
+    BeatView view;
+    long k = 0;
+    double u = 0.;
+    int dir = 1;
+    bool ended = false;
+    bool primed = false;
+    long lastS = -1, lastE = -1;
+    const Material* lastMat = nullptr;
+    float freezeMix = 0.f, endGain = 1.f;
+    float sr = 48000.f;
+    long lead = 96, hitFade = 144;
+    float rampStep = 1.f / 240.f;
+
+    void setSampleRate(float rate) {
+        sr = rate;
+        lead = std::max(1L, (long)std::lround(kBeatLeadMs * 0.001f * rate));
+        hitFade = std::max(1L, (long)std::lround(kBeatHitFadeMs * 0.001f * rate));
+        rampStep = 1.f / std::max(1.f, kBeatFreezeMs * 0.001f * rate);
+    }
+
+    double outLen(long kk, double alpha) const {
+        BeatView::Seg g = view.seg(kk);
+        return (g.end - g.begin) * alpha;
+    }
+
+    // source position at output sample uu of segment kk
+    double source(long kk, double uu, double alpha) const {
+        BeatView::Seg g = view.seg(kk);
+        double L = (double)(g.end - g.begin);
+        double out = L * alpha;
+        double h = g.onset ? std::min((double)g.hit, out) : 0.;
+        double x;
+        if (uu < h) x = g.begin + uu;
+        else if (L - h <= 0. || out - h <= 0.) x = g.begin + h;
+        else x = g.begin + h + (uu - h) * (L - h) / (out - h);
+        return std::min(x, (double)g.end);
+    }
+
+    long next(long kk, int d) const {
+        long m = view.count();
+        if (m <= 0) return 0;
+        long n = kk + d;
+        if (n >= m) n = 0;
+        if (n < 0) n = m - 1;
+        return n;
+    }
+    long first(int d) const { return d >= 0 ? 0 : std::max(0L, view.count() - 1); }
+    bool atLast(long kk, int d) const { return d >= 0 ? kk == view.count() - 1 : kk == 0; }
+
+    // the source position `a` output samples ahead of the cursor
+    double sourceAhead(double a, const BeatInput& in) const {
+        long kk = k;
+        double uu = u + a;
+        long m = view.count();
+        for (long guard = 0; guard <= m + 1; ++guard) {
+            double o = outLen(kk, in.alpha);
+            if (uu < o) return source(kk, uu, in.alpha);
+            if (in.loopMode == LOOP_ONESHOT && atLast(kk, dir)) return source(kk, o, in.alpha);
+            uu -= o;
+            kk = next(kk, dir);
+        }
+        return source(kk, 0., in.alpha);
+    }
+
+    double frac(double alpha) const {
+        double total = (view.e - view.s) * alpha;
+        if (total <= 0.) return 0.;
+        BeatView::Seg g = view.seg(k);
+        return std::min(1., std::max(0., ((g.begin - view.s) * alpha + u) / total));
+    }
+
+    // put the cursor at a fraction of the loop
+    void place(double f, double alpha) {
+        f = std::min(1., std::max(0., f));
+        double x = view.s + f * (view.e - view.s);
+        k = view.locate(x);
+        BeatView::Seg g = view.seg(k);
+        u = std::max(0., (x - g.begin) * alpha);
+    }
+
+    void restart(int d) {
+        k = first(d);
+        u = 0.;
+        ended = false;
+    }
+
+    // A new material or loop: the cursor keeps its place in the loop.
+    void rebuild(const Material& m, const BeatInput& in, double keepFrac) {
+        view.build(m, in.s, in.e);
+        lastS = in.s;
+        lastE = in.e;
+        lastMat = &m;
+        if (!primed) {
+            dir = in.dir >= 0 ? 1 : -1;
+            restart(dir);
+            primed = true;
+        }
+        else {
+            place(keepFrac, in.alpha);
+        }
+    }
+
+    // Back to the loop's start, unless the cursor is already within tol
+    // output samples of it (the clock's resync).
+    void resync(double tol, double alpha) {
+        long s0 = first(dir);
+        if (k == s0 && u < tol) return;
+        if (atLast(k, dir) && outLen(k, alpha) - u < tol) return;
+        restart(dir);
+    }
+
+    BeatFrame tick(const Material& m, const BeatInput& in) {
+        BeatFrame f;
+        if (m.length <= 0 || in.e <= in.s) return f;
+        double keep = primed ? frac(in.alpha) : 0.;
+        if (&m != lastMat || in.s != lastS || in.e != lastE) rebuild(m, in, keep);
+        if (view.count() <= 0) return f;
+
+        int d = in.dir >= 0 ? 1 : -1;
+        long kBefore = k;
+        if (in.reset) {
+            dir = d;
+            restart(dir);
+            f.hit = view.seg(k).onset;
+        }
+        if (in.scrub) {
+            place(in.scrubFrac, in.alpha);
+            if (k != kBefore && view.seg(k).onset) f.hit = true;
+        }
+        if (!in.scrub && !ended) dir = d;
+
+        // what sounds at (k, u)
+        const double alpha = in.alpha;
+        BeatView::Seg g = view.seg(k);
+        double L = (double)(g.end - g.begin);
+        double out = L * alpha;
+        double hitEnd = g.onset ? std::min((double)g.hit, out) : 0.;
+        // copy weight: whole through the hit, fading over hitFade after it
+        float w = (float)std::min(1., std::max(0., 1. - (u - hitEnd) / hitFade));
+        // the last `lead` samples hand over to a copy of what leads up to the
+        // next segment's start (none past a one-shot's end)
+        bool hasNext = !(in.loopMode == LOOP_ONESHOT && atLast(k, dir));
+        BeatView::Seg gn = view.seg(next(k, dir));
+        float gEnd = hasNext ? (float)std::min(1., std::max(0., (out - u) / lead)) : 1.f;
+        // a natural tail fades out as the source reaches the next attack; it
+        // takes the lower of that and the segment's own end, so at 1x the
+        // two are one fade and the hand-over to the next copy is exact
+        float gNat = std::min(gEnd, (float)std::min(1., std::max(0., (L - u) / lead)));
+
+        for (int c = 0; c < COMP_COUNT; ++c) {
+            bool st = in.stretch[c];
+            for (int ch = 0; ch < 2; ++ch) {
+                float cur = beatRead(m, c, ch, g.begin + u);
+                float own = st ? w * cur * gEnd : gNat * cur;
+                float nxt = gEnd < 1.f ? beatRead(m, c, ch, gn.begin - (out - u)) : 0.f;
+                f.copy[c][ch] = own + nxt * (1.f - gEnd);
+            }
+            f.engine[c] = st ? (1.f - w) * gEnd : 0.f;
+        }
+
+        // freeze, and a one-shot that ran out: held, through the engines
+        bool hold = in.freeze || (ended && in.oneShotHold);
+        float target = hold ? 1.f : 0.f;
+        if (freezeMix < target) freezeMix = std::min(target, freezeMix + rampStep);
+        else if (freezeMix > target) freezeMix = std::max(target, freezeMix - rampStep);
+        float mute = (ended && !in.oneShotHold) ? 0.f : 1.f;
+        if (endGain < mute) endGain = std::min(mute, endGain + rampStep);
+        else if (endGain > mute) endGain = std::max(mute, endGain - rampStep);
+        double here = source(k, u, alpha);
+        for (int c = 0; c < COMP_COUNT; ++c) {
+            for (int ch = 0; ch < 2; ++ch) f.copy[c][ch] *= (1.f - freezeMix) * endGain;
+            f.engine[c] = (f.engine[c] * (1.f - freezeMix) + freezeMix) * endGain;
+            bool still = hold || in.scrub || freezeMix > 0.f;
+            if (in.due[c]) f.feed[c] = still ? here : sourceAhead((double)in.ahead[c], in);
+        }
+        f.frac = frac(alpha);
+        f.dir = dir;
+
+        // move on
+        if (!in.freeze && !in.scrub && !ended) {
+            u += 1.;
+            long m_ = view.count();
+            for (long guard = 0; guard <= m_ + 1; ++guard) {
+                double o = outLen(k, alpha);
+                if (u < o) break;
+                if (atLast(k, dir)) {
+                    f.eoc = true;
+                    if (in.loopMode == LOOP_ONESHOT) {
+                        ended = true;
+                        u = o;
+                        break;
+                    }
+                }
+                u -= o;
+                k = next(k, dir);
+                if (view.seg(k).onset) f.hit = true;
+            }
+        }
+        return f;
+    }
+};
+
+// The CLOCK input: the period from the mean of the last four intervals, and
+// a count of pulses since RESET. A clock is active while its last edge is
+// under 2 s old.
+struct ClockFollower {
+    double iv[4] = { 0., 0., 0., 0. };
+    int n = 0, idx = 0;
+    double since = 1e9;
+    long pulses = 0;
+
+    // true on a pulse
+    bool tick(bool edge, double dt) {
+        since += dt;
+        if (!edge) return false;
+        if (since < 2.0 && since > 1e-4) {
+            iv[idx] = since;
+            idx = (idx + 1) & 3;
+            n = std::min(n + 1, 4);
+        }
+        since = 0.;
+        pulses++;
+        return true;
+    }
+    bool active() const { return n > 0 && since < 2.0; }
+    double period() const {
+        if (n == 0) return 0.;
+        double s = 0.;
+        for (int i = 0; i < n; ++i) s += iv[i];
+        return s / n;
+    }
+    void resetCount() { pulses = 0; }
+};
+
+// The stretch a clock asks for: the loop's beats at the clock's tempo, times
+// a power of two. beatSec is one beat (the period times the pulses per beat).
+inline double clockAlpha(int loopBeats, double beatSec, double loopSec, double mult) {
+    if (loopSec <= 0. || beatSec <= 0.) return 1.;
+    return std::max(1, loopBeats) * beatSec / loopSec * mult;
+}
+
+// The beats in a loop of loopSec at the buffer's tempo (at least one).
+inline int loopBeatsAt(double bpm, double loopSec) {
+    if (bpm <= 0.) return 4;
+    return std::max(1, (int)std::lround(loopSec * bpm / 60.));
+}
+
+} // namespace medulla

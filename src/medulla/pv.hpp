@@ -125,6 +125,7 @@ struct PhaseVocoder {
     }
 
     int latency() const { return (N ? N : size) / 2; }
+    bool due() const { return counter == 0; }   // the next process() reads its position
 
     RealFft& fftFor(int n) { return n == 2048 ? fft2048 : n == 8192 ? fft8192 : fft4096; }
     const float* winFor(int n) { return n == 2048 ? win2048.p : n == 8192 ? win8192.p : win4096.p; }
