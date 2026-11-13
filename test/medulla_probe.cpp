@@ -16,6 +16,9 @@
 //                            a resonant noise's centroid by the same ratio;
 //                            per-component pitch leaves the heads alone
 //   ./medulla_probe loops    loop modes: wrap, sync to H, one-shot end
+//   ./medulla_probe onsets   a synthetic drum loop: every attack found within
+//                            2 ms, no false ones, the tempo within 1%, hits
+//                            that end before the next attack
 //   ./medulla_probe fuzz     random controls and events: finite and bounded
 //   ./medulla_probe cpu      ns per sample, stereo, per PV size
 //
@@ -23,6 +26,7 @@
 
 #include "../src/medulla/engine.hpp"
 #include "../src/medulla/hpss.hpp"
+#include "../src/medulla/onsets.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -168,6 +172,125 @@ static int cmdTime() {
         snprintf(what, sizeof what, "%s: %.2f s", cs.name, s);
         check(s < 5.0, what);
     }
+    return failures ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- drums
+
+// A synthetic drum loop on a 16th grid with known attacks: kicks with a long
+// tonal tail, snares of noise and tone, hats of short noise, some quiet.
+struct DrumLoop {
+    std::vector<float> x;
+    std::vector<long> truth;    // the sample each event starts on
+    double bpm = 100.;
+    int beats = 8;
+};
+
+static DrumLoop drumLoop(double bpm = 100., int bars = 2, unsigned seed = 9) {
+    DrumLoop d;
+    d.bpm = bpm;
+    d.beats = 4 * bars;
+    double step = 60. / bpm / 4. * SR;   // a sixteenth, samples
+    long n = (long)std::llround(step * 16 * bars);
+    d.x.assign(n, 0.f);
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> u(-1.f, 1.f);
+    //                 0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
+    const char* kick = "x.....x.x..x....";
+    const char* snr  = "....x.......x..x";
+    const char* hat  = "x.x.x.xxx.x.x.x.";
+    for (int bar = 0; bar < bars; ++bar)
+    for (int k = 0; k < 16; ++k) {
+        long t0 = (long)std::llround(step * (16 * bar + k));
+        bool any = false;
+        if (kick[k] == 'x') {
+            any = true;
+            double ph = 0.;
+            for (long i = 0; i < (long)(0.45 * SR) && t0 + i < n; ++i) {
+                double t = i / (double)SR;
+                double f = 50. + 70. * std::exp(-t / 0.03);
+                ph += 2. * M_PI * f / SR;
+                float click = i < (long)(0.002 * SR) ? 2.f * u(rng) : 0.f;
+                d.x[t0 + i] += 4.f * (float)(std::exp(-t / 0.18) * std::sin(ph)) + click;
+            }
+        }
+        if (snr[k] == 'x') {
+            any = true;
+            float amp = (k == 15) ? 1.2f : 3.f;   // a quieter one
+            for (long i = 0; i < (long)(0.25 * SR) && t0 + i < n; ++i) {
+                double t = i / (double)SR;
+                d.x[t0 + i] += amp * (float)(std::exp(-t / 0.05) * u(rng)
+                                             + 0.6 * std::exp(-t / 0.08) * std::sin(2. * M_PI * 190. * t));
+            }
+        }
+        if (hat[k] == 'x') {
+            any = true;
+            float amp = (k % 4 == 2) ? 0.6f : 1.f;
+            float prev = 0.f;
+            for (long i = 0; i < (long)(0.06 * SR) && t0 + i < n; ++i) {
+                double t = i / (double)SR;
+                float w = u(rng);
+                d.x[t0 + i] += amp * (float)std::exp(-t / 0.012) * (w - prev);
+                prev = w;
+            }
+        }
+        if (any) d.truth.push_back(t0);
+    }
+    return d;
+}
+
+static int cmdOnsets() {
+    printf("onsets: a synthetic drum loop\n");
+    for (double bpm : { 100., 128., 87. }) {
+        DrumLoop d = drumLoop(bpm);
+        std::vector<float> h[1], p[1];
+        const float* in[1] = { d.x.data() };
+        hpss(in, 1, d.x.size(), SR, HpssParams(), h, p);
+        Hits hits = findHits(d.x, p[0], SR, OnsetParams());
+        long pre = (long)std::lround(kOnsetPreRollMs * 0.001 * SR);
+        long tol = (long)std::lround(0.002 * SR);
+        int found = 0, worst = 0;
+        std::vector<bool> used(hits.size(), false);
+        for (long t : d.truth) {
+            long bestD = 1 << 30;
+            size_t bi = 0;
+            for (size_t i = 0; i < hits.size(); ++i) {
+                long dd = std::labs(hits.onset[i] + pre - t);
+                if (dd < bestD) { bestD = dd; bi = i; }
+            }
+            if (bestD <= tol && !used[bi]) { found++; used[bi] = true; worst = std::max(worst, (int)bestD); }
+        }
+        int extra = 0;
+        for (bool b : used) extra += !b;
+        char what[200];
+        snprintf(what, sizeof what, "%.0f bpm: %d of %d attacks within 2 ms (worst %.2f ms), %d false",
+                 bpm, found, (int)d.truth.size(), worst * 1000. / SR, extra);
+        check(found == (int)d.truth.size() && extra == 0, what);
+        snprintf(what, sizeof what, "%.0f bpm: tempo %.2f bpm, %d beats", bpm, hits.bpm, hits.beats);
+        check(std::fabs(hits.bpm / bpm - 1.) < 0.01 && hits.beats == d.beats, what);
+        bool ends = true;
+        long shortest = 1 << 30, longest = 0;
+        for (size_t i = 0; i < hits.size(); ++i) {
+            if (i + 1 < hits.size() && hits.onset[i] + hits.length[i] > hits.onset[i + 1]) ends = false;
+            shortest = std::min(shortest, hits.length[i]);
+            longest = std::max(longest, hits.length[i]);
+        }
+        snprintf(what, sizeof what, "%.0f bpm: hits %.1f..%.1f ms, each before the next attack",
+                 bpm, shortest * 1000. / SR, longest * 1000. / SR);
+        check(ends && longest <= (long)(0.0601 * SR), what);
+    }
+    // SENS: fewer attacks at 0, at least as many at 1
+    DrumLoop d = drumLoop(100.);
+    std::vector<float> h[1], p[1];
+    const float* in[1] = { d.x.data() };
+    hpss(in, 1, d.x.size(), SR, HpssParams(), h, p);
+    OnsetParams lo, hi;
+    lo.sens = 0.f;
+    hi.sens = 1.f;
+    size_t nlo = findHits(d.x, p[0], SR, lo).size(), nhi = findHits(d.x, p[0], SR, hi).size();
+    char what[120];
+    snprintf(what, sizeof what, "SENS 0 / 0.5 / 1: %zu / %zu / %zu attacks", nlo, d.truth.size(), nhi);
+    check(nlo < d.truth.size() && nhi >= d.truth.size(), what);
     return failures ? 1 : 0;
 }
 
@@ -689,8 +812,9 @@ int main(int argc, char** argv) {
     if (cmd == "reverse") return cmdReverse();
     if (cmd == "pitch") return cmdPitch();
     if (cmd == "loops") return cmdLoops();
+    if (cmd == "onsets") return cmdOnsets();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
-    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|fuzz|cpu\n");
+    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|onsets|fuzz|cpu\n");
     return 2;
 }
