@@ -51,8 +51,10 @@ venefica_probe: venefica_probe.cpp ../src/venefica/venefica.hpp ../src/venefica/
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 # HPSS reconstruction (H + P + R = input) over every mask mode, where a sine,
-# clicks and noise land, and the 60 s stereo analysis time. Drives the
-# headers alone; every command exits nonzero on a failed check.
+# clicks and noise land, the 60 s stereo analysis time; then playback: 1x
+# against the input, freeze, DELTA, reverse and its clicks, pitch, loop
+# modes, a fuzz and `cpu`. Drives the headers alone; every command but `cpu`
+# exits nonzero on a failed check.
 medulla_probe: medulla_probe.cpp $(wildcard ../src/medulla/*.hpp)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 

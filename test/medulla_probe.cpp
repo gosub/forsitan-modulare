@@ -6,9 +6,22 @@
 //   ./medulla_probe split    a sine lands in H, a click train in P, noise
 //                            spreads; margin > 1 fills R, BIAS moves energy
 //   ./medulla_probe time     60 s stereo at 48 kHz, N_a 4096 (< 5 s)
+//   ./medulla_probe identity at 1x, pitch 0, MIX against the input delayed
+//                            by the PV's latency (< -30 dB), per PV mode/size
+//   ./medulla_probe freeze   a frozen sine: level steady, no periodic clicks
+//   ./medulla_probe delta    DELTA +2 at 1x: H at half speed, P at double
+//   ./medulla_probe reverse  REVERSE at 1x: MIX's envelope is the input's
+//                            reversed; flipping direction makes no click
+//   ./medulla_probe pitch    +12 on a 440 Hz sine gives 880 Hz in H; P moves
+//                            a resonant noise's centroid by the same ratio;
+//                            per-component pitch leaves the heads alone
+//   ./medulla_probe loops    loop modes: wrap, sync to H, one-shot end
+//   ./medulla_probe fuzz     random controls and events: finite and bounded
+//   ./medulla_probe cpu      ns per sample, stereo, per PV size
 //
 // Every command exits nonzero on a failed check.
 
+#include "../src/medulla/engine.hpp"
 #include "../src/medulla/hpss.hpp"
 
 #include <chrono>
@@ -169,11 +182,531 @@ static int cmdTime() {
     return failures ? 1 : 0;
 }
 
+// ---------------------------------------------------------------- playback
+
+// A buffer and its components, owned here, viewed by a Material.
+struct Bench {
+    int channels = 1;
+    size_t n = 0;
+    std::vector<float> src[2], h[2], p[2], r[2];
+    Material mat;
+    void analyse(const HpssParams& prm = HpssParams()) {
+        const float* in[2] = { src[0].data(), channels > 1 ? src[1].data() : nullptr };
+        hpss(in, channels, n, SR, prm, h, p, r);
+        view();
+    }
+    // the components given directly, bypassing the analysis
+    void direct(const std::vector<float>& hh, const std::vector<float>& pp) {
+        n = hh.size();
+        channels = 1;
+        h[0] = hh; p[0] = pp; r[0].assign(n, 0.f);
+        src[0].resize(n);
+        for (size_t i = 0; i < n; ++i) src[0][i] = hh[i] + pp[i];
+        view();
+    }
+    void view() {
+        mat.channels = channels;
+        mat.length = (long)n;
+        for (int c = 0; c < 2; ++c) {
+            int cc = c < channels ? c : 0;
+            mat.comp[COMP_H][c] = h[cc].data();
+            mat.comp[COMP_P][c] = p[cc].data();
+            mat.comp[COMP_R][c] = r[cc].data();
+        }
+    }
+};
+
+struct Run {
+    Engine* e;
+    Controls c;
+    explicit Run(const Bench& b) : e(new Engine()) {
+        e->setSampleRate(SR);
+        e->setMaterial(&b.mat, c);
+    }
+    ~Run() { delete e; }
+    Out tick() {
+        Out o = e->process(c);
+        c.reset = false;
+        return o;
+    }
+};
+
+static float mixL(const Out& o) { return o.comp[0][0] + o.comp[1][0] + o.comp[2][0]; }
+
+static std::vector<float> sine(size_t n, float hz, float amp) {
+    std::vector<float> x(n);
+    for (size_t i = 0; i < n; ++i) x[i] = amp * (float)std::sin(2.0 * M_PI * hz * i / SR);
+    return x;
+}
+
+// frequency from upward zero crossings, interpolated, over x[a..b)
+static double zcFreq(const std::vector<float>& x, size_t a, size_t b) {
+    double first = -1., last = -1.;
+    int count = 0;
+    for (size_t i = a + 1; i < b; ++i) {
+        if (x[i - 1] < 0.f && x[i] >= 0.f) {
+            double t = (i - 1) + x[i - 1] / (double)(x[i - 1] - x[i]);
+            if (first < 0.) first = t;
+            else count++;
+            last = t;
+        }
+    }
+    return count > 0 ? count * SR / (last - first) : 0.;
+}
+
+// Noise through a two-pole resonator at hz: a pitched noise, for P and R.
+static std::vector<float> bandNoise(size_t n, float hz, float amp, unsigned seed) {
+    std::vector<float> x(n);
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> u(-1.f, 1.f);
+    double r = 0.995, c = 2. * r * std::cos(2. * M_PI * hz / SR), y1 = 0., y2 = 0.;
+    for (size_t i = 0; i < n; ++i) {
+        double y = u(rng) + c * y1 - r * r * y2;
+        y2 = y1; y1 = y;
+        x[i] = (float)y;
+    }
+    double e = 0.;
+    for (float v : x) e += (double)v * v;
+    float g = amp / (float)std::sqrt(e / n);
+    for (float& v : x) v *= g;
+    return x;
+}
+
+// The power-weighted mean frequency of x[a..b) between lo and hi Hz.
+static double centroid(const std::vector<float>& x, size_t a, size_t b, double lo, double hi) {
+    size_t n = b - a;
+    std::vector<double> w(n);
+    for (size_t i = 0; i < n; ++i) w[i] = x[a + i] * (0.5 - 0.5 * std::cos(2. * M_PI * i / n));
+    double num = 0., den = 0.;
+    for (double f = lo; f <= hi; f += 10.) {
+        double c = 2. * std::cos(2. * M_PI * f / SR), s1 = 0., s2 = 0.;
+        for (size_t i = 0; i < n; ++i) { double s0 = w[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+        double p = s1 * s1 + s2 * s2 - c * s1 * s2;
+        num += f * p;
+        den += p;
+    }
+    return den > 0. ? num / den : 0.;
+}
+
+static int cmdIdentity() {
+    printf("identity: MIX at 1x, pitch 0, against the delayed input\n");
+    Bench b;
+    b.channels = 2;
+    b.n = (size_t)(4.f * SR);
+    b.src[0] = mixture(b.n, 330.f, 3.f, 0.25f, 4.f, 0.3f, 11);
+    b.src[1] = mixture(b.n, 494.f, 2.f, 0.31f, 3.f, 0.4f, 12);
+    b.analyse();
+    const char* modes[2] = { "standard", "locked" };
+    for (int mode : { (int)PV_STANDARD, (int)PV_LOCKED })
+    for (int size : { 2048, 4096, 8192 })
+    for (int linked = 0; linked <= 1; ++linked) {
+        Run run(b);
+        run.c.pvPhase = mode;
+        run.c.pvSize = size;
+        run.c.stereoLinked = linked;
+        run.c.olaJitter = JITTER_OFF;
+        size_t len = (size_t)(3.f * SR);
+        std::vector<float> outL(len), outR(len);
+        for (size_t i = 0; i < len; ++i) {
+            Out o = run.tick();
+            outL[i] = mixL(o);
+            outR[i] = o.comp[0][1] + o.comp[1][1] + o.comp[2][1];
+        }
+        int lat = size / 2;
+        double eErr = 0., eRef = 0.;
+        for (size_t i = size * 2; i < len; ++i) {
+            for (int c = 0; c < 2; ++c) {
+                float ref = b.src[c][i - lat];
+                float d = (c ? outR[i] : outL[i]) - ref;
+                eErr += (double)d * d;
+                eRef += (double)ref * ref;
+            }
+        }
+        char what[160];
+        snprintf(what, sizeof what, "%-8s N=%d %s: MIX - input %.1f dB", modes[mode == PV_LOCKED],
+                 size, linked ? "linked" : "indep ", db(eErr / eRef));
+        check(db(eErr / eRef) < -30., what);
+    }
+    return failures ? 1 : 0;
+}
+
+// the largest second difference over x[a..b), against a clean sine's
+static double worstJerk(const std::vector<float>& x, size_t a, size_t b) {
+    double w = 0.;
+    for (size_t i = a + 2; i < b; ++i)
+        w = std::max(w, (double)std::fabs(x[i] - 2.f * x[i - 1] + x[i - 2]));
+    return w;
+}
+
+static int cmdFreeze() {
+    printf("freeze: a frozen sine\n");
+    Bench b;
+    b.direct(sine((size_t)(2.f * SR), 440.f, 5.f), std::vector<float>((size_t)(2.f * SR), 0.f));
+    double clean = 5. * std::pow(2. * M_PI * 440. / SR, 2.);
+    for (int mode : { (int)PV_STANDARD, (int)PV_LOCKED, (int)PV_RANDOM }) {
+        Run run(b);
+        run.c.pvPhase = mode;
+        size_t len = (size_t)(4.f * SR);
+        std::vector<float> y(len);
+        for (size_t i = 0; i < len; ++i) {
+            run.c.freeze[COMP_H] = i > (size_t)(0.5f * SR);
+            y[i] = run.tick().comp[0][0];
+        }
+        // level per 20 ms block over the frozen part
+        size_t a = (size_t)(1.0f * SR), blk = (size_t)(0.02f * SR);
+        double lo = 1e9, hi = 0.;
+        for (size_t i = a; i + blk <= len; i += blk) {
+            double e = 0.;
+            for (size_t j = 0; j < blk; ++j) e += (double)y[i + j] * y[i + j];
+            e = std::sqrt(e / blk);
+            lo = std::min(lo, e);
+            hi = std::max(hi, e);
+        }
+        double jerk = worstJerk(y, a, len) / clean;
+        double hz = zcFreq(y, a, len);
+        char what[200];
+        snprintf(what, sizeof what, "%s: level %.2f..%.2f V rms (%.2f dB), worst jerk %.2fx a clean sine's, %.2f Hz",
+                 mode == PV_STANDARD ? "standard" : mode == PV_LOCKED ? "locked  " : "random  ",
+                 lo, hi, 20. * std::log10(hi / std::max(lo, 1e-9)), jerk, hz);
+        bool ok = jerk < 1.5;
+        if (mode != PV_RANDOM) ok = ok && 20. * std::log10(hi / lo) < 1.0 && std::fabs(hz - 440.) < 1.;
+        check(ok, what);
+    }
+    return failures ? 1 : 0;
+}
+
+static int cmdDelta() {
+    printf("delta: DELTA +2 at 1x\n");
+    Bench b;
+    b.direct(sine((size_t)(20.f * SR), 220.f, 3.f), sine((size_t)(20.f * SR), 1000.f, 1.f));
+    Run run(b);
+    // alpha_H = S * 2^(+D/2), alpha_P = S * 2^(-D/2): D = +2 gives 2 and 0.5
+    run.c.alpha[COMP_H] = 2.f;
+    run.c.alpha[COMP_P] = run.c.alpha[COMP_R] = 0.5f;
+    size_t len = (size_t)(2.f * SR);
+    Out o0 = run.tick();
+    Out o;
+    for (size_t i = 1; i < len; ++i) o = run.tick();
+    double sec = len / SR, loopSec = b.n / SR;
+    double vh = (o.posFrac[0] - o0.posFrac[0]) * loopSec / sec;
+    double vp = (o.posFrac[1] - o0.posFrac[1]) * loopSec / sec;
+    char what[120];
+    snprintf(what, sizeof what, "H at %.3fx speed", vh);
+    check(std::fabs(vh - 0.5) < 0.01, what);
+    snprintf(what, sizeof what, "P at %.3fx speed", vp);
+    check(std::fabs(vp - 2.0) < 0.01, what);
+    return failures ? 1 : 0;
+}
+
+static std::vector<double> envelope(const std::vector<float>& x, size_t blk) {
+    std::vector<double> e;
+    for (size_t i = 0; i + blk <= x.size(); i += blk) {
+        double s = 0.;
+        for (size_t j = 0; j < blk; ++j) s += (double)x[i + j] * x[i + j];
+        e.push_back(std::sqrt(s / blk));
+    }
+    return e;
+}
+static double correlation(const std::vector<double>& a, const std::vector<double>& b) {
+    size_t n = std::min(a.size(), b.size());
+    double ma = 0., mb = 0.;
+    for (size_t i = 0; i < n; ++i) { ma += a[i]; mb += b[i]; }
+    ma /= n; mb /= n;
+    double sab = 0., saa = 0., sbb = 0.;
+    for (size_t i = 0; i < n; ++i) {
+        sab += (a[i] - ma) * (b[i] - mb);
+        saa += (a[i] - ma) * (a[i] - ma);
+        sbb += (b[i] - mb) * (b[i] - mb);
+    }
+    return sab / std::sqrt(saa * sbb + 1e-30);
+}
+
+static int cmdReverse() {
+    printf("reverse: REVERSE at 1x\n");
+    Bench b;
+    b.n = (size_t)(3.f * SR);
+    // a tone that swells and is cut, and hits: an envelope with a direction
+    b.src[0].resize(b.n);
+    std::vector<float> m = mixture(b.n, 0.f, 0.f, 0.4f, 5.f, 0.f, 21);
+    for (size_t i = 0; i < b.n; ++i) {
+        double t = std::fmod(i / SR, 1.0);
+        b.src[0][i] = (float)(3.0 * t * std::sin(2.0 * M_PI * 330.0 * i / SR)) + m[i];
+    }
+    b.analyse();
+    Run run(b);
+    run.c.dir[0] = run.c.dir[1] = run.c.dir[2] = -1;
+    run.c.reset = true;
+    run.c.olaJitter = JITTER_OFF;
+    std::vector<float> y(b.n);
+    for (size_t i = 0; i < b.n; ++i) y[i] = mixL(run.tick());
+    // output i plays the input at (n - i) + latency, roughly
+    std::vector<float> want(b.n, 0.f);
+    int lat = 2048;
+    for (size_t i = 0; i < b.n; ++i) {
+        long k = (long)b.n - 1 - (long)i + lat;
+        if (k >= 0 && k < (long)b.n) want[i] = b.src[0][k];
+    }
+    size_t blk = (size_t)(0.01f * SR);
+    double rho = correlation(envelope(y, blk), envelope(want, blk));
+    char what[160];
+    snprintf(what, sizeof what, "10 ms envelope against the input reversed: correlation %.3f", rho);
+    check(rho > 0.9, what);
+
+    // direction flips on a sine in every component: 0.35 s forward, 0.2 s
+    // back, so the head makes headway and never meets the buffer's start
+    Bench s;
+    s.direct(sine((size_t)(4.f * SR), 220.f, 3.f), sine((size_t)(4.f * SR), 220.f, 2.f));
+    for (int grains = 0; grains <= 1; ++grains) {
+        Run r2(s);
+        r2.c.reverseGrains = grains;
+        r2.c.olaJitter = JITTER_OFF;
+        size_t len = (size_t)(3.f * SR);
+        std::vector<float> z(len);
+        for (size_t i = 0; i < len; ++i) {
+            int d = std::fmod(i / SR, 0.55) < 0.35 ? 1 : -1;
+            for (int k = 0; k < 3; ++k) r2.c.dir[k] = d;
+            z[i] = mixL(r2.tick());
+        }
+        double clean = 5. * std::pow(2. * M_PI * 220. / SR, 2.);
+        double jerk = worstJerk(z, (size_t)(0.2f * SR), len) / clean;
+        snprintf(what, sizeof what, "direction flips, reversed grains %s: worst jerk %.2fx a clean sine's",
+                 grains ? "on " : "off", jerk);
+        check(jerk < 2.0, what);
+    }
+    return failures ? 1 : 0;
+}
+
+static int cmdPitch() {
+    printf("pitch\n");
+    size_t n = (size_t)(4.f * SR);
+    Bench b;
+    b.direct(sine(n, 440.f, 4.f), sine(n, 440.f, 2.f));
+    for (int mode : { (int)PV_STANDARD, (int)PV_LOCKED }) {
+        Run run(b);
+        run.c.pvPhase = mode;
+        run.c.olaJitter = JITTER_OFF;
+        for (int k = 0; k < 3; ++k) run.c.rho[k] = 2.f;
+        size_t len = (size_t)(3.f * SR);
+        std::vector<float> yh(len), yp(len);
+        Out o;
+        for (size_t i = 0; i < len; ++i) {
+            o = run.tick();
+            yh[i] = o.comp[0][0];
+            yp[i] = o.comp[1][0];
+        }
+        double fh = zcFreq(yh, (size_t)(0.5f * SR), len);
+        char what[160];
+        snprintf(what, sizeof what, "%s: +12 on 440 Hz, H at %.2f Hz", mode == PV_LOCKED ? "locked  " : "standard", fh);
+        check(std::fabs(fh - 880.) < 1., what);
+        if (mode == PV_LOCKED) {
+            snprintf(what, sizeof what, "         heads at 1x: H moved %.4f of the loop in %.1f s", o.posFrac[0], len / SR);
+            check(std::fabs(o.posFrac[0] - (len - 1) / (double)n) < 1e-3, what);
+        }
+    }
+    // P and R are noise and hits: what pitch moves there is the spectrum. A
+    // resonant noise at 1 kHz, its centroid against the input's
+    Bench nb;
+    nb.direct(std::vector<float>(n, 0.f), bandNoise(n, 1000.f, 2.f, 51));
+    double base = centroid(nb.p[0], (size_t)(0.5f * SR), (size_t)(1.5f * SR), 100., 8000.);
+    for (float semis : { 12.f, -12.f, 7.f }) {
+        Run run(nb);
+        float rho = std::pow(2.f, semis / 12.f);
+        for (int k = 0; k < 3; ++k) run.c.rho[k] = rho;
+        size_t len = (size_t)(2.f * SR);
+        std::vector<float> yp(len);
+        for (size_t i = 0; i < len; ++i) yp[i] = run.tick().comp[1][0];
+        double cp = centroid(yp, (size_t)(0.5f * SR), (size_t)(1.5f * SR), 100., 8000.);
+        char what[160];
+        snprintf(what, sizeof what, "P %+.0f on a 1 kHz resonant noise: centroid %.0f Hz -> %.0f Hz, x%.3f (want x%.3f)",
+                 semis, base, cp, cp / base, rho);
+        check(std::fabs(cp / base / rho - 1.) < 0.05, what);
+    }
+
+    // H +7, P -12
+    Run run(b);
+    run.c.rho[COMP_H] = std::pow(2.f, 7.f / 12.f);
+    run.c.rho[COMP_P] = run.c.rho[COMP_R] = 0.5f;
+    run.c.olaJitter = JITTER_OFF;
+    size_t len = (size_t)(3.f * SR);
+    std::vector<float> yh(len), yp(len);
+    Out o;
+    for (size_t i = 0; i < len; ++i) {
+        o = run.tick();
+        yh[i] = o.comp[0][0];
+        yp[i] = o.comp[1][0];
+    }
+    double fh = zcFreq(yh, (size_t)(0.5f * SR), len);
+    double wantH = 440. * std::pow(2., 7. / 12.);
+    char what[160];
+    snprintf(what, sizeof what, "H +7, P -12: H at %.2f Hz (want %.2f)", fh, wantH);
+    check(std::fabs(fh - wantH) < 1., what);
+    snprintf(what, sizeof what, "heads unmoved by pitch: H %.4f P %.4f", o.posFrac[0], o.posFrac[1]);
+    check(std::fabs(o.posFrac[0] - o.posFrac[1]) < 1e-6, what);
+    return failures ? 1 : 0;
+}
+
+static int cmdLoops() {
+    printf("loops\n");
+    Bench b;
+    size_t n = (size_t)(2.f * SR);
+    b.direct(sine(n, 220.f, 3.f), sine(n, 330.f, 1.f));
+    char what[160];
+    {
+        Run run(b);
+        run.c.loopStart = 0.25f;
+        run.c.loopEnd = 0.75f;
+        run.c.reset = true;
+        int eocs = 0;
+        double lo = 1., hi = 0.;
+        for (size_t i = 0; i < (size_t)(3.f * SR); ++i) {
+            Out o = run.tick();
+            eocs += o.eoc[0];
+            lo = std::min(lo, (double)run.e->tr.pos[0] / n);
+            hi = std::max(hi, (double)run.e->tr.pos[0] / n);
+        }
+        // a 1 s loop from its start: wraps at 1 s and 2 s, the third falls at 3 s
+        snprintf(what, sizeof what, "independent, loop 0.25..0.75, 3 s: %d wraps, head in %.3f..%.3f", eocs, lo, hi);
+        check(eocs == 2 && lo >= 0.25 && hi < 0.75, what);
+    }
+    {
+        Run run(b);
+        run.c.loopMode = LOOP_SYNC_H;
+        run.c.alpha[COMP_H] = 2.f;
+        run.c.alpha[COMP_P] = run.c.alpha[COMP_R] = 0.7f;
+        run.c.reset = true;
+        double pAtWrap = -1.;
+        for (size_t i = 0; i < (size_t)(4.5f * SR); ++i) {
+            Out o = run.tick();
+            if (o.eoc[0]) pAtWrap = run.e->tr.pos[1];
+        }
+        snprintf(what, sizeof what, "sync to H: P back at the start when H wraps (at %.1f)", pAtWrap);
+        check(pAtWrap == 0., what);
+    }
+    for (int hold = 0; hold <= 1; ++hold) {
+        Run run(b);
+        run.c.loopMode = LOOP_ONESHOT;
+        run.c.oneShotHold = hold;
+        run.c.reset = true;
+        int eocs = 0;
+        double level = 0.;
+        size_t len = (size_t)(3.f * SR);
+        for (size_t i = 0; i < len; ++i) {
+            Out o = run.tick();
+            eocs += o.eoc[0];
+            if (i > len - (size_t)(0.2f * SR)) level = std::max(level, (double)std::fabs(o.comp[0][0]));
+        }
+        snprintf(what, sizeof what, "one-shot %s: one end of cycle, then peak %.2f V", hold ? "hold   " : "silence", level);
+        check(eocs == 1 && (hold ? level > 1. : level == 0.), what);
+    }
+    {
+        Run run(b);
+        run.c.loopMode = LOOP_ONESHOT;
+        for (int k = 0; k < 3; ++k) run.c.dir[k] = -1;
+        run.c.reset = true;
+        Out o = run.tick();
+        double start = run.e->tr.pos[0] / n;
+        for (size_t i = 0; i < (size_t)(2.5f * SR); ++i) o = run.tick();
+        snprintf(what, sizeof what, "one-shot reverse: starts at %.3f, stops at %.3f", start, run.e->tr.pos[0] / n);
+        check(start > 0.999 && run.e->tr.pos[0] == 0., what);
+    }
+    return failures ? 1 : 0;
+}
+
+static int cmdFuzz() {
+    printf("fuzz: random controls\n");
+    Bench b;
+    b.channels = 2;
+    b.n = (size_t)(3.f * SR);
+    b.src[0] = mixture(b.n, 330.f, 3.f, 0.25f, 4.f, 0.3f, 31);
+    b.src[1] = mixture(b.n, 494.f, 2.f, 0.31f, 3.f, 0.4f, 32);
+    HpssParams prm;
+    prm.margin = 2.f;
+    b.analyse(prm);
+    std::mt19937 rng(77);
+    std::uniform_real_distribution<float> u(0.f, 1.f);
+    Run run(b);
+    double peak = 0.;
+    bool finite = true;
+    for (size_t i = 0; i < (size_t)(60.f * SR); ++i) {
+        if (i % 4800 == 0) {
+            Controls& c = run.c;
+            for (int k = 0; k < 3; ++k) {
+                c.alpha[k] = std::pow(2.f, -4.f + 10.f * u(rng));
+                c.dir[k] = u(rng) < 0.3f ? -1 : 1;
+                c.freeze[k] = u(rng) < 0.1f;
+                c.rho[k] = std::pow(2.f, -2.f + 4.f * u(rng));
+                c.scrubFrac[k] = u(rng);
+            }
+            c.loopStart = u(rng);
+            c.loopEnd = u(rng);
+            c.scrub = u(rng) < 0.15f;
+            c.reset = u(rng) < 0.1f;
+            c.loopMode = (int)(u(rng) * 3) % 3;
+            c.oneShotHold = u(rng) < 0.5f;
+            c.reverseGrains = u(rng) < 0.5f;
+            int pv[3] = { 2048, 4096, 8192 }, ola[3] = { 256, 512, 1024 };
+            c.pvSize = pv[(int)(u(rng) * 3) % 3];
+            c.pvPhase = (int)(u(rng) * 3) % 3;
+            c.stereoLinked = u(rng) < 0.5f;
+            c.olaSize = ola[(int)(u(rng) * 3) % 3];
+            c.olaJitter = (int)(u(rng) * 3) % 3;
+        }
+        Out o = run.tick();
+        for (int k = 0; k < 3; ++k)
+            for (int ch = 0; ch < 2; ++ch) {
+                float v = o.comp[k][ch];
+                if (!std::isfinite(v)) finite = false;
+                peak = std::max(peak, (double)std::fabs(v));
+            }
+    }
+    char what[120];
+    snprintf(what, sizeof what, "60 s: finite, peak %.2f V", peak);
+    check(finite && peak < 30., what);
+    return failures ? 1 : 0;
+}
+
+static int cmdCpu() {
+    printf("cpu: stereo, ns per sample\n");
+    Bench b;
+    b.channels = 2;
+    b.n = (size_t)(10.f * SR);
+    b.src[0] = mixture(b.n, 330.f, 3.f, 0.25f, 4.f, 0.3f, 41);
+    b.src[1] = mixture(b.n, 494.f, 2.f, 0.31f, 3.f, 0.4f, 42);
+    HpssParams prm;
+    prm.margin = 2.f;
+    b.analyse(prm);
+    for (int size : { 2048, 4096, 8192 })
+    for (int linked = 1; linked >= 0; --linked) {
+        Run run(b);
+        run.c.pvSize = size;
+        run.c.stereoLinked = linked;
+        run.c.rho[0] = 1.3f;
+        run.c.alpha[0] = 3.f;
+        size_t len = (size_t)(10.f * SR);
+        float sink = 0.f;
+        auto t0 = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < len; ++i) sink += mixL(run.tick());
+        double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        double ns = s * 1e9 / len;
+        printf("  PV %d %s: %.0f ns/sample, %.2f%% of a core at 48 kHz%s\n", size,
+               linked ? "linked" : "indep ", ns, ns * SR / 1e9 * 100., sink == 12345.f ? "!" : "");
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     std::string cmd = argc > 1 ? argv[1] : "";
     if (cmd == "recon") return cmdRecon();
     if (cmd == "split") return cmdSplit();
     if (cmd == "time") return cmdTime();
-    fprintf(stderr, "usage: medulla_probe recon|split|time\n");
+    if (cmd == "identity") return cmdIdentity();
+    if (cmd == "freeze") return cmdFreeze();
+    if (cmd == "delta") return cmdDelta();
+    if (cmd == "reverse") return cmdReverse();
+    if (cmd == "pitch") return cmdPitch();
+    if (cmd == "loops") return cmdLoops();
+    if (cmd == "fuzz") return cmdFuzz();
+    if (cmd == "cpu") return cmdCpu();
+    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|delta|reverse|pitch|loops|fuzz|cpu\n");
     return 2;
 }
