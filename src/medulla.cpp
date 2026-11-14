@@ -382,6 +382,7 @@ struct Medulla : Module {
     std::atomic<float> loopA{0.f}, loopB{1.f};
     std::atomic<int> slotIndex{0};   // 0 = the loop, n = slot n
     std::atomic<int> slotTotal{0};
+    std::atomic<bool> clickTrig{false};   // a click on the slot playing: start it again
 
     // SLOT: the loop at the left, then one step per slot; the slots change
     // with the analysis, so the knob is a fraction and says which it picks
@@ -1140,7 +1141,7 @@ struct Medulla : Module {
         // and a one-shot set to Gate plays while it is held
         trigTrigger.process(finite(inputs[TRIG_INPUT].getVoltage()), 0.1f, 1.f);
         bool high = trigTrigger.isHigh() || params[TRIG_PARAM].getValue() > 0.5f;
-        ctl.trig = high && !trigWasHigh;
+        ctl.trig = (high && !trigWasHigh) || clickTrig.exchange(false);
         trigWasHigh = high;
         ctl.gate = high;
         ctl.gateMode = trigGate;
@@ -1544,9 +1545,9 @@ struct MedullaDisplay : TransparentWidget {
         TransparentWidget::drawLayer(args, layer);
     }
 
-    // A click picks the slot under it as the region; a click on the slot
-    // already picked goes back to the loop. It turns the SLOT knob, so it
-    // can be undone like any knob.
+    // A click picks the slot under it as the region; it turns the SLOT
+    // knob, so it can be undone like any knob. A click on the slot already
+    // picked starts it again, as TRIG does; the knob full left is the loop.
     void onButton(const ButtonEvent& e) override {
         if (!module || e.action != GLFW_PRESS || e.button != GLFW_MOUSE_BUTTON_LEFT) return;
         if (!module->hasMaterial.load() || ov.starts.empty() || box.size.x <= 0.f) return;
@@ -1556,8 +1557,12 @@ struct MedullaDisplay : TransparentWidget {
         k = clamp(k, 1, n);   // slot k, counted from 1
         ParamQuantity* pq = module->paramQuantities[Medulla::SLOT_PARAM];
         float old = pq->getValue();
-        int now = Medulla::slotOf(old, n);
-        float v = now == k ? 0.f : Medulla::slotValue(k, n);
+        if (module->slotIndex.load() == k) {
+            module->clickTrig.store(true);
+            e.consume(this);
+            return;
+        }
+        float v = Medulla::slotValue(k, n);
         pq->setValue(v);
         history::ParamChange* h = new history::ParamChange;
         h->name = "pick slot";
