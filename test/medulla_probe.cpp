@@ -361,6 +361,7 @@ struct Run {
     Engine* e;
     Controls c;
     explicit Run(const Bench& b) : e(new Engine()) {
+        c.delayPos = false;   // POS as the head: the checks measure where it is (sync measures the delay)
         e->setSampleRate(SR);
         e->setMaterial(&b.mat, c);
     }
