@@ -85,6 +85,7 @@ struct Medulla : Module {
     bool olaReverseGrains = true;
     bool pitchQuantize = false;
     bool oneShotHold = false;
+    bool posAhead = false;      // FREE: POS out with the head, not delayed to the sound
     bool renderStems = false;
     int slotSelect = 0;         // SLOT CV: 0 = 0..10 V across the slots, 1 = 1/12 V per slot
     bool trigGate = false;      // TRIG: a trigger, or (one-shot) a gate held to play
@@ -350,6 +351,7 @@ struct Medulla : Module {
         olaReverseGrains = true;
         pitchQuantize = false;
         oneShotHold = false;
+        posAhead = false;
         renderStems = false;
         clockPpqn = 1;
         loopBeats = 0;
@@ -379,6 +381,7 @@ struct Medulla : Module {
         const char* jit[3] = { "off", "low", "high" };
         json_object_set_new(root, "olaJitter", json_string(jit[clamp(olaJitter, 0, 2)]));
         json_object_set_new(root, "oneShotEnd", json_string(oneShotHold ? "hold" : "silence"));
+        json_object_set_new(root, "posOut", json_string(posAhead ? "head" : "sound"));
         json_object_set_new(root, "olaReverseGrains", json_boolean(olaReverseGrains));
         json_object_set_new(root, "pitchQuantize", json_boolean(pitchQuantize));
         json_object_set_new(root, "freezeLatch", json_boolean(freezeLatch));
@@ -422,6 +425,7 @@ struct Medulla : Module {
         j = json_object_get(root, "olaJitter");
         olaJitter = strIs(j, "off") ? JITTER_OFF : strIs(j, "high") ? JITTER_HIGH : JITTER_LOW;
         oneShotHold = strIs(json_object_get(root, "oneShotEnd"), "hold");
+        posAhead = strIs(json_object_get(root, "posOut"), "head");
         olaReverseGrains = !(j = json_object_get(root, "olaReverseGrains")) || json_boolean_value(j);
         pitchQuantize = (j = json_object_get(root, "pitchQuantize")) && json_boolean_value(j);
         freezeLatch = (j = json_object_get(root, "freezeLatch")) && json_boolean_value(j);
@@ -486,6 +490,7 @@ struct Medulla : Module {
         if (ctl.scrub) ctl.scrubFrac = clamp(finite(inputs[POS_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
         ctl.play = clamp((int)std::round(params[PLAY_PARAM].getValue()), 0, 2);
         ctl.oneShotHold = oneShotHold;
+        ctl.delayPos = !posAhead;
         ctl.reverseGrains = olaReverseGrains;
         ctl.pvSize = pvSize;
         ctl.pvPhase = pvPhase;

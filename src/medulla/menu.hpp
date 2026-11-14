@@ -118,6 +118,9 @@ inline void appendMedullaMenu(Menu* menu, Medulla* m) {
         sub->addChild(createIndexSubmenuItem("One-shot end", {"Silence", "Hold"},
             [=]() { return m->oneShotHold ? 1 : 0; },
             [=](int i) { m->oneShotHold = i == 1; }));
+        sub->addChild(createIndexSubmenuItem("POS output (FREE)", {"With the sound", "With the head (ahead of the sound)"},
+            [=]() { return m->posAhead ? 1 : 0; },
+            [=](int i) { m->posAhead = i == 1; }));
         sub->addChild(createIndexSubmenuItem("TRIG input behaviour", {"Trigger", "Gate (one-shot plays while held)"},
             [=]() { return m->trigGate ? 1 : 0; },
             [=](int i) { m->trigGate = i == 1; }));

@@ -44,6 +44,7 @@ struct Controls {
     int play = PLAY_LOOP;
     bool oneShotHold = false;
     bool reverseGrains = true;
+    bool delayPos = true;       // FREE: POS out in step with the sound (else with the head)
     // stretch engine, applied at each one's next hop
     int pvSize = 4096;
     int pvPhase = PV_LOCKED;
@@ -81,12 +82,38 @@ struct DelayLine {
     }
 };
 
+// FREE's HIT, EOC and POS, delayed to come out with the sound they mark:
+// the PV trails the head by its latency.
+struct EventDelay {
+    static const int kSize = 8192;   // > the largest PV latency, 4096
+    static const int kMask = kSize - 1;
+    unsigned char flags[kSize];      // 1 hit, 2 eoc
+    float pos[kSize];
+    int w = 0;
+    EventDelay() { clear(); }
+    void clear() {
+        std::memset(flags, 0, sizeof flags);
+        std::memset(pos, 0, sizeof pos);
+        w = 0;
+    }
+    void process(bool& hit, bool& eoc, float& p, int delay, bool delayP) {
+        flags[w] = (hit ? 1 : 0) | (eoc ? 2 : 0);
+        pos[w] = p;
+        int rd = (w - delay) & kMask;
+        hit = flags[rd] & 1;
+        eoc = flags[rd] & 2;
+        if (delayP) p = pos[rd];
+        w = (w + 1) & kMask;
+    }
+};
+
 struct Engine {
     Transport tr;
     BeatPlayer beat;
     PhaseVocoder pv;
     GrainOla ola;              // P
     DelayLine delay;           // P
+    EventDelay events;         // FREE's HIT, EOC and POS
     const Material* mat = nullptr;
     float sampleRate = 48000.f;
     float endGain = 1.f;        // one-shot Silence fade
@@ -305,6 +332,7 @@ struct Engine {
             for (int ch = 0; ch < 2; ++ch) o.comp[k][ch] *= endGain * idleGain * modeGain;
         o.posFrac = (float)tr.frac();
         o.eoc = tr.eoc;
+        events.process(o.hit, o.eoc, o.posFrac, pv.latency(), c.delayPos);
         o.playing = !idle && !tr.ended;
         return o;
     }
@@ -355,6 +383,11 @@ struct Engine {
         tr.ended = beat.ended;
         o.hit = f.hit;
         o.playing = f.playing;
+        // BEAT has no latency: the events go out now, and the delay is kept
+        // fed with nothing, so none comes out twice on a switch back to FREE
+        bool none = false, none2 = false;
+        float p = o.posFrac;
+        events.process(none, none2, p, pv.latency(), false);
     }
 };
 

@@ -14,8 +14,11 @@
 //                            reversed; flipping direction makes no click
 //   ./medulla_probe pitch    +12 on a 440 Hz sine gives 880 Hz in H; P moves
 //                            a resonant noise's centroid by the same ratio;
-//                            per-component pitch leaves the heads alone
-//   ./medulla_probe loops    loop modes: wrap, sync to H, one-shot end
+//                            pitch leaves the head alone
+//   ./medulla_probe loops    PLAY: loop, ping-pong, one-shot, one-shot on the
+//                            gate
+//   ./medulla_probe sync     FREE: hit, eoc and pos in step with the sound,
+//                            not ahead of it by the PV's latency
 //   ./medulla_probe onsets   a synthetic drum loop: every attack found within
 //                            2 ms, no false ones, the tempo within 1%, hits
 //                            that end before the next attack
@@ -1204,6 +1207,64 @@ static int cmdSlices() {
     return failures ? 1 : 0;
 }
 
+// FREE trails its head by the PV's latency, so the HIT, EOC and POS outputs
+// are delayed by as much to come with what they mark. At 1x the output is the
+// input N_pv / 2 late, so each hit must come at its attack + N_pv / 2.
+static int cmdSync() {
+    printf("sync: FREE at 1x on a drum loop\n");
+    Bench b = drumBench();
+    char what[200];
+    for (int size : { 4096, 8192 })
+    for (bool delayPos : { true, false }) {
+        Run run(b);
+        run.c.pvSize = size;
+        run.c.delayPos = delayPos;
+        long L = size / 2, n = (long)b.n;
+        size_t len = (size_t)(n + n / 2);
+        std::vector<long> hits, eocs;
+        double posOff = 0.;
+        for (size_t i = 0; i < len; ++i) {
+            Out o = run.tick();
+            if (o.hit) hits.push_back((long)i);
+            if (o.eoc) eocs.push_back((long)i);
+            // where pos says the sound is, against where it is
+            if ((long)i > L + 100 && (long)i < n) {
+                long want = delayPos ? (long)i - L : (long)i;
+                double d = std::fabs((double)o.posFrac * n - (double)want);
+                posOff = std::max(posOff, std::min(d, (double)n - d));   // round the loop
+            }
+        }
+        // each attack heard at onset + L, the first time round and the
+        // second: the nearest hit trigger to it. The attack at 0 is not
+        // passed the first time (the head starts on it), only after the wrap.
+        double worst = 0.;
+        int counted = 0;
+        std::vector<long> heard;
+        for (long on : b.hits.onset) {
+            if (on > 0) heard.push_back(on + L);
+            heard.push_back(on + n + L);
+        }
+        for (long at : heard) {
+            if (at >= (long)len) continue;
+            double best = 1e9;
+            for (long t : hits) best = std::min(best, (double)std::labs(t - at));
+            worst = std::max(worst, best);
+            counted++;
+        }
+        bool eocOk = !eocs.empty() && std::labs(eocs[0] - (n + L - 1)) <= 1;
+        if (!delayPos) {
+            snprintf(what, sizeof what, "PV %d, pos ahead (menu): hits %.0f samples off the sound, eoc at %ld (want %ld), pos %.1f samples off the head",
+                     size, worst, eocs.empty() ? -1L : eocs[0], n + L - 1, posOff);
+        }
+        else {
+            snprintf(what, sizeof what, "PV %d: %d hits within %.0f samples of the sound, eoc at %ld (want %ld), pos within %.1f samples of the sound",
+                     size, counted, worst, eocs.empty() ? -1L : eocs[0], n + L - 1, posOff);
+        }
+        check(counted >= 20 && worst <= 1. && eocOk && posOff <= 2., what);
+    }
+    return failures ? 1 : 0;
+}
+
 static int cmdClock() {
     printf("clock: 120 bpm on a 4-beat loop at 100 bpm\n");
     Bench b = drumBench(100.);   // 8 beats
@@ -1360,8 +1421,9 @@ int main(int argc, char** argv) {
     if (cmd == "beat") return cmdBeat();
     if (cmd == "slices") return cmdSlices();
     if (cmd == "clock") return cmdClock();
+    if (cmd == "sync") return cmdSync();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
-    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|onsets|beat|slices|clock|fuzz|cpu\n");
+    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|sync|onsets|beat|slices|clock|fuzz|cpu\n");
     return 2;
 }
