@@ -2,9 +2,10 @@
 
 ![medulla](../img/medulla.png)
 
-**Takes a recording apart into its tonal core and its noisy rind, and plays
-the two back at their own speed, direction and pitch. In BEAT mode it
-stretches a drum loop without stretching its hits.**
+**Takes a recording apart into its tonal core and its noisy rind, each with
+the stretch engine that suits it, and plays them back stretched, reversed or
+transposed, with their own levels. In BEAT mode it stretches a drum loop
+without stretching its hits, and slices it.**
 
 *medulla* is Latin for "marrow, pith, the inmost part".
 
@@ -23,7 +24,7 @@ them (Driedger, Mueller and Ewert 2014).
 
 There are two ways to play the buffer back:
 
-- **FREE**: two playheads, one per part, at the stretch, direction and pitch
+- **FREE**: one playhead for both parts, at the stretch, direction and pitch
   you set. For anything.
 - **BEAT**: for rhythmic loops. The buffer is cut at every attack. Each hit
   comes out exactly as recorded, sample for sample, and lands where it
@@ -35,9 +36,9 @@ There are two ways to play the buffer back:
 
 | row | contents |
 |---|---|
-| top | the display: the buffer, H above the line in yellow, P below in blue, a tick for every hit found, the region playing, the heads with their direction, and a status line with the tempo found. Click it to pick a slot |
-| first | **rec** (button) and its **rec** jack, **clear**; the **free / beat** switch and the **tails** switch; the slices on trimpots (**sens**, **hold**, **hit**, **quant**, **div**) and the **onset / grid** switch |
-| second | **stretch**, loop **start** and **end**, **freeze** and **rev**, **pitch**, **slot**, **trig** (button), the **play** switch, the **hrmn** level trimpot with its CV |
+| top | the display: the buffer, H above the line in yellow, P below in blue, a tick for every hit found, the region playing, the head with its direction, and a status line with the tempo found. Click it to pick a slot, drag across it to pick a span |
+| first | **rec** (button) and its **rec** jack, **clear**; the **free / beat** switch and the **tails** switch; the slices on trimpots (**sens**, **hold**, **body**, **quant**, **div**) and the **onset / grid** switch |
+| second | **stretch**, the region's **start** and **len** and the **free / slots** switch, **freeze** and **rev**, **pitch**, **trig** (button), the **play** switch, the **hrmn** level trimpot with its CV |
 | third | under each knob or button its CV or gate input; **pos** under **play**, the **perc** level trimpot with its CV |
 | bottom | inputs **in L**, **in R** and **clock**, then the outputs **pos**, **eoc** and **hit**, **hrmn**, **perc** and **mix** as L / R pairs |
 
@@ -57,7 +58,7 @@ another sample rate is converted. Files are read as full scale = 5 V.
 When a recording ends, or a file is in, the display shows ANALYZING with a
 percentage. A minute of stereo takes about a second. Until the new analysis is
 ready the old buffer, if there is one, keeps playing; then the new one takes
-its place, the heads keeping their place in the loop.
+its place, the head keeping its place in the region.
 
 A buffer shorter than 0.17 s (8192 samples) is refused: TOO SHORT.
 
@@ -75,13 +76,19 @@ rather than played:
 | **Bias** | -1 to +1: below 0 more goes to H, above 0 more to P. A gentle control: on a steady tone it moves a few percent |
 | **sens** | 0 to 100%, default 50%: how sharp an attack must be to count as a hit. Low, only the clear hits; high, ghost notes too |
 | **hold** | 10 to 500 ms, default 30 ms: after a hit, no other within this long. Up, a flam or a rattle counts as one hit |
-| **hit** | 10 to 200 ms, default 60 ms: the longest a hit lasts. A hit ends when its noisy part has fallen 12 dB, or at this length, whichever is first |
+| **body** | 10 to 200 ms, default 60 ms: the longest a hit lasts, the part BEAT copies before the tail takes over. A hit ends when its noisy part has fallen 12 dB, or at this length, whichever is first |
 | **quant** | 0 to 100%: in BEAT, how far each hit is moved towards the grid. At 100% a loosely played loop plays tight; the hits are still cut where they were played |
 | **div** | the grid: 1 bar, 1/2, 1/4, 1/8, 1/16 (default) or 1/32, counted from the buffer's start on the tempo found. **quant** pulls towards it, and **onset / grid** can cut on it |
 | **onset / grid** | where the buffer is cut: at the hits found, or on the grid. On the grid **sens**, **hold** and **quant** do nothing |
 
 H + P always add up to the original. The trimpots and the switch only find the
 hits again, which takes a few milliseconds rather than a new separation.
+
+**Analysis > Freeze slices** in the menu keeps the cuts as they are: **sens**,
+**hold**, **body**, **quant**, **div** and **onset / grid** then do nothing,
+and a new separation of the same buffer (the sliders) keeps them too, so a
+sequence of slots stays put. A new recording or file is cut afresh. The
+display says SLICES FROZEN; let go, the cuts follow the knobs again.
 
 The display's status line shows the tempo found and the beats in the buffer
 (the tempo is rounded so the buffer holds whole beats).
@@ -91,15 +98,51 @@ The display's status line shows the tempo found and the beats in the buffer
 | control | function |
 |---|---|
 | **stretch** | 1/8x to 32x the original duration, with 1 V/oct CV: +1 V doubles the duration. Pitch does not change. With a **clock** patched, see below |
-| **start**, **end** | the loop, as a fraction of the buffer, each with 0-10 V CV added. Start past end swaps them. The loop is at least 0.17 s. With a slot picked (below) they do nothing |
-| **freeze** | holds the sound where it is. The button latches; the gate jack is polyphonic, channel 1 freezing H and 2 P, and a mono cable both |
-| **rev** | plays backwards. The button latches; the gate jack is polyphonic like **freeze**, and flips the button: with the button on, a high gate plays that part forwards |
-| **pos** | patched, the playback stops moving by itself and sits where the voltage puts it, 0 V the start of the region, 10 V its end: scrubbing. Polyphonic like **freeze**. How fast the voltage moves is the stretch, and which way it moves is the direction: **rev** has no effect while scrubbing |
+| **start**, **len** | where the region starts and how long it is, each with CV: as fractions of the buffer, or in slots with the switch on **slots** (see The region) |
+| **free / slots** | **start** and **len** in fractions of the buffer, or snapped to the slots |
+| **freeze** | holds the sound where it is. The button latches; the jack is a gate |
+| **rev** | plays backwards. The button latches; the gate jack flips the button: with the button on, a high gate plays forwards |
+| **pos** | patched, the playback stops moving by itself and sits where the voltage puts it, 0 V the start of the region, 10 V its end: scrubbing. How fast the voltage moves is the stretch, and which way it moves is the direction: **rev** has no effect while scrubbing |
+
+The jacks are mono: a polyphonic cable's channel 1 counts. H and P always play
+the same moment of the buffer, through one head.
 
 ### The region and how it plays
 
-What plays is the **region**: the loop between **start** and **end**, or a
-single slot (below). The **play** switch says how:
+What plays is the **region**, set by **start** and **len**:
+
+- on **free**, they are fractions of the buffer: **start** full left and
+  **len** full right is the whole buffer. A region running past the end is
+  cut short there, and it is never shorter than 0.17 s. In BEAT the start
+  lands on the nearest cut, so the region starts on a hit;
+- on **slots**, they count slots. Each piece of the buffer between two cuts
+  (the ticks on the display, or the grid) is a **slot**: **start** picks the
+  first, from slot 1 at the left to the last at the right, and **len** how
+  many, from 1 at the left to all of them at the right. **len** 1 plays one
+  slot alone. Past the last slot the region is cut short.
+
+The slots are cut over the whole buffer, so they stay where they are as the
+region moves. With **slots**, a new **start** while playing starts the region
+from it; **len**, or **start** on **free**, leaves the playback where it is.
+
+On the display a click picks the slot under it (**start** on it, **len** 1),
+and a drag picks the slots it crosses; on **free** a click picks the slot's
+span as fractions and a drag the stretch it covers. Both turn the knobs, so
+they undo like a knob move. A click on the region already playing starts it
+again, as **trig** does.
+
+The CVs add to the knobs. On **free** 10 V is the whole buffer. On **slots**
+they work one of two ways (**Playback > START / LEN input, snapped** in the
+menu):
+
+- **0..10 V across the slots**: 0 V is the knob's own slot, 10 V the last,
+  handy from a sequencer or an LFO;
+- **1/12 V per slot**: each semitone the next slot, handy from a keyboard.
+
+A sequencer sending **start** with **len** at 1 and a trigger together, with
+**play** on **once**, plays a sliced break back in any order.
+
+The **play** switch says how the region plays:
 
 | position | what it does |
 |---|---|
@@ -110,35 +153,31 @@ single slot (below). The **play** switch says how:
 **trig**, the button or its jack, starts the region again from its start (its
 end, in reverse); in **once** it is what plays it. In BEAT what is sounding
 crossfades over 2 ms into what leads up to the new start, so a slot picked
-while another plays starts without a click. **Playback > TRIG input behaviour** in the menu:
-Trigger, or Gate, where **once** plays only while the button or the jack is
-held. The light on **trig** is on while the region is playing.
+while another plays starts without a click. In FREE a start is heard half a
+PV window after the trigger (43 ms at the default 4096 and 48 kHz): the phase
+vocoder trails its head by that much. **Playback > TRIG input behaviour** in
+the menu: Trigger, or Gate, where **once** plays only while the button or the
+jack is held. The light on **trig** is on while the region is playing.
 
-### Slots
+### Retrigger (BEAT)
 
-Each piece of the buffer between two cuts (the ticks on the display, or the
-grid) is a **slot**. **slot** picks one: turned to the left it is off and the
-loop plays, then one step per slot. A slot picked is the region: playback
-stays in it, at the current stretch, pitch and tails, as if **start** and
-**end** had been set on its edges. Picking another while playing starts it
-from its start.
+A new start, from **trig** or a new slot, cuts what is playing by default.
+**Playback > Retrigger** in the menu:
 
-Click a slot on the display to pick it (the knob turns to it); click the slot
-playing to start it again, as **trig** does. The knob full left is the loop
-again. The **slot** CV adds to the knob, in one of two ways
-(**Playback > SLOT input** in the menu):
-
-- **0..10 V across the slots**: the knob's whole range, handy from a
-  sequencer or an LFO;
-- **1/12 V per slot**: each semitone the next slot, handy from a keyboard.
-
-A sequencer sending a slot and a trigger together, with **play** on
-**once**, plays a sliced break back in any order.
+- **Mode**: **Choke** (the default), or **Overlap**: what is playing goes on
+  while the region starts again, as a copy, as recorded. medulla has four
+  voices: the one playing the region and three copies, so up to three earlier
+  hits ring on under the new one. The copies are not stretched or
+  transposed; the stretched tails stay with the region's own voice.
+- **Voices full**, when the three copies are busy: **Steal the oldest** (the
+  default; it fades out in 2 ms), or **Ignore the new trigger**.
+- **Overlap end**: a copy stops **at the slot's end**, where its piece would
+  have ended at the current stretch (sped up, that is sooner than the
+  recording), or **when its tail ends**, at the piece's own length.
 
 ### FREE
 
-Each part has its own head, so with the polyphonic jacks H and P can freeze,
-reverse, scrub and transpose apart. Playing H backwards plays each moment's
+One head plays both parts through their engines. Playing H backwards plays each moment's
 spectrum backwards in time: notes swell up and stop instead of sounding and
 decaying, though each note is still a note. P is read backwards grain by
 grain, like a tape.
@@ -181,7 +220,6 @@ In BEAT:
   backwards, not the sound;
 - **freeze** holds the moment it is at, hit or tail;
 - **pos** scrubs through the new timeline;
-- one cursor plays both parts: on the polyphonic jacks, channel 1 counts.
 
 Sped up a long way, the gaps between hits can get shorter than the hits
 themselves; then the hits are cut short, with a fade, to keep the tempo.
@@ -190,14 +228,14 @@ A buffer with no attacks (a drone) plays in BEAT as one long tail, as in FREE.
 
 ## Clock
 
-Patch a clock into **clock** and the loop lasts its beats at the clock's
+Patch a clock into **clock** and the region lasts its beats at the clock's
 tempo: a 4-beat loop recorded at 100 bpm under a 120 bpm clock lasts 2 s. The
 beats come from the tempo medulla found (**Loop beats: Auto** in the menu) or
 are set in the menu. **stretch** becomes a multiplier in powers of two: at 1x
-(its default) the loop lasts exactly its beats, at 2x twice as long, at 1/2x
+(its default) the region lasts exactly its beats, at 2x twice as long, at 1/2x
 half; in between it snaps to the nearest.
 
-The loop restarts on beat 1 after a **trig**, and on every downbeat after
+The region restarts on beat 1 after a **trig**, and on every downbeat after
 that it is put back on time if it has drifted by more than 5 ms (with **play**
 on **loop**: a one-shot or a ping-pong keeps its own time). A clock that
 stops for 2 s hands the stretch back to the knob. Pulses per beat are in the
@@ -210,7 +248,7 @@ grid.
 
 | control | function |
 |---|---|
-| **pitch** | -24 to +24 semitones, with 1 V/oct CV. Polyphonic like **freeze**: patch two channels to send each part its own transposition |
+| **pitch** | -24 to +24 semitones, with 1 V/oct CV, the same for both parts |
 
 Pitch never changes speed, and nothing keeps the formants: an octave up is
 thin and toy-like, an octave down is large and dark. H moves its partials;
@@ -224,9 +262,15 @@ though a pure tone in P does not land exactly on the new pitch.
 | **hrmn**, **perc** | the level of each part in **mix**, 0 to 200%, each with 0-10 V CV added (10 V = +100%) |
 | **hrmn**, **perc** outputs | each part alone, L and R (the levels only set **mix**). A mono buffer comes out of both |
 | **mix** | the two parts summed by the level knobs |
-| **pos** | two channels: where the H and P heads are in the loop, 0-10 V |
-| **eoc** | two channels: a 1 ms trigger when each head wraps, turns round or reaches its end |
-| **hit** | a 1 ms trigger at every hit played: in BEAT as each hit starts, in FREE as the H head passes an attack |
+| **pos** | where the playback is in the region, 0-10 V |
+| **eoc** | a 1 ms trigger when the playback wraps, turns round or reaches its end |
+| **hit** | a 1 ms trigger at every hit played: in BEAT as each hit starts, in FREE as the head passes an attack |
+
+In FREE the sound trails the head by half a PV window, and **hit**, **eoc** and
+**pos** are delayed as much, so they come with what they mark. **Playback >
+POS output (FREE)** in the menu: With the sound (the default), or With the head,
+ahead of the sound, for driving another module's position without that
+delay. In BEAT nothing is delayed.
 
 ## The menu
 
@@ -234,14 +278,14 @@ though a pure tone in P does not land exactly on the new pitch.
 |---|---|
 | **Load audio...**, **Save buffer as...** | load a file, or write the buffer as a 32-bit float WAV |
 | **Export stems...** | H and P, unstretched, as `<name>_H.wav` and `<name>_P.wav` |
-| **Export stretched render...** | one pass of the loop at the knob settings, in the current mode (no CV, no freeze; with a clock, the stretch it gave at that moment), as `<name>_render.wav`; with **Include stretched stems**, each part too |
+| **Export stretched render...** | one pass of the region at the knob settings, in the current mode (no CV, no freeze; with a clock, the stretch it gave at that moment), as `<name>_render.wav`; with **Include stretched stems**, each part too |
 | **Clear buffer** | as the button |
 | **Max length** | 15, 30, 45 or 60 s, for the next recording or load |
 | **REC input** | Gate or Toggle |
 | **Normalize** | after a recording or a load, raise the peak to 5 V |
-| **Analysis** | the **H length**, **P length** and **Bias** sliders (see The analysis). **FFT size** 2048 / 4096 / 8192: larger separates tones better and smears time more. **Stereo mask** Linked (from the mid; the stereo image stays put) or Independent |
+| **Analysis** | the **H length**, **P length** and **Bias** sliders (see The analysis). **Freeze slices** keeps the cuts as they are. **FFT size** 2048 / 4096 / 8192: larger separates tones better and smears time more. **Stereo mask** Linked (from the mid; the stereo image stays put) or Independent |
 | **Stretch engine** | **PV window** 2048 / 4096 / 8192: larger is smoother on long stretches, smeared on attacks. **PV phase**: Phase locked (default, the cleanest), Standard (phasier), Random (every frame new phases: at 32x and 8192, a still cloud). **Stereo phase** Linked keeps the stereo image, Independent lets it wander. **OLA window** 256 / 512 / 1024 for P: shorter keeps hits sharp and tails grainy. **OLA jitter** Off / Low / High: scatters the grains, breaking up repetition at long stretches and in freeze. **OLA reverse grains** (FREE): On, backwards like a tape; Off, the order runs backwards but each grain forwards, so the hits stay recognizable. **Pitch quantize** to semitones |
-| **Playback** | **One-shot end**: Silence or Hold (keeps sounding the last moment). **TRIG input behaviour**: Trigger or Gate. **SLOT input**: 0..10 V across the slots or 1/12 V per slot |
+| **Playback** | **One-shot end**: Silence or Hold (keeps sounding the last moment). **Retrigger (BEAT)**: Mode Choke / Overlap, Voices full Steal the oldest / Ignore the new trigger, Overlap end at the slot's end / when its tail ends (see Retrigger). **POS output (FREE)**: With the sound or With the head. **TRIG input behaviour**: Trigger or Gate. **START / LEN input, snapped**: 0..10 V across the slots or 1/12 V per slot |
 | **Clock** | **Pulses per beat** 1 / 2 / 4 / 24. **Loop beats** Auto (from the tempo found) or 1 to 32 |
 
 ## Files and patches

@@ -8,7 +8,7 @@ Status: built 2026-11-13 on the `medulla` branch. The same day the residual comp
 
 A VCV Rack module, offline in its analysis and realtime in its playback. It records (mono/stereo) or loads an audio file of up to 60 s and separates it into a harmonic component (H) and a percussive/noisy component (P) by median-filtering HPSS. Two playback modes:
 
-- **FREE**: two heads, one per component, with time-stretch, direction and pitch: a phase vocoder for H, an overlap-add for P. Suits any material.
+- **FREE**: one head for both components, with time-stretch, direction and pitch: a phase vocoder for H, an overlap-add for P. Suits any material.
 - **BEAT**: for rhythmic loops. The buffer is cut at every attack; the hits come out copied sample for sample, each on the position it belongs at in the new tempo, and only the tails between one hit and the next take up the stretch. For each component you choose whether its tail is stretched (H by the phase vocoder, P by the overlap-add) or rings out naturally and is cut by the next hit. A CLOCK input can set the tempo.
 
 ## 2. References
@@ -30,7 +30,7 @@ IN L/R ──REC──┐
 FILE ──LOAD───┴─> original buffer ──(worker)── HPSS ──> H, P (original duration)
                                        └──── ATTACKS ──> hits, source bpm
                                                               │
-   STRETCH, CLOCK, REVERSE, FREEZE, POS, LOOP, MODE ──> heads / BEAT cursor
+   STRETCH, CLOCK, REVERSE, FREEZE, POS, START/LEN, MODE ──> head / BEAT cursor
                                                               │
                        PITCH, TAILS ──> PV(H)  OLA(P)  copy of the hits ──> outputs + MIX
 ```
@@ -51,7 +51,7 @@ Transitions:
 - REC start: EMPTY/READY → RECORDING.
 - REC stop or the maximum length reached: RECORDING → ANALYZING.
 - LOAD: any state but RECORDING → LOADING → ANALYZING. A LOAD during RECORDING is ignored.
-- An analysis parameter changed in READY: 500 ms debounce, then ANALYZING. An analysis in progress is cancelled and restarted. If only the slicing changed (SENS, HOLD, HIT, QUANT, the onset/grid switch, the grid), only the hits are recomputed (a few ms), on the same components.
+- An analysis parameter changed in READY: 500 ms debounce, then ANALYZING. An analysis in progress is cancelled and restarted. If only the slicing changed (SENS, HOLD, BODY, QUANT, the onset/grid switch, the grid), only the hits are recomputed (a few ms), on the same components; with `Freeze slices` on (menu `Analysis`) they are not recomputed at all, and a new separation of the same buffer keeps the hits it had. A new buffer is always cut afresh.
 - End of analysis: atomic swap of the buffers → READY. The heads keep their relative position (fraction of the loop).
 - CLEAR: → EMPTY.
 
@@ -92,7 +92,7 @@ Property: H + P = original by construction (measured −193 dB).
 
 ### 6.3 Progress, and parameters without CV
 
-The worker updates a `std::atomic<float> progress` (0..1) that the display reads. H LEN, P LEN, BIAS, SENS, HOLD, HIT, QUANT, DIV, the onset/grid switch and the menu's analysis options have no CV inputs: every change needs an offline analysis (of the hits only, for the slicing ones). The slicing ones are trimpots; H LEN, P LEN and BIAS, set once per sound, are sliders in the menu's `Analysis`.
+The worker updates a `std::atomic<float> progress` (0..1) that the display reads. H LEN, P LEN, BIAS, SENS, HOLD, BODY, QUANT, DIV, the onset/grid switch and the menu's analysis options have no CV inputs: every change needs an offline analysis (of the hits only, for the slicing ones). The slicing ones are trimpots; H LEN, P LEN and BIAS, set once per sound, are sliders in the menu's `Analysis`.
 
 ### 6.4 Stereo
 
@@ -108,7 +108,7 @@ Computed after the HPSS, on the mid of the original and on the P component.
 2. **Adaptive threshold**: moving median of the novelty over ±50 ms plus an offset δ. SENS (0..1, default 0.5) maps δ from 0.30 (few hits, only the sharp ones) to 0.02 (ghost notes too).
 3. **Peaks**: local maxima above the threshold, at least HOLD apart (10..500 ms, default 30 ms; the higher one wins). HOLD merges flams and rattles into one hit.
 4. **Position to the sample**: within ±4 hops of the point a quarter window after the peak's frame (where the Hann window rises fastest, so where the flux peaks for an attack), the point where the energy of the next millisecond most exceeds that of the last one, measured on the signal's first difference (on the raw signal a low tone under the hit, a kick's tail, swings the ratio with its own phase). The attack is moved 1 ms earlier (pre-roll) so the copied hit holds its whole front.
-5. **Hit length**: from the attack until the envelope of P (smoothed 5 ms) falls 12 dB below its local peak; at least 10 ms, at most HIT (10..200 ms, default 60 ms), never past the next attack minus 2 ms.
+5. **Hit length**: from the attack until the envelope of P (smoothed 5 ms) falls 12 dB below its local peak; at least 10 ms, at most BODY (10..200 ms, default 60 ms), never past the next attack minus 2 ms.
 6. **Source bpm**: from the autocorrelation of the novelty function over the whole buffer, peak between 60 and 180 bpm with a mild preference for 120, refined by parabolic interpolation. It gives the buffer's beat count, `beats = round(duration · bpm / 60)`, rounded to the nearest power of 2 if within 10%, and the bpm is restated from it. The display shows it.
 
 7. **Grid** (the onset/grid switch on grid): the buffer is cut on its beats (6) in steps of DIV (1 bar of four beats, 1/2, 1/4, 1/8, 1/16 default, 1/32), from its start; each grid line is a slice whose hit is whatever starts there (its length as in 5). SENS, HOLD and QUANT play no part.
@@ -120,7 +120,7 @@ Cost: one small STFT and a few linear scans, a few ms for a minute.
 
 ### 7.1 Heads
 
-Two heads, `pos_H` and `pos_P` (in samples, `double`). On every output sample a head moves by `d_k/α`, where α is the stretch factor (α > 1 = slower) and d_k ∈ {+1, −1} the direction (7.8).
+One head, `pos` (in samples, `double`), read by both engines, so H and P always play the same moment. On every output sample it moves by `d/α`, where α is the stretch factor (α > 1 = slower) and d ∈ {+1, −1} the direction (7.8). (Two heads, one per component, driven apart by polyphonic jacks, were dropped: they made a second set of meanings for every poly jack and a second arrow on the display, for little use.)
 
 ### 7.2 Stretch
 
@@ -129,22 +129,22 @@ Two heads, `pos_H` and `pos_P` (in samples, `double`). On every output sample a 
 
 ### 7.3 The region, PLAY and TRIG
 
-- The **region** is what plays: the loop between LOOP START and LOOP END, or a slot (8.7).
-- LOOP START and LOOP END: a fraction 0..1 of the buffer's duration, with CV (0..10 V → 0..1, added to the knob). If START > END, they are swapped. Shortest region in FREE: one PV window at the largest size (8192 samples); a shorter slot is widened from its start.
+- The **region** is what plays: START + LEN, as fractions of the buffer or, with SNAP on `slots`, a first slot and a number of slots (8.7). Every control means something in every setting: there is no second way of naming the region that leaves the first idle.
+- SNAP on `free`: START and LEN are fractions 0..1 of the buffer's duration, with CV (0..10 V → 0..1, added to the knob); the region is [START, START + LEN), cut short at the buffer's end. In BEAT, START lands on the nearest cut (a slot's start). Shortest region in FREE: one PV window at the largest size (8192 samples); a shorter one is widened from its start.
 - PLAY, a 3-position switch:
-  - **Loop** (default): each head wraps on its own.
-  - **One-shot**: waits for TRIG, plays the region once; each head stops at its end. What happens at the end, from the menu `One-shot end`: **Silence** (default) or **Hold** (freeze on the last frame). A stopped head waits for the next trigger.
-  - **Ping-pong**: each head turns round at either end, reflected so that no sample is skipped.
-- TRIG (button and jack, ORed): its rising edge sends every head to the start of its own direction. In BEAT what sounds crossfades over 2 ms (a raised cosine) into the source leading up to the new start, as one segment hands over to the next; in FREE the PV and OLA take the jump as they are. Menu `TRIG input behaviour`: **Trigger** (default) or **Gate**, where a one-shot plays only while TRIG is held (a 5 ms fade on release).
-- The PLAY switch replaced a `Loop mode` menu with Independent and Sync to H. Those only differed when the two heads ran at different directions or freezes from the polyphonic jacks; a ping-pong was the more useful third position.
+  - **Loop** (default): the head wraps.
+  - **One-shot**: waits for TRIG, plays the region once; the head stops at its end. What happens at the end, from the menu `One-shot end`: **Silence** (default) or **Hold** (freeze on the last frame). A stopped head waits for the next trigger.
+  - **Ping-pong**: the head turns round at either end, reflected so that no sample is skipped.
+- TRIG (button and jack, ORed): its rising edge sends the head to the start of its direction. In BEAT what sounds crossfades over 2 ms (a raised cosine) into the source leading up to the new start, as one segment hands over to the next; in FREE the PV and OLA take the jump as they are, and the new start is heard N_pv/2 after the trigger (the engines trail the head, 7.8; 43 ms at 4096 and 48 kHz). Starting a FREE region on time would mean copying its first N_pv/2 samples while the PV fills; left as it is, since FREE is the textural mode. Menu `TRIG input behaviour`: **Trigger** (default) or **Gate**, where a one-shot plays only while TRIG is held (a 5 ms fade on release).
+- The PLAY switch replaced a `Loop mode` menu with Independent and Sync to H. Those only differed when two heads ran at different directions or freezes from the polyphonic jacks; a ping-pong was the more useful third position.
 
 ### 7.4 Freeze
 
-FREEZE input, polyphonic: channel 1 → H, channel 2 → P; with a mono cable the gate holds both. Plus the FREEZE button (latching, ORed with the gate). Frozen, a head does not move; the engine keeps synthesising from the same position.
+FREEZE input (a gate; a poly cable's channel 1), ORed with the FREEZE button (latching). Frozen, the head does not move; the engines keep synthesising from the same position.
 
 ### 7.5 Scrub (POS)
 
-With the POS input patched the heads stop moving by themselves: the position is `LOOP START + V/10 · (LOOP END − LOOP START)`. Polyphonic: channels 1, 2 → H, P; mono → both. The effective stretch is how fast POS changes, the direction which way; REVERSE has no effect while scrubbing.
+With the POS input patched the head stops moving by itself: the position is `s + V/10 · (e − s)` over the region [s, e). The effective stretch is how fast POS changes, the direction which way; REVERSE has no effect while scrubbing.
 
 ### 7.6 Phase vocoder (H)
 
@@ -174,11 +174,12 @@ Streaming, at variable speed, robust to freeze and scrub.
 ### 7.8 Alignment, direction
 
 - Each frame (PV) or grain (OLA) is centred on the head and written starting at the current output sample: latency N_pv/2 and N_ola/2. P is delayed by `(N_pv − N_ola)/2` so that at 1x MIX ≈ the original delayed by N_pv/2.
-- REVERSE: a latching button and a polyphonic input (channels 1, 2 → H, P), XORed. A change of direction is immediate, with no reset of phase or overlap-add. In reverse the magnitudes of H follow the head backwards (slow attacks, abrupt endings); for P, menu `OLA reverse grains`: **On** (default, tape reversed) or **Off** (the sequence backwards, the grains forwards).
+- HIT, EOC and POS out are delayed by N_pv/2 too, so they come with the sound they mark (before, they led it by 43 ms). Menu `POS output (FREE)`: **With the sound** (default) or **With the head**, for driving another module's position without the delay. BEAT has no latency and delays nothing.
+- REVERSE: a latching button and a gate input, XORed. A change of direction is immediate, with no reset of phase or overlap-add. In reverse the magnitudes of H follow the head backwards (slow attacks, abrupt endings); for P, menu `OLA reverse grains`: **On** (default, tape reversed) or **Off** (the sequence backwards, the grains forwards).
 
 ### 7.9 Pitch shift
 
-- PITCH knob: −24..+24 semitones. PITCH input, polyphonic, 1 V/oct (channels 1, 2 → H, P). `ρ_k = 2^(PITCH/12 + V_k)`, clamped to [1/4, 4]. Menu `Pitch quantize`: **Off** / **Semitones**.
+- PITCH knob: −24..+24 semitones. PITCH input, 1 V/oct. `ρ = 2^(PITCH/12 + V)`, clamped to [1/4, 4], the same for both components. Menu `Pitch quantize`: **Off** / **Semitones**.
 - H: with Phase locked, peak shifting (each peak region moved whole to `round(ρ · k_peak)`, its phase advanced at ρ times the peak's frequency); with Standard and Random, bin scaling.
 - P: resampling the grain.
 - No formant preservation.
@@ -224,13 +225,14 @@ Example: TAILS on H with a drum loop slowed down: the ring of the toms and the k
 
 ### 8.5 The other controls in BEAT
 
-- **REVERSE**: the segments are played in reverse order, each segment forwards (hit, then tail). It reverses the rhythm, not the sound. With a polyphonic cable, channel 1 counts.
-- **FREEZE**: the cursor stops. Inside a stretched tail the PV and OLA hold that point; inside a hit or a natural tail the output goes over in 5 ms to the PV and OLA at the current position, and back to the copy on release. With a polyphonic cable, channel 1 counts.
-- **POS**: scrubbing through the map: the voltage gives a fraction of the loop's output, and from it the segment and u. With a polyphonic cable, channel 1 counts.
+- **REVERSE**: the segments are played in reverse order, each segment forwards (hit, then tail). It reverses the rhythm, not the sound.
+- **FREEZE**: the cursor stops. Inside a stretched tail the PV and OLA hold that point; inside a hit or a natural tail the output goes over in 5 ms to the PV and OLA at the current position, and back to the copy on release.
+- **POS**: scrubbing through the map: the voltage gives a fraction of the region's output, and from it the segment and u.
 - **PITCH**: only on the stretched tails (H in the PV, P in the OLA). The hits and the natural tails stay as they are.
 - **TRIG**: the cursor to the first segment (the last in reverse), after a 2 ms crossfade if something sounds: the old output fades out as the source leading up to the new start fades in, so the start lands on its own lead-in and not on silence (a straight cut on a held tone is a step; measured, 1200x the tone's own second difference, now below the loop's own seam); the engines are primed on the new start (8.4) so a stretched tail starts complete.
-- **EOC**: at every turn of the region (a wrap, a ping-pong's turn, a one-shot's end), on both channels.
-- **POS out**: the fraction of the loop's output, on both channels.
+- **Retrigger** (menu `Playback > Retrigger (BEAT)`): **Choke** (default) as above, or **Overlap**: at the start of the crossfade, what plays becomes a copy voice reading the source on from where the cursor was (`source(k, u)`), as recorded (neither stretched nor transposed), fading in as the cursor's output fades out. Three copy voices besides the cursor, four in all. `Overlap end`: **at the slot's end** (the voice stops after the output samples its segment had left at this stretch, `outLen(k) − u`, or at the segment's source end if sooner) or **when its tail ends** (at the segment's source end, its natural length). `Voices full`: **Steal the oldest** (default; it fades out over 2 ms in a fourth slot) or **Ignore the new trigger** (a new slot from START still moves the region). A one-shot on the gate releases its voices when TRIG is let go; leaving BEAT clears them.
+- **EOC**: at every turn of the region (a wrap, a ping-pong's turn, a one-shot's end).
+- **POS out**: the fraction of the region's output.
 
 ### 8.6 The HIT output
 
@@ -238,13 +240,14 @@ A 1 ms trigger at every hit played: in BEAT at the start of every segment that b
 
 ### 8.7 Slots
 
-The whole buffer, cut as in 6.5 (at the attacks, or on the grid), is a row of **slots**, the first starting at the buffer's start (before the first attack, if that is not at 0). A slot picked is the region (7.3), in both modes; START and END do nothing meanwhile. The slots are cut over the whole buffer, not over the loop, so a slot never depends on where START and END are.
+The whole buffer, cut as in 6.5 (at the attacks, or on the grid), is a row of **slots**, the first starting at the buffer's start (before the first attack, if that is not at 0). The slots are cut over the whole buffer, so a slot never depends on the region.
 
-- **SLOT** knob: 0..1 split in n + 1 equal steps, the first the loop, then one per slot (`floor(v · (n + 1))`). The number of slots changes with the analysis, so the knob's value is a fraction and its tooltip says which slot it picks ("3 of 16").
-- **SLOT** CV, by the menu `SLOT input`: **0..10 V across the slots** (default; added to the knob as `V/10`) or **1/12 V per slot** (`round(V · 12)` steps added to the knob's step). Clamped to the slots there are.
-- **Click on the display**: picks the slot under the pointer by turning the knob to the middle of its step (undoable as a knob move); a click on the slot playing starts it again, as TRIG does (it used to go back to the loop, which read as picking several slots at once). The knob full left is the loop.
-- A new slot while playing starts from its start, as a trigger does; while a one-shot waits, it only sets the region.
-- The slot plays at the current stretch, pitch and TAILS. HIT fires as it starts.
+- With SNAP on `slots`, START picks the first slot of the region and LEN how many: START's 0..1 is split in n equal steps (`floor(v · n)`, slot 1 at the left), LEN's too (1 slot at the left, n at the right). The region runs from the first slot's start to the last one's end, cut short past the last slot. The number of slots changes with the analysis, so the knobs' values are fractions and their tooltips say what they pick ("slot 3 of 16", "2 slots").
+- The CVs, by the menu `START / LEN input, snapped`: **0..10 V across the slots** (default; added to the knob as `V/10`, so 0 V is the knob's own slot and slot 1 with the knob full left) or **1/12 V per slot** (`round(V · 12)` steps added to the knob's step). Clamped to the slots there are. The loop is no longer inside the CV's range: before, the SLOT knob's first step was "the loop", so a sequencer's 0 V played the whole buffer.
+- **Click on the display**: picks the slot under the pointer (START on it, LEN one slot; with SNAP on `free`, its span as fractions); a **drag** picks the slots it crosses (with `free`, the stretch it covers). It turns the knobs, undone as one action. A click on the region already playing starts it again, as TRIG does.
+- With SNAP on `slots`, a new first slot while playing starts the region from it, as a trigger does; while a one-shot waits, it only sets the region. LEN, or START on `free`, leaves the cursor where it is in the region.
+- The region plays at the current stretch, pitch and TAILS. HIT fires as a slot starts.
+- This replaced a SLOT knob that picked one slot as the region while START and END sat idle, and whose first step was the loop: two controls for one thing, one of them always dead.
 
 ## 9. CLOCK
 
@@ -260,6 +263,7 @@ CLOCK input, in both modes. Menu `Clock` for the pulses per beat: **1** (default
 - MIX L/R = Σ level_k · component_k. In BEAT the copied hits are weighted per component too.
 - The H and P outputs each carry their whole component (hit and tail) at unit level.
 - With a mono buffer, the R (right) outputs repeat the left ones.
+- POS, EOC and HIT are single channels (one head).
 
 ## 11. Recording
 
@@ -309,6 +313,11 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
   "olaReverseGrains": true,
   "pitchQuantize": false,
   "oneShotEnd": "silence",
+  "posOut": "sound",
+  "retrigger": "choke",
+  "voicesFull": "steal",
+  "overlapEnd": "slot",
+  "freezeSlices": false,
   "clockPpqn": 1,
   "loopBeats": 0,
   "slotSelect": "spread",
@@ -319,7 +328,7 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
 }
 ```
 
-`loopBeats` 0 = Auto. `slotSelect` is `spread` or `semitone`, `trigInput` `trigger` or `gate`. MODE, PLAY, TAILS, DIV, SLOT, the onset/grid switch and the menu sliders (H LEN, P LEN, BIAS) are parameters, saved by Rack.
+`loopBeats` 0 = Auto. `slotSelect` (START / LEN snapped) is `spread` or `semitone`, `trigInput` `trigger` or `gate`, `posOut` `sound` or `head`, `retrigger` `choke` or `overlap`, `voicesFull` `steal` or `ignore`, `overlapEnd` `slot` or `tail`. MODE, PLAY, TAILS, DIV, SNAP, the onset/grid switch and the menu sliders (H LEN, P LEN, BIAS) are parameters, saved by Rack.
 
 ## 13. Memory and limits
 
@@ -333,10 +342,10 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
 
 | Row | Contents |
 |---|---|
-| display | waveform, H and P overlaid, hit markers, the region (brighter for a slot), heads (one in BEAT); state, source bpm and beats, the slot, file name. A click picks a slot |
-| 1 | REC (button) and REC (jack), CLEAR · MODE (free / beat) · TAILS (h / h+p / p, its labels beside it) · on trimpots SENS, HOLD, HIT, QUANT, DIV · the onset / grid switch |
-| 2 | STRETCH, START, END, FREEZE, REV, PITCH, SLOT, TRIG (button with LED) · PLAY (pong / once / loop, its labels beside it) · the HRMN level trimpot and its CV |
-| 3 | the CVs under their knobs, the gates under FREEZE, REV and TRIG, POS under PLAY · the PERC level trimpot and its CV |
+| display | waveform, H and P overlaid, hit markers, the region (brighter snapped to slots), the head; state, source bpm and beats, the slots of the region, SLICES FROZEN, file name. A click picks a slot, a drag a span |
+| 1 | REC (button) and REC (jack), CLEAR · MODE (free / beat) · TAILS (h / h+p / p, its labels beside it) · on trimpots SENS, HOLD, BODY, QUANT, DIV · the onset / grid switch |
+| 2 | STRETCH, START, LEN, SNAP (free / slots), FREEZE, REV, PITCH, TRIG (button with LED) · PLAY (pong / once / loop, its labels beside it) · the HRMN level trimpot and its CV |
+| 3 | the CVs under their knobs (none under SNAP), the gates under FREEZE, REV and TRIG, POS under PLAY · the PERC level trimpot and its CV |
 | last | IN L, IN R, CLOCK · outputs POS, EOC, HIT · HRMN L/R · PERC L/R · MIX L/R, each pair's badge named on its left edge, upright |
 
 The slicing controls are trimpots with 2.0 mm labels (the smallest the panel rules allow): they are set once per buffer, and take half the room of a knob. The levels are trimpots with their CV beside them, one label for the pair.
@@ -351,23 +360,23 @@ The slicing controls are trimpots with 2.0 mm labels (the smallest the panel rul
 | BIAS | menu slider | −1..+1 | 0 | no |
 | SENS | trimpot | 0..1 | 0.5 | no |
 | HOLD | trimpot | 10..500 ms | 30 ms | no |
-| HIT | trimpot | 10..200 ms | 60 ms | no |
+| BODY | trimpot | 10..200 ms | 60 ms | no |
 | QUANT | trimpot | 0..1 | 0 | no |
 | DIV | trimpot, 6 steps | 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32 | 1/16 | no |
 | onset / grid | 2-position switch | Onset / Grid | Onset | no |
 | STRETCH | knob, log | 1/8x..32x | 1x | yes, 1 V/oct |
-| LOOP START | knob | 0..1 | 0 | yes |
-| LOOP END | knob | 0..1 | 1 | yes |
-| FREEZE | latching button with LED | | off | FREEZE (poly) |
-| REVERSE | latching button with LED | | off | REVERSE (poly) |
-| PITCH | knob | −24..+24 st | 0 | yes, 1 V/oct (poly) |
+| START | knob | 0..1, or slot 1..n | 0 | yes |
+| LEN | knob | 0..1, or 1..n slots | 1 | yes |
+| SNAP | 2-position switch | Free / Slots | Free | no |
+| FREEZE | latching button with LED | | off | FREEZE |
+| REVERSE | latching button with LED | | off | REVERSE |
+| PITCH | knob | −24..+24 st | 0 | yes, 1 V/oct |
 | TAILS | 3-position switch | H / H+P / P | H+P | no |
-| SLOT | knob | the loop, then each slot | the loop | yes (SLOT) |
 | TRIG | button with LED (lit while playing) | | | TRIG |
 | PLAY | 3-position switch | Loop / One-shot / Ping-pong | Loop | no |
 | LEVEL H, LEVEL P | trimpot | 0..2 | 1 | yes |
 
-Inputs: IN L, IN R, REC, FREEZE, REVERSE, PITCH, POS, STRETCH, LOOP START, LOOP END, CLOCK, TRIG, SLOT, LEVEL H, LEVEL P. Outputs: POS (2 channels), EOC (2 channels), HIT, H L/R, P L/R, MIX L/R.
+Inputs: IN L, IN R, REC, FREEZE, REVERSE, PITCH, POS, STRETCH, START, LEN, CLOCK, TRIG, LEVEL H, LEVEL P, all mono (a poly cable's channel 1). Outputs: POS, EOC, HIT, H L/R, P L/R, MIX L/R.
 
 ## 15. Context menu
 
@@ -387,6 +396,7 @@ Analysis
   H length            [slider]
   P length            [slider]
   Bias                [slider]
+  Freeze slices       [on/off]
   FFT size            2048 / 4096 / 8192
   Stereo mask         Linked (mid) / Independent
 Stretch engine
@@ -399,8 +409,13 @@ Stretch engine
   Pitch quantize      Off / Semitones
 Playback
   One-shot end        Silence / Hold
+  Retrigger (BEAT)
+    Mode              Choke / Overlap (4 voices)
+    Voices full       Steal the oldest / Ignore the new trigger
+    Overlap end       At the slot's end / When its tail ends
+  POS output (FREE)   With the sound / With the head
   TRIG input behaviour  Trigger / Gate
-  SLOT input          0..10 V across the slots / 1/12 V per slot
+  START / LEN input, snapped  0..10 V across the slots / 1/12 V per slot
 Clock
   Pulses per beat     1 / 2 / 4 / 24
   Loop beats          Auto / 1 / 2 / 4 / 8 / 16 / 32
@@ -438,8 +453,12 @@ Clock
 18. **HOLD**: pairs of hits 15 ms apart count as two at HOLD 10 ms and as one at HOLD 30 ms.
 19. **Grid**: 8 beats in sixteenths cut into 32 slots exactly on the grid.
 20. **QUANT**: on a loop played ±8 ms loose, at 100% every hit plays within 1 sample of its grid line (scaled by α); at 50% halfway.
-21. **Slots**: on a slot, one-shot and one-shot on the gate are silent before the trigger, play the slot's hit as the input (< −60 dB), then are silent (after the slot, after the gate); a loop on a slot restarts 2 ms after the trigger and comes round after one slot. In FREE the heads stay in the slot. Retriggers every 90 ms cycling slots: no second difference beyond the loop's own. A new slot every 137 ms on a held tone cut at every phase: copied, within 3x the tone's own second difference; through the engines, no rougher than the slot's own seam as it loops.
+21. **Slots**: on a slot, one-shot and one-shot on the gate are silent before the trigger, play the slot's hit as the input (< −60 dB), then are silent (after the slot, after the gate); a loop on a slot restarts 2 ms after the trigger and comes round after one slot. In FREE the head stays in the slot. Retriggers every 90 ms cycling slots: no second difference beyond the loop's own. A new slot every 137 ms on a held tone cut at every phase: copied, within 3x the tone's own second difference; through the engines, no rougher than the slot's own seam as it loops.
 22. **PLAY**: Ping-pong turns at both ends of the region, in FREE (the head a quarter of the way back a quarter of a pass after the turn) and in BEAT (the segments back in reverse order); One-shot is silent until its trigger.
+23. **Sync** (FREE, 1x): every HIT within 1 sample of its attack in the output, EOC at the wrap heard (n + N_pv/2), POS within 1 sample of the sound; with `POS output` on the head, POS within a sample of the head. At PV 4096 and 8192.
+24. **START + LEN**: snapped, slots 6..8 are hits 5..8; the last slot and four is cut at the buffer's end; in BEAT a free START just short of a hit lands on it. Smoke: START by 1/12 V (+3 = slot 4), by 0..10 V (0 V slot 1, 5 V the middle), the knobs (slot 4, then slots 4-5), free full range = the buffer.
+25. **Retrigger**: at 1x a trigger inside a hit: with Overlap the output after the crossfade is the restarted region plus that hit as recorded (< −60 dB), with Choke the region alone; at 1/2x a voice ends at its slot's end (Overlap end slot) or its segment's end (tail); five triggers 30 ms apart: Steal restarts five times with three copies at most, Ignore three; retriggers every 90 ms with Overlap no rougher at the triggers than elsewhere.
+26. **Freeze slices**: frozen, DIV and a new separation leave the hits as they were; let go, DIV takes effect.
 
 ## 18. Open questions
 
