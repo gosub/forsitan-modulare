@@ -89,6 +89,7 @@ struct Medulla : Module {
     bool retrigOverlap = false; // BEAT Retrigger: Overlap (else Choke)
     bool retrigIgnore = false;  // Overlap, every voice busy: ignore the trigger (else steal the oldest)
     bool overlapTail = false;   // Overlap: a voice to its natural end (else its slot's end)
+    std::atomic<bool> freezeSlices{false};   // the cuts stay as they are: SENS, HOLD, ... do nothing
     bool renderStems = false;
     int slotSelect = 0;         // START / LEN CV snapped: 0 = 0..10 V across the slots, 1 = 1/12 V a slot
     bool trigGate = false;      // TRIG: a trigger, or (one-shot) a gate held to play
@@ -359,6 +360,7 @@ struct Medulla : Module {
         retrigOverlap = false;
         retrigIgnore = false;
         overlapTail = false;
+        freezeSlices.store(false);
         renderStems = false;
         clockPpqn = 1;
         loopBeats = 0;
@@ -392,6 +394,7 @@ struct Medulla : Module {
         json_object_set_new(root, "retrigger", json_string(retrigOverlap ? "overlap" : "choke"));
         json_object_set_new(root, "voicesFull", json_string(retrigIgnore ? "ignore" : "steal"));
         json_object_set_new(root, "overlapEnd", json_string(overlapTail ? "tail" : "slot"));
+        json_object_set_new(root, "freezeSlices", json_boolean(freezeSlices.load()));
         json_object_set_new(root, "olaReverseGrains", json_boolean(olaReverseGrains));
         json_object_set_new(root, "pitchQuantize", json_boolean(pitchQuantize));
         json_object_set_new(root, "freezeLatch", json_boolean(freezeLatch));
@@ -439,6 +442,7 @@ struct Medulla : Module {
         retrigOverlap = strIs(json_object_get(root, "retrigger"), "overlap");
         retrigIgnore = strIs(json_object_get(root, "voicesFull"), "ignore");
         overlapTail = strIs(json_object_get(root, "overlapEnd"), "tail");
+        freezeSlices.store((j = json_object_get(root, "freezeSlices")) && json_boolean_value(j));
         olaReverseGrains = !(j = json_object_get(root, "olaReverseGrains")) || json_boolean_value(j);
         pitchQuantize = (j = json_object_get(root, "pitchQuantize")) && json_boolean_value(j);
         freezeLatch = (j = json_object_get(root, "freezeLatch")) && json_boolean_value(j);
@@ -659,8 +663,8 @@ struct Medulla : Module {
                         cancel.store(true);
                         reqAnalyze.store(true);
                     }
-                    else {
-                        reqOnsets.store(true);
+                    else if (!freezeSlices.load()) {
+                        reqOnsets.store(true);   // frozen, the slicing knobs do nothing
                     }
                     sepDirty = false;
                 }

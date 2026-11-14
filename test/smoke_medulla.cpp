@@ -523,5 +523,32 @@ static void testSlices() {
            rig.m.engine.slotFirst == -1 && rig.m.engine.regS == 0 && rig.m.engine.regE == rig.m.active->mat.length);
 }
 
+// Freeze slices: the grid on, frozen; then DIV, and a new separation (H
+// length), leave the cuts alone; let go, DIV takes effect
+static void testFreezeSlices() {
+    Rig rig;
+    record(rig, 2.f);
+    rig.settle();
+    rig.m.params[Medulla::SLICE_PARAM].setValue(1.f);   // grid, 1/16
+    rig.settle();
+    size_t n16 = rig.m.active->hits.size();
+    rig.m.freezeSlices.store(true);
+    rig.m.params[Medulla::GRID_PARAM].setValue(3.f);   // 1/8
+    rig.settle();
+    size_t afterDiv = rig.m.active->hits.size();
+    const Components* c0 = rig.m.active->comps.get();
+    rig.m.params[Medulla::HLEN_PARAM].setValue(0.7f);
+    rig.settle();
+    bool separated = rig.m.active->comps.get() != c0;
+    size_t afterSep = rig.m.active->hits.size();
+    rig.m.freezeSlices.store(false);
+    rig.m.reqOnsets.store(true);   // as the menu does
+    rig.settle();
+    size_t free8 = rig.m.active->hits.size();
+    report("medulla", "freeze_slices_hold_through_div_and_separation", (double)afterSep,
+           afterDiv == n16 && separated && afterSep == n16);
+    report("medulla", "freeze_slices_let_go", (double)free8, free8 * 2 == n16);
+}
+
 SMOKE_MAIN(testEmpty, testRecord, testTooShort, testGate, testSaveReload, testClear,
-           testExports, testTruncate, testMaxLength, testNan, testBeat, testClock, testSlices)
+           testExports, testTruncate, testMaxLength, testNan, testBeat, testClock, testSlices, testFreezeSlices)

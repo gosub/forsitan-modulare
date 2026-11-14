@@ -57,6 +57,7 @@ struct MedullaDisplay : TransparentWidget {
             else
                 status = "EMPTY";
             if (module->params[Medulla::MODE_PARAM].getValue() > 0.5f) status += "  BEAT";
+            if (module->freezeSlices.load() && module->hasMaterial.load()) status += "  SLICES FROZEN";
             int si = module->slotFirst.load(), sn = module->slotSpan.load();
             if (si > 0 && module->hasMaterial.load()) {
                 if (sn <= 1) status += string::f("  SLOT %d/%d", si, module->slotTotal.load());

@@ -84,6 +84,13 @@ inline void appendMedullaMenu(Menu* menu, Medulla* m) {
         // the separation's knobs: each move analyses the buffer again
         for (int id : { Medulla::HLEN_PARAM, Medulla::PLEN_PARAM, Medulla::BIAS_PARAM })
             sub->addChild(new MedullaSlider(m->paramQuantities[id]));
+        sub->addChild(createBoolMenuItem("Freeze slices", "",
+            [=]() { return m->freezeSlices.load(); },
+            [=](bool on) {
+                m->freezeSlices.store(on);
+                // let go: the cuts follow the knobs again
+                if (!on && m->hasMaterial.load()) m->reqOnsets.store(true);
+            }));
         sub->addChild(createIndexSubmenuItem("FFT size", {"2048", "4096", "8192"},
             [=]() { return m->fftSizeAnalysis == 2048 ? 0 : m->fftSizeAnalysis == 8192 ? 2 : 1; },
             [=](int i) { m->fftSizeAnalysis = 2048 << i; }));

@@ -156,7 +156,11 @@ inline bool Medulla::analyseCurrent() {
                    comps->h, comps->p, &cancel, &progress);
     if (ok) {
         a->comps = comps;
-        findAttacks(*a);
+        // frozen slices outlive a new separation of the same buffer, not a
+        // new buffer
+        Analysis* last = lastPublished;
+        if (freezeSlices.load() && last && last->orig == current) a->hits = last->hits;
+        else findAttacks(*a);
     }
     workerState.store(WS_IDLE);
     if (!ok) return false;
