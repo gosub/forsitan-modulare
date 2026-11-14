@@ -86,6 +86,9 @@ struct Medulla : Module {
     bool pitchQuantize = false;
     bool oneShotHold = false;
     bool posAhead = false;      // FREE: POS out with the head, not delayed to the sound
+    bool retrigOverlap = false; // BEAT Retrigger: Overlap (else Choke)
+    bool retrigIgnore = false;  // Overlap, every voice busy: ignore the trigger (else steal the oldest)
+    bool overlapTail = false;   // Overlap: a voice to its natural end (else its slot's end)
     bool renderStems = false;
     int slotSelect = 0;         // START / LEN CV snapped: 0 = 0..10 V across the slots, 1 = 1/12 V a slot
     bool trigGate = false;      // TRIG: a trigger, or (one-shot) a gate held to play
@@ -353,6 +356,9 @@ struct Medulla : Module {
         pitchQuantize = false;
         oneShotHold = false;
         posAhead = false;
+        retrigOverlap = false;
+        retrigIgnore = false;
+        overlapTail = false;
         renderStems = false;
         clockPpqn = 1;
         loopBeats = 0;
@@ -383,6 +389,9 @@ struct Medulla : Module {
         json_object_set_new(root, "olaJitter", json_string(jit[clamp(olaJitter, 0, 2)]));
         json_object_set_new(root, "oneShotEnd", json_string(oneShotHold ? "hold" : "silence"));
         json_object_set_new(root, "posOut", json_string(posAhead ? "head" : "sound"));
+        json_object_set_new(root, "retrigger", json_string(retrigOverlap ? "overlap" : "choke"));
+        json_object_set_new(root, "voicesFull", json_string(retrigIgnore ? "ignore" : "steal"));
+        json_object_set_new(root, "overlapEnd", json_string(overlapTail ? "tail" : "slot"));
         json_object_set_new(root, "olaReverseGrains", json_boolean(olaReverseGrains));
         json_object_set_new(root, "pitchQuantize", json_boolean(pitchQuantize));
         json_object_set_new(root, "freezeLatch", json_boolean(freezeLatch));
@@ -427,6 +436,9 @@ struct Medulla : Module {
         olaJitter = strIs(j, "off") ? JITTER_OFF : strIs(j, "high") ? JITTER_HIGH : JITTER_LOW;
         oneShotHold = strIs(json_object_get(root, "oneShotEnd"), "hold");
         posAhead = strIs(json_object_get(root, "posOut"), "head");
+        retrigOverlap = strIs(json_object_get(root, "retrigger"), "overlap");
+        retrigIgnore = strIs(json_object_get(root, "voicesFull"), "ignore");
+        overlapTail = strIs(json_object_get(root, "overlapEnd"), "tail");
         olaReverseGrains = !(j = json_object_get(root, "olaReverseGrains")) || json_boolean_value(j);
         pitchQuantize = (j = json_object_get(root, "pitchQuantize")) && json_boolean_value(j);
         freezeLatch = (j = json_object_get(root, "freezeLatch")) && json_boolean_value(j);
@@ -491,6 +503,9 @@ struct Medulla : Module {
         ctl.play = clamp((int)std::round(params[PLAY_PARAM].getValue()), 0, 2);
         ctl.oneShotHold = oneShotHold;
         ctl.delayPos = !posAhead;
+        ctl.retrigOverlap = retrigOverlap;
+        ctl.retrigSteal = !retrigIgnore;
+        ctl.overlapTail = overlapTail;
         ctl.reverseGrains = olaReverseGrains;
         ctl.pvSize = pvSize;
         ctl.pvPhase = pvPhase;

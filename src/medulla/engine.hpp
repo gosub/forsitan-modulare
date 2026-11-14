@@ -58,6 +58,9 @@ struct Controls {
     // BEAT
     int mode = MODE_FREE;
     int tails = TAILS_BOTH;
+    bool retrigOverlap = false; // a new start lets what plays go on as a copy voice
+    bool retrigSteal = true;    // every voice busy: steal the oldest (else ignore the trigger)
+    bool overlapTail = false;   // a voice plays its slot's natural length (else to its end at this stretch)
 };
 
 struct Out {
@@ -294,6 +297,7 @@ struct Engine {
                     primeEngines(beat.source(beat.k, beat.u, c.alpha), c);
                 }
                 else {
+                    beat.clearVoices();
                     idle = beat.idle;
                     idleGain = idle ? 0.f : 1.f;
                     tr.pos = beat.source(beat.k, beat.u, c.alpha);
@@ -388,6 +392,9 @@ struct Engine {
         in.jump = jump;
         in.gateMode = c.gateMode;
         in.gate = c.gate;
+        in.overlap = c.retrigOverlap;
+        in.steal = c.retrigSteal;
+        in.tailEnd = c.overlapTail;
         BeatFrame f = beat.tick(*mat, in);
         if (f.jumped) {
             // the region starts afresh: the engines are primed on the source

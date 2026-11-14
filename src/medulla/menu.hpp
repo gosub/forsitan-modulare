@@ -118,6 +118,17 @@ inline void appendMedullaMenu(Menu* menu, Medulla* m) {
         sub->addChild(createIndexSubmenuItem("One-shot end", {"Silence", "Hold"},
             [=]() { return m->oneShotHold ? 1 : 0; },
             [=](int i) { m->oneShotHold = i == 1; }));
+        sub->addChild(createSubmenuItem("Retrigger (BEAT)", "", [=](Menu* r) {
+            r->addChild(createIndexSubmenuItem("Mode", {"Choke (a new start cuts what plays)", "Overlap (what plays rings on, 4 voices)"},
+                [=]() { return m->retrigOverlap ? 1 : 0; },
+                [=](int i) { m->retrigOverlap = i == 1; }));
+            r->addChild(createIndexSubmenuItem("Voices full", {"Steal the oldest", "Ignore the new trigger"},
+                [=]() { return m->retrigIgnore ? 1 : 0; },
+                [=](int i) { m->retrigIgnore = i == 1; }));
+            r->addChild(createIndexSubmenuItem("Overlap end", {"At the slot's end (at this stretch)", "When its tail ends (its own length)"},
+                [=]() { return m->overlapTail ? 1 : 0; },
+                [=](int i) { m->overlapTail = i == 1; }));
+        }));
         sub->addChild(createIndexSubmenuItem("POS output (FREE)", {"With the sound", "With the head (ahead of the sound)"},
             [=]() { return m->posAhead ? 1 : 0; },
             [=](int i) { m->posAhead = i == 1; }));

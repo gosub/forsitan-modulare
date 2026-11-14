@@ -1164,13 +1164,18 @@ static int cmdSlices() {
         snprintf(what, sizeof what, "BEAT ping-pong: turns at the ends (%zu), hits back in reverse order", r.eocAt.size());
         check(turns && back1 && back2, what);
     }
-    // a retrigger every 90 ms, cycling slots: no jump beyond the loop's own
-    {
+    // a retrigger every 90 ms, cycling slots: no jump beyond the loop's own,
+    // with Choke. With Overlap two sounds play at once, and their sum is
+    // rougher than one: there the hand-overs (the 200 samples after each
+    // trigger) must be no rougher than the rest.
+    for (bool overlap : { false, true }) {
         Run run(b);
         run.c.mode = MODE_BEAT;
         run.c.play = PLAY_ONESHOT;
+        run.c.retrigOverlap = overlap;
         size_t len = (size_t)(3. * SR);
-        double own = 0., worst = 0.;
+        double own = 0., worst = 0., atTrig = 0., rest = 0.;
+        size_t tick = (size_t)(0.09 * SR);
         for (size_t i = 2; i < b.n; ++i)
             own = std::max(own, (double)std::fabs(b.src[0][i] - 2.f * b.src[0][i - 1] + b.src[0][i - 2]));
         float y1 = 0.f, y2 = 0.f;
@@ -1180,12 +1185,102 @@ static int cmdSlices() {
             run.c.startSlot = (long)((i / (size_t)(0.09 * SR)) * 7 % 20);
             Out o = run.tick();
             float y = o.comp[0][0] + o.comp[1][0];
-            if (i >= 2) worst = std::max(worst, (double)std::fabs(y - 2.f * y1 + y2));
+            if (i >= 2) {
+                double d2 = std::fabs(y - 2.f * y1 + y2);
+                worst = std::max(worst, d2);
+                if (i % tick >= 100 && i % tick < 300) atTrig = std::max(atTrig, d2);
+                else rest = std::max(rest, d2);
+            }
             y2 = y1;
             y1 = y;
         }
-        snprintf(what, sizeof what, "retriggers every 90 ms: worst second difference %.2fx the loop's own", worst / own);
-        check(worst <= own, what);
+        if (!overlap) {
+            snprintf(what, sizeof what, "retriggers every 90 ms, Choke: worst second difference %.2fx the loop's own", worst / own);
+            check(worst <= own, what);
+        }
+        else {
+            snprintf(what, sizeof what, "retriggers every 90 ms, Overlap: second difference %.2fx the loop's own at the triggers, %.2fx elsewhere",
+                     atTrig / own, rest / own);
+            check(atTrig <= std::max(own, rest), what);
+        }
+    }
+    // Retrigger. A trigger 1000 samples into hit 9, at 1x: with Overlap
+    // the output after the crossfade is the region from its start plus hit
+    // 9 going on as recorded; with Choke the region alone.
+    for (bool overlap : { true, false }) {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.retrigOverlap = overlap;
+        long at = b.hits.onset[9] + 1000, cl = run.e->beat.chokeLen;
+        long seg9End = b.hits.onset[10];
+        size_t len = (size_t)(at + 4000);
+        std::vector<float> y(len);
+        for (size_t i = 0; i < len; ++i) {
+            run.c.trig = (long)i == at;
+            Out o = run.tick();
+            y[i] = o.comp[0][0] + o.comp[1][0];
+        }
+        double e = 0., ref = 0.;
+        // over the restarted hit, which is copied (its tail is the engines')
+        for (long q = cl; q < cl + b.hits.length[0] && b.hits.onset[9] + 1000 + q < seg9End - 200; ++q) {
+            double want = b.src[0][q - cl] + (overlap ? b.src[0][b.hits.onset[9] + 1000 + q] : 0.f);
+            double d = y[at + q] - want;
+            e += d * d;
+            ref += want * want;
+        }
+        snprintf(what, sizeof what, "retrigger %s: after the crossfade, the start%s (%.1f dB)",
+                 overlap ? "Overlap" : "Choke  ", overlap ? " plus the hit going on as recorded" : " alone", db(e / ref));
+        check(db(e / ref) < -60., what);
+    }
+    // Overlap end at 1/2x: the voice stops where its slot would (half its
+    // rest) or plays its natural rest
+    for (bool tail : { false, true }) {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.alpha = 0.5f;
+        run.c.retrigOverlap = true;
+        run.c.overlapTail = tail;
+        size_t at = 30000;
+        double x0 = 0., rest = 0., end = 0.;
+        for (size_t i = 0; i <= at + 2; ++i) {
+            run.c.trig = i == at;
+            BeatPlayer& p = run.e->beat;
+            if (i == at) {
+                x0 = p.source(p.k, p.u, 0.5);
+                rest = p.outLen(p.k, 0.5) - p.u;   // what the slot has left at this stretch
+            }
+            run.tick();
+        }
+        for (const CopyVoice& v : run.e->beat.voices) if (v.on) end = v.end;
+        long segEnd = *std::upper_bound(b.hits.onset.begin(), b.hits.onset.end(), (long)x0);
+        double want = tail ? (double)segEnd : x0 + rest;
+        snprintf(what, sizeof what, "Overlap end %s at 1/2x: the voice from %.0f ends at %.0f (want about %.0f)",
+                 tail ? "tail" : "slot", x0, end, want);
+        check(std::fabs(end - want) < 0.02 * (segEnd - x0) + 2., what);
+    }
+    // five triggers 30 ms apart with Overlap: Steal keeps three voices and
+    // restarts every time, Ignore drops the two that find them busy
+    for (bool steal : { true, false }) {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.retrigOverlap = true;
+        run.c.retrigSteal = steal;
+        size_t first = 20000, gap = (size_t)(0.03 * SR), len = first + 6 * gap;
+        long cl = run.e->beat.chokeLen;
+        int restarts = 0, most = 0;
+        std::vector<long> trigs;
+        for (size_t i = 0; i < len; ++i) {
+            bool t = i >= first && (i - first) % gap == 0 && (i - first) / gap < 5;
+            run.c.trig = t;
+            if (t) trigs.push_back((long)i);
+            Out o = run.tick();
+            if (o.hit)
+                for (long tt : trigs) if ((long)i == tt + cl) restarts++;
+            most = std::max(most, run.e->beat.liveVoices());
+        }
+        snprintf(what, sizeof what, "five triggers, voices full: %s, %d restarts, at most %d copy voices",
+                 steal ? "Steal " : "Ignore", restarts, most);
+        check(restarts == (steal ? 5 : kBeatVoices) && most == kBeatVoices, what);
     }
     // a new slot while one plays, on a held tone cut every 2777 samples (so
     // every slot starts at another phase): copied (natural tails), the jump
@@ -1370,6 +1465,9 @@ static int cmdFuzz() {
             c.snapSlots = u(rng) < 0.3f;
             c.startSlot = (long)(u(rng) * 40) - 5;
             c.lenSlots = (long)(u(rng) * 8) - 2;
+            c.retrigOverlap = u(rng) < 0.5f;
+            c.retrigSteal = u(rng) < 0.5f;
+            c.overlapTail = u(rng) < 0.5f;
             c.play = (int)(u(rng) * 3) % 3;
             c.oneShotHold = u(rng) < 0.5f;
             c.reverseGrains = u(rng) < 0.5f;

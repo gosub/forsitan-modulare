@@ -40,6 +40,7 @@ const float kBeatChokeMs = 2.f;    // a retrigger crossfades what plays into the
 const float kBeatLeadMs = 2.f;     // into the next segment
 const float kBeatHitFadeMs = 3.f;  // a hit into its tail
 const float kBeatFreezeMs = 5.f;   // into and out of a freeze
+const int kBeatVoices = 3;         // with Retrigger on Overlap: copies besides the cursor, 4 voices in all
 
 // Catmull-Rom read of component c, channel ch, at a fractional position;
 // zero outside the buffer. Exact on whole samples.
@@ -145,6 +146,25 @@ struct BeatInput {
     bool jump = false;          // the slot changed: start it, if playing
     bool gateMode = false;      // one-shot: plays while TRIG is held
     bool gate = false;          // TRIG is held
+    // Retrigger: Choke (a new start cuts what plays) or Overlap (what plays
+    // goes on as a copy voice); with every voice busy, steal the oldest or
+    // ignore the trigger; a voice ends where its slot would at this stretch,
+    // or (tailEnd) plays its slot's whole natural length
+    bool overlap = false;
+    bool steal = true;
+    bool tailEnd = false;
+};
+
+// A copy voice: what was playing when a new start came, with Retrigger on
+// Overlap, played on as recorded (no stretch, no pitch) to its end.
+struct CopyVoice {
+    bool on = false;
+    bool dying = false;         // stolen: fading out
+    double x = 0.;              // source position
+    double end = 0.;            // where it stops
+    long age = 0;               // samples since it began
+    float in = 0.f, gain = 1.f; // the fade in (with the choke), the fade out when stolen
+    long left = -1;             // stolen: samples of its fade left
 };
 
 struct BeatFrame {
@@ -175,6 +195,7 @@ struct BeatPlayer {
     float choke = 1.f;
     long chokeLen = 96, chokeLeft = -1;   // samples of the choke, and those left
     long chokeTo = 0;           // where the new start is, read up to during the choke
+    CopyVoice voices[kBeatVoices + 1];   // one more, for a voice fading out as it is stolen
     float sr = 48000.f;
     long lead = 96, hitFade = 144;
     float rampStep = 1.f / 240.f;
@@ -287,6 +308,60 @@ struct BeatPlayer {
 
     bool playing() const { return !idle && !ended; }
 
+    int liveVoices() const {
+        int n = 0;
+        for (const CopyVoice& v : voices) n += v.on && !v.dying;
+        return n;
+    }
+    void clearVoices() {
+        for (CopyVoice& v : voices) v.on = false;
+    }
+    void releaseVoices() {
+        for (CopyVoice& v : voices) if (v.on) v.dying = true;
+    }
+
+    // What sounds now goes on as a copy voice from x, to end. With every
+    // voice busy the oldest is stolen: it fades out in a slot of its own.
+    void spawn(double x, double end) {
+        if (liveVoices() >= kBeatVoices) {
+            CopyVoice* old = nullptr;
+            for (CopyVoice& v : voices)
+                if (v.on && !v.dying && (!old || v.age > old->age)) old = &v;
+            if (old) old->dying = true;
+        }
+        CopyVoice* slot = nullptr;
+        for (CopyVoice& v : voices) if (!v.on) { slot = &v; break; }
+        if (!slot)   // all busy, some dying: the quietest of those
+            for (CopyVoice& v : voices)
+                if (v.dying && (!slot || v.gain < slot->gain)) slot = &v;
+        if (!slot) return;
+        *slot = CopyVoice();
+        slot->on = true;
+        slot->x = x;
+        slot->end = end;
+    }
+
+    // The voices, added into f.copy; `in` is how far the choke has gone
+    // (they fade in as what they continue fades out).
+    void playVoices(const Material& m, BeatFrame& f, float inGain) {
+        for (CopyVoice& v : voices) {
+            if (!v.on) continue;
+            if (chokeLeft >= 0 && v.age < chokeLen) v.in = inGain;
+            else v.in = 1.f;
+            if (v.dying) {
+                if (v.left < 0) v.left = lead;
+                v.left = std::max(0L, v.left - 1);
+                v.gain = smooth((double)v.left / (double)lead);
+            }
+            float g = v.in * v.gain * smooth((v.end - v.x) / (double)lead);
+            for (int c = 0; c < COMP_COUNT; ++c)
+                for (int ch = 0; ch < 2; ++ch) f.copy[c][ch] += g * beatRead(m, c, ch, v.x);
+            v.x += 1.;
+            v.age++;
+            if (v.x >= v.end || (v.dying && v.gain <= 0.f)) v.on = false;
+        }
+    }
+
     // a fade over [0, 1], a raised cosine: a straight ramp leaves a kink at
     // either end, which on a held tone is a click
     static float smooth(double x) {
@@ -340,7 +415,9 @@ struct BeatPlayer {
 
         // TRIG: back to the start, crossfading over 2 ms if something sounds;
         // a one-shot set to follow the gate stops when TRIG is let go
-        if (in.trig) pending = true;
+        // with Overlap and every voice busy, Ignore drops the trigger
+        bool full = in.overlap && !in.steal && liveVoices() >= kBeatVoices && playing() && endGain > 0.f;
+        if (in.trig && !full) pending = true;
         if (pending && !in.scrub) {
             // nothing to fade where the cursor has not left the start
             bool atStart = k == first(d) && u == 0.;
@@ -352,6 +429,15 @@ struct BeatPlayer {
                     BeatView nv;
                     nv.build(m, in.s, in.e);
                     chokeTo = nv.count() > 0 ? nv.seg(d >= 0 ? 0 : nv.count() - 1).begin : in.s;
+                    // Overlap: what plays goes on as a copy, to its slot's end
+                    // at this stretch, or its natural end
+                    if (in.overlap) {
+                        BeatView::Seg g = view.seg(k);
+                        double x = source(k, u, in.alpha);
+                        double end = (double)g.end;
+                        if (!in.tailEnd) end = std::min(end, x + std::max(0., outLen(k, in.alpha) - u));
+                        if (end > x) spawn(x, end);
+                    }
                 }
                 chokeLeft--;
                 choke = smooth((double)chokeLeft / (double)chokeLen);
@@ -370,7 +456,10 @@ struct BeatPlayer {
                 f.hit = view.seg(k).onset;
             }
         }
-        if (in.play == PLAY_ONESHOT && in.gateMode && !in.gate && !pending && !idle) idle = true;
+        if (in.play == PLAY_ONESHOT && in.gateMode && !in.gate && !pending && !idle) {
+            idle = true;
+            releaseVoices();
+        }
 
         // what sounds at (k, u)
         const double alpha = in.alpha;
@@ -428,6 +517,7 @@ struct BeatPlayer {
             bool still = hold || in.scrub || freezeMix > 0.f;
             if (in.due[c]) f.feed[c] = still ? here : sourceAhead((double)in.ahead[c], in);
         }
+        playVoices(m, f, 1.f - choke);
         f.frac = frac(alpha);
         f.dir = dir;
 
