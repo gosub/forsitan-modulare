@@ -1,6 +1,7 @@
-// engine.hpp - medulla's playback. FREE: two heads, a phase vocoder for H,
-// an overlap-add for P, and the delay that lines them up. BEAT (beat.hpp):
-// hits copied on the scaled grid, the same two engines on the tails.
+// engine.hpp - medulla's playback. FREE: one head for both components, a
+// phase vocoder for H, an overlap-add for P, and the delay that lines them
+// up. BEAT (beat.hpp): hits copied on the scaled grid, the same two engines
+// on the tails.
 //
 // The engine reads a Material, the two components the analysis made, and
 // never owns or frees it: the module swaps materials between samples and
@@ -29,14 +30,14 @@
 namespace medulla {
 
 struct Controls {
-    float alpha[COMP_COUNT] = { 1.f, 1.f };   // stretch, > 1 slower
-    int dir[COMP_COUNT] = { 1, 1 };              // +1 forward, -1 back
-    bool freeze[COMP_COUNT] = { false, false };
-    float rho[COMP_COUNT] = { 1.f, 1.f };      // pitch factor
+    float alpha = 1.f;          // stretch, > 1 slower
+    int dir = 1;                // +1 forward, -1 back
+    bool freeze = false;
+    float rho = 1.f;            // pitch factor
     float loopStart = 0.f, loopEnd = 1.f;           // fractions of the buffer
     long slot = -1;             // the slot played as the region; -1 = the loop
     bool scrub = false;
-    float scrubFrac[COMP_COUNT] = { 0.f, 0.f };
+    float scrubFrac = 0.f;
     bool trig = false;          // TRIG's rising edge: the region from its start
     bool gate = false;          // TRIG held
     bool gateMode = false;      // one-shot: plays while TRIG is held
@@ -56,9 +57,9 @@ struct Controls {
 
 struct Out {
     float comp[COMP_COUNT][2] = { { 0.f, 0.f }, { 0.f, 0.f } };
-    float posFrac[COMP_COUNT] = { 0.f, 0.f };
-    bool eoc[COMP_COUNT] = { false, false };
-    bool hit = false;       // a hit was played (BEAT) or passed by the H head (FREE)
+    float posFrac = 0.f;
+    bool eoc = false;
+    bool hit = false;       // a hit was played (BEAT) or passed by the head (FREE)
     bool playing = false;   // not waiting for a trigger, not run out
     int mode = MODE_FREE;   // the mode sounding now
 };
@@ -88,7 +89,7 @@ struct Engine {
     DelayLine delay;           // P
     const Material* mat = nullptr;
     float sampleRate = 48000.f;
-    float endGain[COMP_COUNT] = { 1.f, 1.f };   // one-shot Silence fade
+    float endGain = 1.f;        // one-shot Silence fade
     float fadeStep = 1.f / 240.f;
     int mode = MODE_FREE;       // the mode sounding
     float modeGain = 1.f;       // dips to switch modes without a click
@@ -110,18 +111,16 @@ struct Engine {
         beat.setSampleRate(sr);
     }
 
-    // The clock's resync: every head back to the region's start unless it
-    // is within tol samples of it already.
+    // The clock's resync: the head back to the region's start unless it is
+    // within tol samples of it already.
     void resync(double tol, const Controls& c) {
         if (mode == MODE_BEAT) {
-            beat.resync(tol, c.alpha[COMP_H]);
+            beat.resync(tol, c.alpha);
             return;
         }
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            double st = tr.startOf(tr.dir[k]);
-            if (std::fabs(tr.pos[k] - st) > tol) tr.pos[k] = st;
-            tr.ended[k] = false;
-        }
+        double st = tr.startOf(tr.dir);
+        if (std::fabs(tr.pos - st) > tol) tr.pos = st;
+        tr.ended = false;
     }
 
     // How many slots the buffer has (at least one once there is a buffer).
@@ -138,7 +137,9 @@ struct Engine {
             tr.setRegion((double)regS, (double)regE, minLoop());
         }
         else {
-            tr.setLoop(c.loopStart, c.loopEnd, minLoop());
+            double L = (double)tr.length;
+            tr.setRegion(std::min(1., std::max(0., (double)c.loopStart)) * L,
+                         std::min(1., std::max(0., (double)c.loopEnd)) * L, minLoop());
             regS = (long)std::floor(tr.s);
             regE = (long)std::floor(tr.e);
         }
@@ -156,12 +157,12 @@ struct Engine {
         float l, r;
         int npv = pv.size, nola = ola.size;
         for (int i = 0; i < npv; ++i)
-            pv.process(mat->source(COMP_H), x - npv + pv.size / 2 + i, c.rho[COMP_H], &l, &r);
+            pv.process(mat->source(COMP_H), x - npv + pv.size / 2 + i, c.rho, &l, &r);
         for (int i = 0; i < nola; ++i)
-            ola.process(mat->source(COMP_P), x - nola + ola.size / 2 + i, c.rho[COMP_P], false, &l, &r);
+            ola.process(mat->source(COMP_P), x - nola + ola.size / 2 + i, c.rho, false, &l, &r);
     }
 
-    // FREE: did the H head pass an attack on its way from a to b?
+    // FREE: did the head pass an attack on its way from a to b?
     bool crossed(double a, double b, int d) const {
         if (!mat || !mat->onset || mat->nHits <= 0) return false;
         const long* o = mat->onset;
@@ -184,7 +185,8 @@ struct Engine {
     void setMaterial(const Material* m, const Controls& c) {
         mat = m;
         if (m) slots.build(*m, 0, m->length);
-        tr.setLength(m ? m->length : 0, c.loopStart, c.loopEnd, minLoop());
+        tr.setLength(m ? m->length : 0, std::min(1.f, std::max(0.f, c.loopStart)),
+                     std::min(1.f, std::max(0.f, c.loopEnd)), minLoop());
         if (m) region(c);
     }
 
@@ -202,11 +204,9 @@ struct Engine {
         region(c);
         bool jump = slotNow != slotBefore;
         HeadInput hi;
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            hi.rate[k] = c.dir[k] / (double)std::max(1e-3f, c.alpha[k]);
-            hi.freeze[k] = c.freeze[k];
-            hi.scrubFrac[k] = c.scrubFrac[k];
-        }
+        hi.rate = c.dir / (double)std::max(1e-3f, c.alpha);
+        hi.freeze = c.freeze;
+        hi.scrubFrac = c.scrubFrac;
         hi.scrub = c.scrub;
         hi.play = c.play;
 
@@ -224,7 +224,7 @@ struct Engine {
             // a one-shot waits for its trigger
             idle = c.play == PLAY_ONESHOT;
             idleGain = idle ? 0.f : 1.f;
-            if (mode == MODE_BEAT) primeEngines(tr.startOf(c.dir[COMP_H]), c);
+            if (mode == MODE_BEAT) primeEngines(tr.startOf(c.dir), c);
         }
         if (c.mode != mode) {
             modeGain = std::max(0.f, modeGain - fadeStep);
@@ -232,20 +232,17 @@ struct Engine {
                 if (c.mode == MODE_BEAT) {
                     beat.primed = true;
                     beat.build(*mat, regS, regE);
-                    beat.place(tr.frac(COMP_H), c.alpha[COMP_H]);
+                    beat.place(tr.frac(), c.alpha);
                     beat.idle = idle;
-                    beat.ended = tr.ended[COMP_H];
+                    beat.ended = tr.ended;
                     beat.endGain = idle ? 0.f : 1.f;
-                    primeEngines(beat.source(beat.k, beat.u, c.alpha[COMP_H]), c);
+                    primeEngines(beat.source(beat.k, beat.u, c.alpha), c);
                 }
                 else {
-                    double x = beat.source(beat.k, beat.u, c.alpha[COMP_H]);
                     idle = beat.idle;
                     idleGain = idle ? 0.f : 1.f;
-                    for (int k = 0; k < COMP_COUNT; ++k) {
-                        tr.pos[k] = x;
-                        tr.ended[k] = beat.ended;
-                    }
+                    tr.pos = beat.source(beat.k, beat.u, c.alpha);
+                    tr.ended = beat.ended;
                 }
                 delay.clear();
                 mode = c.mode;
@@ -260,11 +257,11 @@ struct Engine {
             return o;
         }
 
-        // FREE: a trigger, or a new slot while playing, sends both heads to
+        // FREE: a trigger, or a new slot while playing, sends the head to
         // the region's start; a one-shot following the gate stops when it
         // is let go
         if (c.play != PLAY_ONESHOT) idle = false;
-        bool playingNow = !idle && !(tr.ended[COMP_H] && tr.ended[COMP_P]);
+        bool playingNow = !idle && !tr.ended;
         if (c.trig || (jump && playingNow)) {
             hi.reset = true;
             idle = false;
@@ -272,28 +269,27 @@ struct Engine {
                     std::binary_search(mat->onset, mat->onset + mat->nHits, regS);
         }
         if (c.play == PLAY_ONESHOT && c.gateMode && !c.gate && !c.trig) idle = true;
-        if (idle)
-            for (int k = 0; k < COMP_COUNT; ++k) hi.freeze[k] = true;
+        if (idle) hi.freeze = true;
 
         // H
         float l, r;
-        pv.process(mat->source(COMP_H), tr.pos[COMP_H], c.rho[COMP_H], &l, &r);
+        pv.process(mat->source(COMP_H), tr.pos, c.rho, &l, &r);
         o.comp[COMP_H][0] = l;
         o.comp[COMP_H][1] = r;
 
         // P, delayed to meet H
         int d = std::max(0, pv.latency() - ola.latency());
-        bool rev = tr.dir[COMP_P] < 0 && c.reverseGrains;
-        ola.process(mat->source(COMP_P), tr.pos[COMP_P], c.rho[COMP_P], rev, &l, &r);
+        bool rev = tr.dir < 0 && c.reverseGrains;
+        ola.process(mat->source(COMP_P), tr.pos, c.rho, rev, &l, &r);
         delay.process(l, r, d);
         o.comp[COMP_P][0] = l;
         o.comp[COMP_P][1] = r;
 
-        // the heads move after the frames are read, so a frame read now is
+        // the head moves after the frames are read, so a frame read now is
         // centred on where the head stood this sample: latency exactly N / 2
-        double hBefore = tr.pos[COMP_H];
+        double before = tr.pos;
         tr.step(hi);
-        o.hit = o.hit || (!hi.freeze[COMP_H] && !hi.reset && crossed(hBefore, tr.pos[COMP_H], tr.dir[COMP_H]));
+        o.hit = o.hit || (!hi.freeze && !hi.reset && crossed(before, tr.pos, tr.dir));
 
         // waiting for a trigger is silent; a one-shot that ran out is silent
         // (Silence) or still sounds where it stopped (Hold: its frames are a
@@ -301,30 +297,27 @@ struct Engine {
         float ig = idle ? 0.f : 1.f;
         if (idleGain < ig) idleGain = std::min(ig, idleGain + fadeStep);
         else if (idleGain > ig) idleGain = std::max(ig, idleGain - fadeStep);
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            bool mute = c.play == PLAY_ONESHOT && !c.oneShotHold && tr.ended[k];
-            float target = mute ? 0.f : 1.f;
-            if (endGain[k] < target) endGain[k] = std::min(target, endGain[k] + fadeStep);
-            else if (endGain[k] > target) endGain[k] = std::max(target, endGain[k] - fadeStep);
-            o.comp[k][0] *= endGain[k] * idleGain * modeGain;
-            o.comp[k][1] *= endGain[k] * idleGain * modeGain;
-            o.posFrac[k] = (float)tr.frac(k);
-            o.eoc[k] = tr.eoc[k];
-        }
-        o.playing = !idle && !(tr.ended[COMP_H] && tr.ended[COMP_P]);
+        bool mute = c.play == PLAY_ONESHOT && !c.oneShotHold && tr.ended;
+        float target = mute ? 0.f : 1.f;
+        if (endGain < target) endGain = std::min(target, endGain + fadeStep);
+        else if (endGain > target) endGain = std::max(target, endGain - fadeStep);
+        for (int k = 0; k < COMP_COUNT; ++k)
+            for (int ch = 0; ch < 2; ++ch) o.comp[k][ch] *= endGain * idleGain * modeGain;
+        o.posFrac = (float)tr.frac();
+        o.eoc = tr.eoc;
+        o.playing = !idle && !tr.ended;
         return o;
     }
 
-    // BEAT: one cursor for both components; channel 1 of the poly controls
-    // (direction, freeze, scrub) drives it. The heads follow it, for
-    // whoever reads them.
+    // BEAT: one cursor for both components. The head follows it, for whoever
+    // reads it.
     void processBeat(const Controls& c, bool jump, Out& o) {
         BeatInput in;
-        in.alpha = std::max(1e-3f, c.alpha[COMP_H]);
-        in.dir = c.dir[COMP_H];
-        in.freeze = c.freeze[COMP_H];
+        in.alpha = std::max(1e-3f, c.alpha);
+        in.dir = c.dir;
+        in.freeze = c.freeze;
         in.scrub = c.scrub;
-        in.scrubFrac = c.scrubFrac[COMP_H];
+        in.scrubFrac = c.scrubFrac;
         in.play = c.play;
         in.oneShotHold = c.oneShotHold;
         in.stretch[COMP_H] = c.tails != TAILS_P;
@@ -350,17 +343,16 @@ struct Engine {
         idle = beat.idle;
 
         float eng[COMP_COUNT][2];
-        pv.process(mat->source(COMP_H), f.feed[COMP_H], c.rho[COMP_H], &eng[COMP_H][0], &eng[COMP_H][1]);
-        ola.process(mat->source(COMP_P), f.feed[COMP_P], c.rho[COMP_P], false, &eng[COMP_P][0], &eng[COMP_P][1]);
-        for (int k = 0; k < COMP_COUNT; ++k) {
+        pv.process(mat->source(COMP_H), f.feed[COMP_H], c.rho, &eng[COMP_H][0], &eng[COMP_H][1]);
+        ola.process(mat->source(COMP_P), f.feed[COMP_P], c.rho, false, &eng[COMP_P][0], &eng[COMP_P][1]);
+        for (int k = 0; k < COMP_COUNT; ++k)
             for (int ch = 0; ch < 2; ++ch)
                 o.comp[k][ch] = (f.copy[k][ch] + f.engine[k] * eng[k][ch]) * modeGain;
-            o.posFrac[k] = (float)f.frac;
-            o.eoc[k] = f.eoc;
-            tr.pos[k] = beat.source(beat.k, beat.u, in.alpha);
-            tr.dir[k] = f.dir;
-            tr.ended[k] = beat.ended;
-        }
+        o.posFrac = (float)f.frac;
+        o.eoc = f.eoc;
+        tr.pos = beat.source(beat.k, beat.u, in.alpha);
+        tr.dir = f.dir;
+        tr.ended = beat.ended;
         o.hit = f.hit;
         o.playing = f.playing;
     }

@@ -111,25 +111,23 @@ struct MedullaDisplay : TransparentWidget {
             nvgStrokeColor(vg, beatMode ? nvgRGB(0xf9, 0xf9, 0xf9) : nvgRGBA(0xf9, 0xf9, 0xf9, 0x50));
             nvgStrokeWidth(vg, 0.6f);
             nvgStroke(vg);
-            // the heads, each with an arrow for its direction (one in BEAT,
-            // where both parts share a cursor)
-            const NVGcolor heads[COMP_COUNT] = { colH, colP };
-            for (int k = 0; k < (beatMode ? 1 : COMP_COUNT); ++k) {
-                float x = module->headFrac[k].load() * W;
-                int d = module->headDir[k].load();
+            // the head, with an arrow for its direction
+            {
+                float x = module->headFrac.load() * W;
+                int d = module->headDir.load();
                 nvgBeginPath(vg);
                 nvgMoveTo(vg, x, waveTop);
                 nvgLineTo(vg, x, waveTop + waveH);
-                nvgStrokeColor(vg, heads[k]);
+                nvgStrokeColor(vg, colH);
                 nvgStrokeWidth(vg, 1.f);
                 nvgStroke(vg);
-                float ay = waveTop + 3.f + 4.f * k;
+                float ay = waveTop + 3.f;
                 nvgBeginPath(vg);
                 nvgMoveTo(vg, x + d * 4.f, ay);
                 nvgLineTo(vg, x, ay - 2.f);
                 nvgLineTo(vg, x, ay + 2.f);
                 nvgClosePath(vg);
-                nvgFillColor(vg, heads[k]);
+                nvgFillColor(vg, colH);
                 nvgFill(vg);
             }
         }

@@ -487,7 +487,7 @@ static int cmdFreeze() {
         size_t len = (size_t)(4.f * SR);
         std::vector<float> y(len);
         for (size_t i = 0; i < len; ++i) {
-            run.c.freeze[COMP_H] = i > (size_t)(0.5f * SR);
+            run.c.freeze = i > (size_t)(0.5f * SR);
             y[i] = run.tick().comp[0][0];
         }
         // level per 20 ms block over the frozen part
@@ -514,22 +514,21 @@ static int cmdFreeze() {
 }
 
 static int cmdSpeed() {
-    printf("speed: both heads at the stretch asked for\n");
+    printf("speed: the head at the stretch asked for\n");
     Bench b;
     b.direct(sine((size_t)(20.f * SR), 220.f, 3.f), sine((size_t)(20.f * SR), 1000.f, 1.f));
     for (float alpha : { 2.f, 0.5f }) {
         Run run(b);
-        run.c.alpha[COMP_H] = run.c.alpha[COMP_P] = alpha;
+        run.c.alpha = alpha;
         size_t len = (size_t)(2.f * SR);
         Out o0 = run.tick();
         Out o;
         for (size_t i = 1; i < len; ++i) o = run.tick();
         double sec = len / SR, loopSec = b.n / SR;
-        double vh = (o.posFrac[0] - o0.posFrac[0]) * loopSec / sec;
-        double vp = (o.posFrac[1] - o0.posFrac[1]) * loopSec / sec;
+        double v = (o.posFrac - o0.posFrac) * loopSec / sec;
         char what[120];
-        snprintf(what, sizeof what, "stretch %.1fx: H at %.3fx speed, P at %.3fx", alpha, vh, vp);
-        check(std::fabs(vh - 1. / alpha) < 0.01 && std::fabs(vp - 1. / alpha) < 0.01, what);
+        snprintf(what, sizeof what, "stretch %.1fx: the head at %.3fx speed", alpha, v);
+        check(std::fabs(v - 1. / alpha) < 0.01, what);
     }
     return failures ? 1 : 0;
 }
@@ -570,7 +569,7 @@ static int cmdReverse() {
     }
     b.analyse();
     Run run(b);
-    run.c.dir[0] = run.c.dir[1] = -1;
+    run.c.dir = -1;
     run.c.trig = true;
     run.c.olaJitter = JITTER_OFF;
     std::vector<float> y(b.n);
@@ -600,7 +599,7 @@ static int cmdReverse() {
         std::vector<float> z(len);
         for (size_t i = 0; i < len; ++i) {
             int d = std::fmod(i / SR, 0.55) < 0.35 ? 1 : -1;
-            for (int k = 0; k < COMP_COUNT; ++k) r2.c.dir[k] = d;
+            r2.c.dir = d;
             z[i] = mixL(r2.tick());
         }
         double clean = 5. * std::pow(2. * M_PI * 220. / SR, 2.);
@@ -621,7 +620,7 @@ static int cmdPitch() {
         Run run(b);
         run.c.pvPhase = mode;
         run.c.olaJitter = JITTER_OFF;
-        for (int k = 0; k < COMP_COUNT; ++k) run.c.rho[k] = 2.f;
+        run.c.rho = 2.f;
         size_t len = (size_t)(3.f * SR);
         std::vector<float> yh(len), yp(len);
         Out o;
@@ -635,8 +634,8 @@ static int cmdPitch() {
         snprintf(what, sizeof what, "%s: +12 on 440 Hz, H at %.2f Hz", mode == PV_LOCKED ? "locked  " : "standard", fh);
         check(std::fabs(fh - 880.) < 1., what);
         if (mode == PV_LOCKED) {
-            snprintf(what, sizeof what, "         heads at 1x: H moved %.4f of the loop in %.1f s", o.posFrac[0], len / SR);
-            check(std::fabs(o.posFrac[0] - (len - 1) / (double)n) < 1e-3, what);
+            snprintf(what, sizeof what, "         the head at 1x: moved %.4f of the loop in %.1f s", o.posFrac, len / SR);
+            check(std::fabs(o.posFrac - (len - 1) / (double)n) < 1e-3, what);
         }
     }
     // P and R are noise and hits: what pitch moves there is the spectrum. A
@@ -647,7 +646,7 @@ static int cmdPitch() {
     for (float semis : { 12.f, -12.f, 7.f }) {
         Run run(nb);
         float rho = std::pow(2.f, semis / 12.f);
-        for (int k = 0; k < COMP_COUNT; ++k) run.c.rho[k] = rho;
+        run.c.rho = rho;
         size_t len = (size_t)(2.f * SR);
         std::vector<float> yp(len);
         for (size_t i = 0; i < len; ++i) yp[i] = run.tick().comp[1][0];
@@ -658,10 +657,9 @@ static int cmdPitch() {
         check(std::fabs(cp / base / rho - 1.) < 0.05, what);
     }
 
-    // H +7, P -12
+    // +7
     Run run(b);
-    run.c.rho[COMP_H] = std::pow(2.f, 7.f / 12.f);
-    run.c.rho[COMP_P] = 0.5f;
+    run.c.rho = std::pow(2.f, 7.f / 12.f);
     run.c.olaJitter = JITTER_OFF;
     size_t len = (size_t)(3.f * SR);
     std::vector<float> yh(len), yp(len);
@@ -674,10 +672,11 @@ static int cmdPitch() {
     double fh = zcFreq(yh, (size_t)(0.5f * SR), len);
     double wantH = 440. * std::pow(2., 7. / 12.);
     char what[160];
-    snprintf(what, sizeof what, "H +7, P -12: H at %.2f Hz (want %.2f)", fh, wantH);
+    snprintf(what, sizeof what, "+7: H at %.2f Hz (want %.2f)", fh, wantH);
     check(std::fabs(fh - wantH) < 1., what);
-    snprintf(what, sizeof what, "heads unmoved by pitch: H %.4f P %.4f", o.posFrac[0], o.posFrac[1]);
-    check(std::fabs(o.posFrac[0] - o.posFrac[1]) < 1e-6, what);
+    double moved = std::fmod((double)(len - 1), (double)b.n) / b.n;
+    snprintf(what, sizeof what, "the head unmoved by pitch: at %.4f of the loop (want %.4f)", o.posFrac, moved);
+    check(std::fabs(o.posFrac - moved) < 1e-3, what);
     return failures ? 1 : 0;
 }
 
@@ -696,9 +695,9 @@ static int cmdLoops() {
         double lo = 1., hi = 0.;
         for (size_t i = 0; i < (size_t)(3.f * SR); ++i) {
             Out o = run.tick();
-            eocs += o.eoc[0];
-            lo = std::min(lo, (double)run.e->tr.pos[0] / n);
-            hi = std::max(hi, (double)run.e->tr.pos[0] / n);
+            eocs += o.eoc;
+            lo = std::min(lo, (double)run.e->tr.pos / n);
+            hi = std::max(hi, (double)run.e->tr.pos / n);
         }
         // a 1 s loop from its start: wraps at 1 s and 2 s, the third falls at 3 s
         snprintf(what, sizeof what, "loop 0.25..0.75, 3 s: %d wraps, head in %.3f..%.3f", eocs, lo, hi);
@@ -715,12 +714,12 @@ static int cmdLoops() {
         int dir125 = 0;
         for (size_t i = 0; i < (size_t)(3.f * SR); ++i) {
             Out o = run.tick();
-            eocs += o.eoc[0];
-            lo = std::min(lo, (double)run.e->tr.pos[0] / n);
-            hi = std::max(hi, (double)run.e->tr.pos[0] / n);
+            eocs += o.eoc;
+            lo = std::min(lo, (double)run.e->tr.pos / n);
+            hi = std::max(hi, (double)run.e->tr.pos / n);
             if (i == (size_t)(1.25f * SR)) {
-                at125 = run.e->tr.pos[0] / n;
-                dir125 = run.e->tr.dir[0];
+                at125 = run.e->tr.pos / n;
+                dir125 = run.e->tr.dir;
             }
         }
         // turns at 1 s and 2 s; a quarter second after the first turn it is
@@ -739,7 +738,7 @@ static int cmdLoops() {
         for (size_t i = 0; i < len; ++i) {
             run.c.trig = i == at;
             Out o = run.tick();
-            eocs += o.eoc[0];
+            eocs += o.eoc;
             if (i < at) waiting = std::max(waiting, (double)std::fabs(o.comp[0][0]));
             if (i > len - (size_t)(0.2f * SR)) level = std::max(level, (double)std::fabs(o.comp[0][0]));
         }
@@ -768,13 +767,13 @@ static int cmdLoops() {
     {
         Run run(b);
         run.c.play = PLAY_ONESHOT;
-        for (int k = 0; k < COMP_COUNT; ++k) run.c.dir[k] = -1;
+        run.c.dir = -1;
         run.c.trig = true;
         Out o = run.tick();
-        double start = run.e->tr.pos[0] / n;
+        double start = run.e->tr.pos / n;
         for (size_t i = 0; i < (size_t)(2.5f * SR); ++i) o = run.tick();
-        snprintf(what, sizeof what, "one-shot reverse: starts at %.3f, stops at %.3f", start, run.e->tr.pos[0] / n);
-        check(start > 0.999 && run.e->tr.pos[0] == 0., what);
+        snprintf(what, sizeof what, "one-shot reverse: starts at %.3f, stops at %.3f", start, run.e->tr.pos / n);
+        check(start > 0.999 && run.e->tr.pos == 0., what);
     }
     return failures ? 1 : 0;
 }
@@ -814,7 +813,7 @@ static BeatRun runBeat(const Bench& b, Controls c, size_t len) {
         r.p[i] = o.comp[COMP_P][0];
         r.mix[i] = r.h[i] + r.p[i];
         if (o.hit) r.hitAt.push_back((long)i);
-        if (o.eoc[0]) r.eocAt.push_back((long)i);
+        if (o.eoc) r.eocAt.push_back((long)i);
     }
     return r;
 }
@@ -845,7 +844,7 @@ static int cmdBeat() {
     // the grid, and the hits intact
     for (double alpha : { 0.75, 1.5, 2.0 }) {
         Controls c;
-        c.alpha[0] = c.alpha[1] = (float)alpha;
+        c.alpha = (float)alpha;
         c.olaJitter = JITTER_OFF;
         size_t len = (size_t)(b.n * alpha);
         BeatRun r = runBeat(b, c, len);
@@ -882,7 +881,7 @@ static int cmdBeat() {
 
             // the same with PITCH +7: the hits are not transposed
             Controls cp = c;
-            cp.rho[0] = cp.rho[1] = std::pow(2.f, 7.f / 12.f);
+            cp.rho = std::pow(2.f, 7.f / 12.f);
             BeatRun rp = runBeat(b, cp, len);
             double e2 = 0.;
             for (size_t j = 0; j < b.hits.size(); ++j) {
@@ -900,7 +899,7 @@ static int cmdBeat() {
     // natural P: after its own length, silence until the next hit's lead-in
     {
         Controls c;
-        c.alpha[0] = c.alpha[1] = 2.f;
+        c.alpha = 2.f;
         c.tails = TAILS_H;
         size_t len = b.n * 2;
         BeatRun r = runBeat(b, c, len);
@@ -922,7 +921,7 @@ static int cmdBeat() {
             own = std::max(own, (double)std::fabs(b.src[0][i] - 2.f * b.src[0][i - 1] + b.src[0][i - 2]));
         for (double alpha : { 0.75, 1.5 }) {
             Controls c;
-            c.alpha[0] = c.alpha[1] = (float)alpha;
+            c.alpha = (float)alpha;
             BeatRun r = runBeat(b, c, (size_t)(b.n * alpha));
             double worst = 0.;
             for (size_t i = 2; i < r.mix.size(); ++i)
@@ -936,7 +935,7 @@ static int cmdBeat() {
     {
         Run run(b);
         run.c.mode = MODE_BEAT;
-        run.c.dir[0] = run.c.dir[1] = -1;
+        run.c.dir = -1;
         run.c.trig = true;
         long prevK = -1, ups = 0, downs = 0;
         for (size_t i = 0; i < b.n; ++i) {
@@ -961,7 +960,7 @@ static int cmdBeat() {
         std::vector<float> y(len);
         size_t at = (size_t)(b.hits.onset[1] + b.hits.length[1] + 0.02 * SR);
         for (size_t i = 0; i < len; ++i) {
-            run.c.freeze[0] = run.c.freeze[1] = i >= at;
+            run.c.freeze = i >= at;
             Out o = run.tick();
             y[i] = o.comp[0][0] + o.comp[1][0];
         }
@@ -1026,7 +1025,7 @@ static int cmdSlices() {
         double step = b.n / 32.;
         double alpha = 1.5;
         Controls c;
-        c.alpha[0] = c.alpha[1] = (float)alpha;
+        c.alpha = (float)alpha;
         BeatRun r = runBeat(b, c, (size_t)(b.n * alpha));
         double worst = 0.;
         int counted = 0;
@@ -1104,8 +1103,8 @@ static int cmdSlices() {
         double lo = 1e18, hi = 0.;
         for (size_t i = 0; i < (size_t)(2. * SR); ++i) {
             run.tick();
-            lo = std::min(lo, run.e->tr.pos[0]);
-            hi = std::max(hi, run.e->tr.pos[0]);
+            lo = std::min(lo, run.e->tr.pos);
+            hi = std::max(hi, run.e->tr.pos);
         }
         long wide = std::max(L5, (long)PhaseVocoder::kMaxN);
         snprintf(what, sizeof what, "FREE on slot 6: the head stays in %.0f..%.0f (slot %ld..%ld, widened to %ld)",
@@ -1223,12 +1222,12 @@ static int cmdClock() {
         bool pulse = clk.tick(edge, 1. / SR);
         if (clk.active()) {
             float a = (float)clockAlpha(beats, clk.period(), loopSec, 1.);
-            run.c.alpha[0] = run.c.alpha[1] = a;
+            run.c.alpha = a;
         }
         // the first pulse after RESET is beat 1: a loop starts on 1, 5, 9...
         if (pulse && (clk.pulses - 1) % beats == 0) run.e->resync(0.005 * SR, run.c);
         Out o = run.tick();
-        if (o.eoc[0]) eocs.push_back((long)i);
+        if (o.eoc) eocs.push_back((long)i);
     }
     char what[160];
     double worst = 0.;
@@ -1266,13 +1265,11 @@ static int cmdFuzz() {
     for (size_t i = 0; i < (size_t)(60.f * SR); ++i) {
         if (i % 4800 == 0) {
             Controls& c = run.c;
-            for (int k = 0; k < COMP_COUNT; ++k) {
-                c.alpha[k] = std::pow(2.f, -4.f + 10.f * u(rng));
-                c.dir[k] = u(rng) < 0.3f ? -1 : 1;
-                c.freeze[k] = u(rng) < 0.1f;
-                c.rho[k] = std::pow(2.f, -2.f + 4.f * u(rng));
-                c.scrubFrac[k] = u(rng);
-            }
+            c.alpha = std::pow(2.f, -4.f + 10.f * u(rng));
+            c.dir = u(rng) < 0.3f ? -1 : 1;
+            c.freeze = u(rng) < 0.1f;
+            c.rho = std::pow(2.f, -2.f + 4.f * u(rng));
+            c.scrubFrac = u(rng);
             c.loopStart = u(rng);
             c.loopEnd = u(rng);
             c.scrub = u(rng) < 0.15f;
@@ -1320,8 +1317,8 @@ static int cmdCpu() {
         Run run(b);
         run.c.pvSize = size;
         run.c.stereoLinked = linked;
-        run.c.rho[0] = 1.3f;
-        run.c.alpha[0] = 3.f;
+        run.c.rho = 1.3f;
+        run.c.alpha = 3.f;
         size_t len = (size_t)(10.f * SR);
         float sink = 0.f;
         auto t0 = std::chrono::steady_clock::now();
@@ -1335,7 +1332,7 @@ static int cmdCpu() {
     {
         Run run(b);
         run.c.mode = MODE_BEAT;
-        run.c.alpha[0] = run.c.alpha[1] = 1.7f;
+        run.c.alpha = 1.7f;
         size_t len = (size_t)(10.f * SR);
         float sink = 0.f;
         auto t0 = std::chrono::steady_clock::now();

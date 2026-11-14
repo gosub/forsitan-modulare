@@ -293,14 +293,14 @@ inline void Medulla::doExportRender(const Job& j) {
     std::unique_ptr<medulla::Engine> e(new medulla::Engine());
     e->setSampleRate(rate);
     Controls c = j.ctl;
-    for (int k = 0; k < COMP_COUNT; ++k) c.freeze[k] = false;   // a frozen pass never ends
+    c.freeze = false;   // a frozen pass never ends
     c.scrub = false;
     c.trig = true;
     c.gateMode = false;
     e->setMaterial(&a->mat, c);
     e->region(c);
     long latency = c.pvSize / 2;
-    long total = (long)std::ceil((e->regE - e->regS) * std::max(1.f / 16.f, c.alpha[COMP_H]));
+    long total = (long)std::ceil((e->regE - e->regS) * std::max(1.f / 16.f, c.alpha));
     WavWriter mix, stems[COMP_COUNT];
     if (!mix.begin(base + "_render.wav", ch, rate)) return;
     const char* names[COMP_COUNT] = { "_H_stretched.wav", "_P_stretched.wav" };

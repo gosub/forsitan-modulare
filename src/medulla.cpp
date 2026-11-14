@@ -103,7 +103,7 @@ struct Medulla : Module {
     dsp::BooleanTrigger recButton, clearButton, freezeButton, reverseButton;
     dsp::SchmittTrigger recTrigger;
     bool recGateHigh = false;
-    dsp::PulseGenerator eocPulse[COMP_COUNT], hitPulse;
+    dsp::PulseGenerator eocPulse, hitPulse;
     dsp::SchmittTrigger clockTrigger, trigTrigger;
     bool trigWasHigh = true;    // as a Schmitt trigger: high at the start is no edge
     bool playingNow = false;
@@ -134,8 +134,8 @@ struct Medulla : Module {
     std::atomic<float> recSeconds{0.f};
 
     // display: heads as fractions of the buffer, loop, directions
-    std::atomic<float> headFrac[COMP_COUNT];
-    std::atomic<int> headDir[COMP_COUNT];
+    std::atomic<float> headFrac{0.f};
+    std::atomic<int> headDir{1};
     std::atomic<float> loopA{0.f}, loopB{1.f};
     std::atomic<int> slotIndex{0};   // 0 = the loop, n = slot n
     std::atomic<int> slotTotal{0};
@@ -223,10 +223,10 @@ struct Medulla : Module {
         configInput(IN_L_INPUT, "Left");
         configInput(IN_R_INPUT, "Right (patched when REC starts: a stereo recording)");
         configInput(REC_INPUT, "Record (gate or toggle, see the menu)");
-        configInput(FREEZE_INPUT, "Freeze gate (poly: H, P)");
-        configInput(REVERSE_INPUT, "Reverse gate (poly: H, P; flips the button)");
-        configInput(PITCH_INPUT, "Pitch 1 V/oct (poly: H, P)");
-        configInput(POS_INPUT, "Position 0..10 V (poly: H, P; patched = scrub)");
+        configInput(FREEZE_INPUT, "Freeze gate");
+        configInput(REVERSE_INPUT, "Reverse gate (flips the button)");
+        configInput(PITCH_INPUT, "Pitch 1 V/oct");
+        configInput(POS_INPUT, "Position 0..10 V (patched = scrub)");
         configInput(STRETCH_INPUT, "Stretch 1 V/oct (+1 V doubles the duration)");
         configInput(LOOP_START_INPUT, "Loop start CV (0..10 V)");
         configInput(LOOP_END_INPUT, "Loop end CV (0..10 V)");
@@ -241,8 +241,8 @@ struct Medulla : Module {
         configOutput(P_R_OUTPUT, "Percussive right");
         configOutput(MIX_L_OUTPUT, "Mix left");
         configOutput(MIX_R_OUTPUT, "Mix right");
-        configOutput(POS_OUTPUT, "Position in the loop, 0..10 V (poly: H, P)");
-        configOutput(EOC_OUTPUT, "End of cycle trigger (poly: H, P)");
+        configOutput(POS_OUTPUT, "Position in the region, 0..10 V");
+        configOutput(EOC_OUTPUT, "End of cycle trigger");
         configOutput(HIT_OUTPUT, "A trigger at every hit played");
         configLight(REC_LIGHT, "Recording");
         configLight(FREEZE_LIGHT, "Freeze");
@@ -250,10 +250,6 @@ struct Medulla : Module {
         configLight(TRIG_LIGHT, "Playing");
 
         for (int i = 0; i < 4; ++i) retired[i].store(nullptr);
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            headFrac[k].store(0.f);
-            headDir[k].store(1);
-        }
         readAnalysisKey(analysisKey);
         controlDivider.setDivision(256);
         lightDivider.setDivision(64);
@@ -470,41 +466,24 @@ struct Medulla : Module {
 
     static float finite(float v) { return std::isfinite(v) ? v : 0.f; }
 
-    // poly input channel k, a mono cable feeding all three
-    static float polyVoltage(Input& in, int k) {
-        int n = in.getChannels();
-        if (n <= 0) return 0.f;
-        return finite(in.getVoltage(n == 1 ? 0 : std::min(k, n - 1)));
-    }
-
     void readControls() {
         float s = params[STRETCH_PARAM].getValue() + finite(inputs[STRETCH_INPUT].getVoltage());
         float S = clamp(std::exp2(s), 1.f / 16.f, 64.f);
-        ctl.alpha[COMP_H] = ctl.alpha[COMP_P] = S;
+        ctl.alpha = S;
 
-        bool revPatched = inputs[REVERSE_INPUT].isConnected();
-        bool frzPatched = inputs[FREEZE_INPUT].isConnected();
-        bool pitchPatched = inputs[PITCH_INPUT].isConnected();
-        float pitch = params[PITCH_PARAM].getValue() / 12.f;
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            bool gate = revPatched && polyVoltage(inputs[REVERSE_INPUT], k) >= 1.f;
-            ctl.dir[k] = (reverseLatch != gate) ? -1 : 1;
-            bool fg = frzPatched && polyVoltage(inputs[FREEZE_INPUT], k) >= 1.f;
-            ctl.freeze[k] = freezeLatch || fg;
-            float oct = pitch + (pitchPatched ? polyVoltage(inputs[PITCH_INPUT], k) : 0.f);
-            if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
-            ctl.rho[k] = clamp(std::exp2(oct), 0.25f, 4.f);
-        }
+        // the gate and CV jacks are mono: a poly cable's channel 1 counts
+        bool gate = finite(inputs[REVERSE_INPUT].getVoltage()) >= 1.f;
+        ctl.dir = (reverseLatch != gate) ? -1 : 1;
+        ctl.freeze = freezeLatch || finite(inputs[FREEZE_INPUT].getVoltage()) >= 1.f;
+        float oct = params[PITCH_PARAM].getValue() / 12.f + finite(inputs[PITCH_INPUT].getVoltage());
+        if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
+        ctl.rho = clamp(std::exp2(oct), 0.25f, 4.f);
 
         ctl.loopStart = clamp(params[LOOP_START_PARAM].getValue() + finite(inputs[LOOP_START_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
         ctl.loopEnd = clamp(params[LOOP_END_PARAM].getValue() + finite(inputs[LOOP_END_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
 
         ctl.scrub = inputs[POS_INPUT].isConnected();
-        if (ctl.scrub) {
-            for (int k = 0; k < COMP_COUNT; ++k) {
-                ctl.scrubFrac[k] = clamp(polyVoltage(inputs[POS_INPUT], k) / 10.f, 0.f, 1.f);
-            }
-        }
+        if (ctl.scrub) ctl.scrubFrac = clamp(finite(inputs[POS_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
         ctl.play = clamp((int)std::round(params[PLAY_PARAM].getValue()), 0, 2);
         ctl.oneShotHold = oneShotHold;
         ctl.reverseGrains = olaReverseGrains;
@@ -675,7 +654,7 @@ struct Medulla : Module {
             float st = params[STRETCH_PARAM].getValue() + finite(inputs[STRETCH_INPUT].getVoltage());
             double mult = std::exp2(std::round(st));
             clockA = clamp((float)clockAlpha(beats, clock.period() * clockPpqn, loopSec, mult), 1.f / 16.f, 64.f);
-            ctl.alpha[COMP_H] = ctl.alpha[COMP_P] = clockA;
+            ctl.alpha = clockA;
             pulsesPerLoop = beats * clockPpqn * mult;
         }
         clockAlphaNow.store(clockA);
@@ -708,20 +687,14 @@ struct Medulla : Module {
         outputs[MIX_R_OUTPUT].setVoltage(clamp(mix[1], -12.f, 12.f));
 
         bool playing = engine.mat != nullptr;
-        outputs[POS_OUTPUT].setChannels(COMP_COUNT);
-        outputs[EOC_OUTPUT].setChannels(COMP_COUNT);
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            if (o.eoc[k]) eocPulse[k].trigger(kEocPulse);
-            outputs[POS_OUTPUT].setVoltage(playing ? 10.f * o.posFrac[k] : 0.f, k);
-            outputs[EOC_OUTPUT].setVoltage(eocPulse[k].process(args.sampleTime) ? 10.f : 0.f, k);
-        }
+        if (o.eoc) eocPulse.trigger(kEocPulse);
+        outputs[POS_OUTPUT].setVoltage(playing ? 10.f * o.posFrac : 0.f);
+        outputs[EOC_OUTPUT].setVoltage(eocPulse.process(args.sampleTime) ? 10.f : 0.f);
 
         if (lightDivider.process()) {
             long len = engine.tr.length;
-            for (int k = 0; k < COMP_COUNT; ++k) {
-                headFrac[k].store(len > 0 ? (float)(engine.tr.pos[k] / len) : 0.f);
-                headDir[k].store(engine.tr.dir[k]);
-            }
+            headFrac.store(len > 0 ? (float)(engine.tr.pos / len) : 0.f);
+            headDir.store(engine.tr.dir);
             loopA.store(len > 0 ? (float)engine.regS / len : 0.f);
             loopB.store(len > 0 ? (float)engine.regE / len : 1.f);
             slotIndex.store((int)engine.slotNow + 1);
@@ -740,15 +713,13 @@ struct Medulla : Module {
         Controls c;
         float S = clamp(std::exp2(params[STRETCH_PARAM].getValue()), 1.f / 16.f, 64.f);
         float ca = clockAlphaNow.load();   // a clock's stretch at the moment of asking
-        c.alpha[COMP_H] = c.alpha[COMP_P] = ca > 0.f ? ca : S;
+        c.alpha = ca > 0.f ? ca : S;
         c.mode = params[MODE_PARAM].getValue() > 0.5f ? MODE_BEAT : MODE_FREE;
         c.tails = clamp((int)std::round(params[TAILS_PARAM].getValue()), 0, 2);
         float oct = params[PITCH_PARAM].getValue() / 12.f;
         if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
-        for (int k = 0; k < COMP_COUNT; ++k) {
-            c.dir[k] = reverseLatch ? -1 : 1;
-            c.rho[k] = clamp(std::exp2(oct), 0.25f, 4.f);
-        }
+        c.dir = reverseLatch ? -1 : 1;
+        c.rho = clamp(std::exp2(oct), 0.25f, 4.f);
         c.loopStart = params[LOOP_START_PARAM].getValue();
         c.loopEnd = params[LOOP_END_PARAM].getValue();
         c.play = clamp((int)std::round(params[PLAY_PARAM].getValue()), 0, 2);
