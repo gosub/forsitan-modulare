@@ -63,7 +63,7 @@ inline HpssParams Medulla::analysisParams() {
 inline OnsetParams Medulla::onsetParams() {
     OnsetParams o;
     o.sens = params[SENS_PARAM].getValue();
-    o.hitMaxMs = 10.f * std::pow(20.f, params[HIT_PARAM].getValue());
+    o.hitMaxMs = 10.f * std::pow(20.f, params[BODY_PARAM].getValue());
     o.holdMs = 10.f * std::pow(50.f, params[HOLD_PARAM].getValue());
     o.slice = params[SLICE_PARAM].getValue() > 0.5f ? SLICE_GRID : SLICE_ONSETS;
     o.gridDiv = 0.25 * std::exp2(clamp(std::round(params[GRID_PARAM].getValue()), 0.f, 5.f));

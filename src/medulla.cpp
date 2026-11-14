@@ -46,7 +46,7 @@ using namespace medulla;
 struct Medulla : Module {
     enum ParamId {
         REC_PARAM, CLEAR_PARAM,
-        MODE_PARAM, TAILS_PARAM, SENS_PARAM, HOLD_PARAM, HIT_PARAM,
+        MODE_PARAM, TAILS_PARAM, SENS_PARAM, HOLD_PARAM, BODY_PARAM,
         QUANT_PARAM, GRID_PARAM, SLICE_PARAM,
         STRETCH_PARAM, START_PARAM, LEN_PARAM,
         FREEZE_PARAM, REVERSE_PARAM, PITCH_PARAM, SNAP_PARAM, TRIG_PARAM, PLAY_PARAM,
@@ -205,7 +205,7 @@ struct Medulla : Module {
         configParam(BIAS_PARAM, -1.f, 1.f, 0.f, "Bias");
         configParam(SENS_PARAM, 0.f, 1.f, 0.5f, "Sensitivity (BEAT: how sharp an attack must be to count as a hit)", "%", 0.f, 100.f);
         configParam(HOLD_PARAM, 0.f, 1.f, 0.2808f, "Hold (no attack this soon after another)", " ms", 50.f, 10.f);   // 30 ms
-        configParam(HIT_PARAM, 0.f, 1.f, 0.5981f, "Hit (BEAT: the longest a hit lasts)", " ms", 20.f, 10.f);   // 60 ms
+        configParam(BODY_PARAM, 0.f, 1.f, 0.5981f, "Body (BEAT: the longest a hit lasts, copied before its tail)", " ms", 20.f, 10.f);   // 60 ms
         configParam(QUANT_PARAM, 0.f, 1.f, 0.f, "Quantize (BEAT: attacks played towards the grid)", "%", 0.f, 100.f);
         configSwitch(GRID_PARAM, 0.f, 5.f, 4.f, "Grid", {"1 bar", "1/2", "1/4", "1/8", "1/16", "1/32"});
         configSwitch(SLICE_PARAM, 0.f, 1.f, 0.f, "Slices", {"At the attacks", "On a grid"});
@@ -460,7 +460,7 @@ struct Medulla : Module {
         k[4] = stereoMaskLinked ? 1.f : 0.f;
         // the attacks only: a change here redoes the hits, not the separation
         k[5] = params[SENS_PARAM].getValue();
-        k[6] = params[HIT_PARAM].getValue();
+        k[6] = params[BODY_PARAM].getValue();
         k[7] = params[HOLD_PARAM].getValue();
         k[8] = params[QUANT_PARAM].getValue();
         k[9] = params[SLICE_PARAM].getValue();
@@ -793,8 +793,8 @@ struct MedullaWidget : ModuleWidget {
 // @elem LABEL_SENS label 0.0 label "sens" 0.0 76.20 56.10 size=2
 // @elem HOLD_PARAM Trimpot 3.03 param "" 0.0
 // @elem LABEL_HOLD label 0.0 label "hold" 0.0 89.70 56.10 size=2
-// @elem HIT_PARAM Trimpot 3.03 param "" 0.0
-// @elem LABEL_HIT label 0.0 label "hit" 0.0 103.20 56.10 size=2
+// @elem BODY_PARAM Trimpot 3.03 param "" 0.0
+// @elem LABEL_BODY label 0.0 label "body" 0.0 103.20 56.10 size=2
 // @elem QUANT_PARAM Trimpot 3.03 param "" 0.0
 // @elem LABEL_QUANT label 0.0 label "quant" 0.0 116.70 56.10 size=2
 // @elem GRID_PARAM Trimpot 3.03 param "" 0.0
@@ -883,7 +883,7 @@ struct MedullaWidget : ModuleWidget {
         addParam(createParamCentered<CKSSThreePos>(mm2px(Vec(59.70f, 50.00f)), module, Medulla::TAILS_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(76.20f, 50.00f)), module, Medulla::SENS_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(89.70f, 50.00f)), module, Medulla::HOLD_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(103.20f, 50.00f)), module, Medulla::HIT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(103.20f, 50.00f)), module, Medulla::BODY_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(116.70f, 50.00f)), module, Medulla::QUANT_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(130.20f, 50.00f)), module, Medulla::GRID_PARAM));
         addParam(createParamCentered<CKSS>(mm2px(Vec(143.70f, 50.00f)), module, Medulla::SLICE_PARAM));
