@@ -25,7 +25,9 @@ struct Cumuli : Module {
 		NUM_LIGHTS
 	};
 
-	float accumulator = 0.f;
+	// double: at the slowest rates a sample's step is a few nanovolts, which
+	// a float holding a few volts rounds away (the output stood still)
+	double accumulator = 0.;
 	// super-slow mode: rates are 100x slower (0.0001..1 V/sec, center 0.01)
 	bool superSlow = false;
 
@@ -75,23 +77,23 @@ struct Cumuli : Module {
 			// so to reach 0V on reset gate, we bring the accumulator to +5V
 			// when output is monopolar, no offset is added, so a reset gate
 			// sets the accumulator directly to 0V
-			accumulator = bipolar ? 5.f : 0.f ;
+			accumulator = bipolar ? 5. : 0.;
 		}
 
 		float rateScale = superSlow ? 0.01f : 1.f;
 
 		if(inputs[UP_INPUT].getVoltage() + params[UPGATE_PARAM].getValue() > 0.5) {
 			upVperSec = std::pow(10.f, params[UPRATE_PARAM].getValue()) * rateScale;
-			accumulator += upVperSec * args.sampleTime;
+			accumulator += (double)upVperSec * args.sampleTime;
 		}
 		if(inputs[DOWN_INPUT].getVoltage() + params[DOWNGATE_PARAM].getValue() > 0.5) {
 			downVperSec = std::pow(10.f, params[DOWNRATE_PARAM].getValue()) * rateScale;
-			accumulator -= downVperSec * args.sampleTime;
+			accumulator -= (double)downVperSec * args.sampleTime;
 		}
 		// internal value of the accumulator is always between 0 and + 10V
-		accumulator = math::clamp(accumulator, 0.f, 10.f);
-		// if output is set to bipolar, a -5V offset isaddded
-		outputs[OUT_OUTPUT].setVoltage(accumulator - (bipolar ? 5.f : 0.f));
+		accumulator = std::min(10., std::max(0., accumulator));
+		// if output is set to bipolar, a -5V offset is added
+		outputs[OUT_OUTPUT].setVoltage((float)(accumulator - (bipolar ? 5. : 0.)));
 	}
 };
 
