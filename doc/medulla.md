@@ -108,8 +108,9 @@ single slot (below). The **play** switch says how:
 | **pong** | to the end and back, again and again. In BEAT the pieces play in order and then in reverse order, each piece forwards |
 
 **trig**, the button or its jack, starts the region again from its start (its
-end, in reverse); in **once** it is what plays it. What is sounding is cut
-with a 1 ms fade first. **Playback > TRIG input behaviour** in the menu:
+end, in reverse); in **once** it is what plays it. In BEAT what is sounding
+crossfades over 2 ms into what leads up to the new start, so a slot picked
+while another plays starts without a click. **Playback > TRIG input behaviour** in the menu:
 Trigger, or Gate, where **once** plays only while the button or the jack is
 held. The light on **trig** is on while the region is playing.
 
@@ -122,8 +123,9 @@ stays in it, at the current stretch, pitch and tails, as if **start** and
 **end** had been set on its edges. Picking another while playing starts it
 from its start.
 
-Click a slot on the display to pick it (the knob turns to it); click it again
-to go back to the loop. The **slot** CV adds to the knob, in one of two ways
+Click a slot on the display to pick it (the knob turns to it); click the slot
+playing to start it again, as **trig** does. The knob full left is the loop
+again. The **slot** CV adds to the knob, in one of two ways
 (**Playback > SLOT input** in the menu):
 
 - **0..10 V across the slots**: the knob's whole range, handy from a

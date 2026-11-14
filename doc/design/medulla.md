@@ -135,7 +135,7 @@ Two heads, `pos_H` and `pos_P` (in samples, `double`). On every output sample a 
   - **Loop** (default): each head wraps on its own.
   - **One-shot**: waits for TRIG, plays the region once; each head stops at its end. What happens at the end, from the menu `One-shot end`: **Silence** (default) or **Hold** (freeze on the last frame). A stopped head waits for the next trigger.
   - **Ping-pong**: each head turns round at either end, reflected so that no sample is skipped.
-- TRIG (button and jack, ORed): its rising edge sends every head to the start of its own direction. What sounds is faded out over 1 ms first in BEAT; in FREE the PV and OLA take the jump as they are. Menu `TRIG input behaviour`: **Trigger** (default) or **Gate**, where a one-shot plays only while TRIG is held (a 5 ms fade on release).
+- TRIG (button and jack, ORed): its rising edge sends every head to the start of its own direction. In BEAT what sounds crossfades over 2 ms (a raised cosine) into the source leading up to the new start, as one segment hands over to the next; in FREE the PV and OLA take the jump as they are. Menu `TRIG input behaviour`: **Trigger** (default) or **Gate**, where a one-shot plays only while TRIG is held (a 5 ms fade on release).
 - The PLAY switch replaced a `Loop mode` menu with Independent and Sync to H. Those only differed when the two heads ran at different directions or freezes from the polyphonic jacks; a ping-pong was the more useful third position.
 
 ### 7.4 Freeze
@@ -218,7 +218,7 @@ Example: TAILS on H with a drum loop slowed down: the ring of the toms and the k
 ### 8.4 Seams and latency
 
 - During a hit the output is the copy of H and P (`level_H · H + level_P · P`, which at unit levels is the original). The PV and the OLA keep synthesising all the time, during the hit too, so that entering the tail their phases and overlap-add are already up to speed.
-- The hand-over hit → tail is a 3 ms crossfade starting at `h_i`; tail → next hit a 2 ms one ending at the attack (which already has 1 ms of pre-roll). Since H + P = original, and the PV and OLA up to speed reproduce the current position, the seam cannot be heard.
+- The hand-over hit → tail is a 3 ms crossfade starting at `h_i`; tail → next hit a 2 ms one ending at the attack (which already has 1 ms of pre-roll), shaped as a raised cosine: a straight ramp leaves a kink at either end, which a slot looping on a held tone makes a click. Since H + P = original, and the PV and OLA up to speed reproduce the current position, the seam cannot be heard.
 - **Zero latency**: the map is known ahead, so the PV is fed the position the map will give N_pv/2 samples later and the OLA the one N_ola/2 later. Their outputs then land on the right sample, and the copied hits and the tails line up without delaying anything. If STRETCH or CLOCK change, the prediction is off by a little for half a frame: an error of position, not a click.
 - **Priming**: with no latency to hide behind, an engine that has just started would play an incomplete overlap for its first window. So on start and on switching into BEAT both engines run silently for one window on the source leading up to the start, and their first audible frame is complete.
 
@@ -228,7 +228,7 @@ Example: TAILS on H with a drum loop slowed down: the ring of the toms and the k
 - **FREEZE**: the cursor stops. Inside a stretched tail the PV and OLA hold that point; inside a hit or a natural tail the output goes over in 5 ms to the PV and OLA at the current position, and back to the copy on release. With a polyphonic cable, channel 1 counts.
 - **POS**: scrubbing through the map: the voltage gives a fraction of the loop's output, and from it the segment and u. With a polyphonic cable, channel 1 counts.
 - **PITCH**: only on the stretched tails (H in the PV, P in the OLA). The hits and the natural tails stay as they are.
-- **TRIG**: the cursor to the first segment (the last in reverse), after a 1 ms choke if something sounds; the engines are primed on the new start (8.4) so a stretched tail starts complete.
+- **TRIG**: the cursor to the first segment (the last in reverse), after a 2 ms crossfade if something sounds: the old output fades out as the source leading up to the new start fades in, so the start lands on its own lead-in and not on silence (a straight cut on a held tone is a step; measured, 1200x the tone's own second difference, now below the loop's own seam); the engines are primed on the new start (8.4) so a stretched tail starts complete.
 - **EOC**: at every turn of the region (a wrap, a ping-pong's turn, a one-shot's end), on both channels.
 - **POS out**: the fraction of the loop's output, on both channels.
 
@@ -242,7 +242,7 @@ The whole buffer, cut as in 6.5 (at the attacks, or on the grid), is a row of **
 
 - **SLOT** knob: 0..1 split in n + 1 equal steps, the first the loop, then one per slot (`floor(v · (n + 1))`). The number of slots changes with the analysis, so the knob's value is a fraction and its tooltip says which slot it picks ("3 of 16").
 - **SLOT** CV, by the menu `SLOT input`: **0..10 V across the slots** (default; added to the knob as `V/10`) or **1/12 V per slot** (`round(V · 12)` steps added to the knob's step). Clamped to the slots there are.
-- **Click on the display**: picks the slot under the pointer by turning the knob to the middle of its step (undoable as a knob move); a click on the slot already picked turns it back to the loop.
+- **Click on the display**: picks the slot under the pointer by turning the knob to the middle of its step (undoable as a knob move); a click on the slot playing starts it again, as TRIG does (it used to go back to the loop, which read as picking several slots at once). The knob full left is the loop.
 - A new slot while playing starts from its start, as a trigger does; while a one-shot waits, it only sets the region.
 - The slot plays at the current stretch, pitch and TAILS. HIT fires as it starts.
 
@@ -438,7 +438,7 @@ Clock
 18. **HOLD**: pairs of hits 15 ms apart count as two at HOLD 10 ms and as one at HOLD 30 ms.
 19. **Grid**: 8 beats in sixteenths cut into 32 slots exactly on the grid.
 20. **QUANT**: on a loop played ±8 ms loose, at 100% every hit plays within 1 sample of its grid line (scaled by α); at 50% halfway.
-21. **Slots**: on a slot, one-shot and one-shot on the gate are silent before the trigger, play the slot's hit as the input (< −60 dB), then are silent (after the slot, after the gate); a loop on a slot restarts 1 ms after the trigger and comes round after one slot. In FREE the heads stay in the slot. Retriggers every 90 ms cycling slots: no second difference beyond the loop's own.
+21. **Slots**: on a slot, one-shot and one-shot on the gate are silent before the trigger, play the slot's hit as the input (< −60 dB), then are silent (after the slot, after the gate); a loop on a slot restarts 2 ms after the trigger and comes round after one slot. In FREE the heads stay in the slot. Retriggers every 90 ms cycling slots: no second difference beyond the loop's own. A new slot every 137 ms on a held tone cut at every phase: copied, within 3x the tone's own second difference; through the engines, no rougher than the slot's own seam as it loops.
 22. **PLAY**: Ping-pong turns at both ends of the region, in FREE (the head a quarter of the way back a quarter of a pass after the turn) and in BEAT (the segments back in reverse order); One-shot is silent until its trigger.
 
 ## 18. Open questions
