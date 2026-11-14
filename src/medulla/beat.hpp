@@ -35,7 +35,7 @@ namespace medulla {
 
 enum PlayMode { MODE_FREE = 0, MODE_BEAT };
 enum Tails { TAILS_P = 0, TAILS_BOTH, TAILS_H };   // which components' tails stretch
-const float kBeatChokeMs = 1.f;    // a retrigger fades what is playing out first
+const float kBeatChokeMs = 2.f;    // a retrigger crossfades what plays into the new start
 
 const float kBeatLeadMs = 2.f;     // into the next segment
 const float kBeatHitFadeMs = 3.f;  // a hit into its tail
@@ -173,7 +173,8 @@ struct BeatPlayer {
     bool idle = false;          // one-shot: waiting for a trigger (or TRIG let go)
     bool pending = false;       // a start, once the choke has faded
     float choke = 1.f;
-    long chokeLen = 48, chokeLeft = -1;   // samples of the choke, and those left
+    long chokeLen = 96, chokeLeft = -1;   // samples of the choke, and those left
+    long chokeTo = 0;           // where the new start is, read up to during the choke
     float sr = 48000.f;
     long lead = 96, hitFade = 144;
     float rampStep = 1.f / 240.f;
@@ -286,6 +287,13 @@ struct BeatPlayer {
 
     bool playing() const { return !idle && !ended; }
 
+    // a fade over [0, 1], a raised cosine: a straight ramp leaves a kink at
+    // either end, which on a held tone is a click
+    static float smooth(double x) {
+        x = std::min(1., std::max(0., x));
+        return (float)(0.5 - 0.5 * std::cos(M_PI * x));
+    }
+
     BeatFrame tick(const Material& m, const BeatInput& in) {
         BeatFrame f;
         if (m.length <= 0 || in.e <= in.s) return f;
@@ -330,7 +338,7 @@ struct BeatPlayer {
         if (in.play != PLAY_ONESHOT) idle = ended = false;
         if (!in.scrub && !ended) dir = d * bounce;
 
-        // TRIG: back to the start, after a 1 ms choke if something sounds;
+        // TRIG: back to the start, crossfading over 2 ms if something sounds;
         // a one-shot set to follow the gate stops when TRIG is let go
         if (in.trig) pending = true;
         if (pending && !in.scrub) {
@@ -338,9 +346,15 @@ struct BeatPlayer {
             bool atStart = k == first(d) && u == 0.;
             bool sounding = playing() && endGain > 0.f && !atStart;
             if (sounding && chokeLeft != 0) {
-                if (chokeLeft < 0) chokeLeft = chokeLen;
+                if (chokeLeft < 0) {
+                    chokeLeft = chokeLen;
+                    // the new start: the first segment of the region as it is now
+                    BeatView nv;
+                    nv.build(m, in.s, in.e);
+                    chokeTo = nv.count() > 0 ? nv.seg(d >= 0 ? 0 : nv.count() - 1).begin : in.s;
+                }
                 chokeLeft--;
-                choke = (float)chokeLeft / (float)chokeLen;
+                choke = smooth((double)chokeLeft / (double)chokeLen);
             }
             else {
                 build(m, in.s, in.e);
@@ -374,11 +388,11 @@ struct BeatPlayer {
         BeatView::Seg gn = view.seg(nk);
         // a one-shot that ends in silence fades over its last `lead` samples
         bool stops = !hasNext && !in.oneShotHold;
-        float gEnd = (hasNext || stops) ? (float)std::min(1., std::max(0., (out - u) / lead)) : 1.f;
+        float gEnd = (hasNext || stops) ? smooth((out - u) / lead) : 1.f;
         // a natural tail fades out as the source reaches the next attack; it
         // takes the lower of that and the segment's own end, so at 1x the
         // two are one fade and the hand-over to the next copy is exact
-        float gNat = std::min(gEnd, (float)std::min(1., std::max(0., (L - u) / lead)));
+        float gNat = std::min(gEnd, smooth((L - u) / lead));
 
         for (int c = 0; c < COMP_COUNT; ++c) {
             bool st = in.stretch[c];
@@ -403,6 +417,14 @@ struct BeatPlayer {
         for (int c = 0; c < COMP_COUNT; ++c) {
             for (int ch = 0; ch < 2; ++ch) f.copy[c][ch] *= (1.f - freezeMix) * endGain * choke;
             f.engine[c] = (f.engine[c] * (1.f - freezeMix) + freezeMix) * endGain * choke;
+            // the choke hands over to what leads up to the new start, as a
+            // segment hands over to the next: the start lands on its own
+            // lead-in, not on silence
+            if (chokeLeft >= 0) {
+                float x = (1.f - choke) * (1.f - freezeMix);
+                for (int ch = 0; ch < 2; ++ch)
+                    f.copy[c][ch] += x * beatRead(m, c, ch, (double)(chokeTo - chokeLeft - 1));
+            }
             bool still = hold || in.scrub || freezeMix > 0.f;
             if (in.due[c]) f.feed[c] = still ? here : sourceAhead((double)in.ahead[c], in);
         }

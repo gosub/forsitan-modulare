@@ -1069,7 +1069,7 @@ static int cmdSlices() {
             y[i] = o.comp[0][0] + o.comp[1][0];
             if (o.hit) hits.push_back((long)i);
         }
-        // a loop is playing when the trigger comes: it chokes for 1 ms first
+        // a loop is playing when the trigger comes: it crossfades first
         size_t from = at + (play == PLAY_LOOP ? chokeLen : 0);
         double before = 0.;
         for (size_t i = 0; i < at; ++i) before = std::max(before, (double)std::fabs(y[i]));
@@ -1083,8 +1083,8 @@ static int cmdSlices() {
         if (play == PLAY_LOOP) {
             bool again = false;
             for (long t : hits) if (std::labs(t - (long)(from + L5)) <= 1) again = true;
-            snprintf(what, sizeof what, "loop on slot 6: the trigger starts it 1 ms later, the hit is the input (%.1f dB), it comes round after one slot",
-                     db(e / ref));
+            snprintf(what, sizeof what, "loop on slot 6: the trigger starts it %.0f ms later, the hit is the input (%.1f dB), it comes round after one slot",
+                     (double)kBeatChokeMs, db(e / ref));
             check(db(e / ref) < -60. && again, what);
         }
         else {
@@ -1155,6 +1155,52 @@ static int cmdSlices() {
         }
         snprintf(what, sizeof what, "retriggers every 90 ms: worst second difference %.2fx the loop's own", worst / own);
         check(worst <= own, what);
+    }
+    // a new slot while one plays, on a held tone cut every 2777 samples (so
+    // every slot starts at another phase): copied (natural tails), the jump
+    // is as smooth as the tone itself; through the stretch engines it is no
+    // rougher than the slot's own seam as it loops. In BEAT and in FREE,
+    // with H alone and P alone. A straight cut was 1200x.
+    for (int mode : { (int)MODE_BEAT, (int)MODE_FREE })
+    for (int comp : { (int)COMP_H, (int)COMP_P })
+    for (bool natural : { true, false }) {
+        if (mode == MODE_FREE && natural) continue;   // FREE has no tails
+        Bench t;
+        size_t n = (size_t)(4. * SR);
+        std::vector<float> tone = sine(n, 220.f, 2.f), none(n, 0.f);
+        if (comp == COMP_H) t.direct(tone, none);
+        else t.direct(none, tone);
+        for (long o = 0; o < (long)n; o += 2777) {
+            t.hits.onset.push_back(o);
+            t.hits.length.push_back(480);
+            t.hits.target.push_back((double)o);
+        }
+        t.view();
+        Run run(t);
+        run.c.mode = mode;
+        run.c.play = PLAY_LOOP;
+        if (natural) run.c.tails = comp == COMP_H ? TAILS_P : TAILS_H;
+        size_t len = (size_t)(3. * SR), every = (size_t)(0.137 * SR), settle = (size_t)(0.2 * SR);
+        double own = 2. * std::pow(2. * M_PI * 220. / SR, 2.);   // the tone's own
+        double jump = 0., loop = 0.;
+        float y1 = 0.f, y2 = 0.f;
+        for (size_t i = 0; i < len; ++i) {
+            if (i >= settle) run.c.slot = (long)((i / every) * 7 % 40);
+            Out o = run.tick();
+            float y = o.comp[comp][0];
+            if (i >= settle + 2) {
+                // the jump: the choke and the new start's first samples
+                double d2 = std::fabs(y - 2.f * y1 + y2);
+                if ((i - settle) % every < 400) jump = std::max(jump, d2);
+                else loop = std::max(loop, d2);
+            }
+            y2 = y1;
+            y1 = y;
+        }
+        snprintf(what, sizeof what, "%s, %s%s: a new slot every 137 ms, second difference %.2fx the tone's own (%.2fx looping)",
+                 mode == MODE_BEAT ? "BEAT" : "FREE", comp == COMP_H ? "H" : "P",
+                 mode == MODE_FREE ? "" : natural ? ", natural" : ", stretched", jump / own, loop / own);
+        check(natural || mode == MODE_FREE ? jump <= 3. * own : jump <= loop, what);
     }
     return failures ? 1 : 0;
 }
