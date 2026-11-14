@@ -454,16 +454,18 @@ static void testSlices() {
     // PLAY one-shot on a slot: silent until the trigger, the slot, silent again
     rig.m.params[Medulla::PLAY_PARAM].setValue(1.f);
     rig.m.inputs[Medulla::TRIG_INPUT].channels = 1;
-    rig.m.inputs[Medulla::SLOT_INPUT].channels = 1;
+    rig.m.inputs[Medulla::START_INPUT].channels = 1;
     connect(rig.m, Medulla::TRIG_INPUT, 0.f);
-    // slot 3 by 1/12 V per slot, the knob at the loop
+    // snapped, one slot long: slot 4 by 1/12 V a slot, the START knob on slot 1
+    rig.m.params[Medulla::SNAP_PARAM].setValue(1.f);
+    rig.m.params[Medulla::LEN_PARAM].setValue(0.f);
     rig.m.slotSelect = 1;
-    connect(rig.m, Medulla::SLOT_INPUT, 3.f / 12.f);
+    connect(rig.m, Medulla::START_INPUT, 3.f / 12.f);
     // switched to one-shot while playing, the region plays out, then waits
     rig.run(0.5f);
     long n = (long)h.size();
     long slotLen = (long)(rig.m.active->mat.length / n);
-    long picked = rig.m.engine.slotNow + 1;
+    long picked = rig.m.engine.slotFirst + 1;
     rig.resetStats();
     rig.run(0.2f);
     double before = rig.mix.peak;
@@ -480,7 +482,7 @@ static void testSlices() {
     double after = rig.mix.peak;
     bool unlit = rig.m.lights[Medulla::TRIG_LIGHT].getBrightness() < 0.5f;
     report("medulla", "oneshot_silent_before", before, before == 0.f);
-    report("medulla", "slot_semitone_3", (double)picked, picked == 3);
+    report("medulla", "start_semitone_3_is_slot_4", (double)picked, picked == 4 && rig.m.engine.slotLen == 1);
     report("medulla", "trig_plays_the_slot_rms", during, during > 0.3);
     report("medulla", "trig_light_while_playing", lit && unlit, lit && unlit);
     report("medulla", "oneshot_silent_after", after, after == 0.f);
@@ -491,22 +493,34 @@ static void testSlices() {
     rig.resetStats();
     for (long i = 0; i < slotLen / 2; ++i) rig.tick(0.f);
     report("medulla", "trig_button_plays_rms", rig.mix.rms(), rig.mix.rms() > 0.3);
-    // slot by 0..10 V across the loop and the slots: 5 V is the middle step
+    // START by 0..10 V across the slots: 0 V is slot 1, 5 V the middle one
     rig.m.slotSelect = 0;
-    connect(rig.m, Medulla::SLOT_INPUT, 5.f);
+    connect(rig.m, Medulla::START_INPUT, 0.f);
     rig.tick(0.f);
-    long mid = (long)std::floor(0.5 * (n + 1));
-    report("medulla", "slot_spread_middle", (double)(rig.m.engine.slotNow + 1), rig.m.engine.slotNow + 1 == mid);
-    // the knob alone, as a click on the display sets it
-    rig.m.inputs[Medulla::SLOT_INPUT].channels = 0;
-    rig.m.params[Medulla::SLOT_PARAM].setValue(Medulla::slotValue(4, (int)n));
+    bool first = rig.m.engine.slotFirst == 0;
+    connect(rig.m, Medulla::START_INPUT, 5.f);
     rig.tick(0.f);
-    long s4 = rig.m.engine.slotNow + 1;
-    report("medulla", "slot_knob_4", (double)s4, s4 == 4 &&
-           rig.m.engine.regS == rig.m.active->hits.onset[3] && rig.m.engine.regE == rig.m.active->hits.onset[4]);
-    rig.m.params[Medulla::SLOT_PARAM].setValue(0.f);
+    long mid = (long)std::floor(0.5 * n);
+    report("medulla", "start_spread_0V_first_5V_middle", (double)(rig.m.engine.slotFirst + 1),
+           first && rig.m.engine.slotFirst == mid);
+    // the knobs alone, as a click or a drag on the display sets them: slot 4,
+    // then slots 4 and 5
+    rig.m.inputs[Medulla::START_INPUT].channels = 0;
+    rig.m.params[Medulla::START_PARAM].setValue(Medulla::slotIndexValue(3, (int)n));
     rig.tick(0.f);
-    report("medulla", "slot_knob_left_is_the_loop", (double)rig.m.engine.slotNow, rig.m.engine.slotNow == -1);
+    const std::vector<long>& on = rig.m.active->hits.onset;
+    bool one = rig.m.engine.slotFirst == 3 && rig.m.engine.regS == on[3] && rig.m.engine.regE == on[4];
+    rig.m.params[Medulla::LEN_PARAM].setValue(Medulla::slotIndexValue(1, (int)n));
+    rig.tick(0.f);
+    bool two = rig.m.engine.slotLen == 2 && rig.m.engine.regS == on[3] && rig.m.engine.regE == on[5];
+    report("medulla", "start_len_knobs_slot_4_then_4_5", (double)rig.m.engine.slotLen, one && two);
+    // SNAP off, START full left and LEN full right: the whole buffer
+    rig.m.params[Medulla::SNAP_PARAM].setValue(0.f);
+    rig.m.params[Medulla::START_PARAM].setValue(0.f);
+    rig.m.params[Medulla::LEN_PARAM].setValue(1.f);
+    rig.tick(0.f);
+    report("medulla", "free_full_is_the_buffer", (double)rig.m.engine.regE,
+           rig.m.engine.slotFirst == -1 && rig.m.engine.regS == 0 && rig.m.engine.regE == rig.m.active->mat.length);
 }
 
 SMOKE_MAIN(testEmpty, testRecord, testTooShort, testGate, testSaveReload, testClear,

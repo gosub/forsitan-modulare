@@ -124,7 +124,7 @@ inline void appendMedullaMenu(Menu* menu, Medulla* m) {
         sub->addChild(createIndexSubmenuItem("TRIG input behaviour", {"Trigger", "Gate (one-shot plays while held)"},
             [=]() { return m->trigGate ? 1 : 0; },
             [=](int i) { m->trigGate = i == 1; }));
-        sub->addChild(createIndexSubmenuItem("SLOT input", {"0..10 V across the slots", "1/12 V per slot"},
+        sub->addChild(createIndexSubmenuItem("START / LEN input, snapped", {"0..10 V across the slots", "1/12 V per slot"},
             [=]() { return m->slotSelect; },
             [=](int i) { m->slotSelect = i; }));
     }));

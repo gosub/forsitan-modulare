@@ -1,4 +1,4 @@
-// medulla/display.hpp - the display: the buffer, H and P, the hits, the region and the heads; a click picks a slot
+// medulla/display.hpp - the display: the buffer, H and P, the hits, the region and the head; a click picks a slot as the region, a drag a span
 // Rack side: included once, by src/medulla.cpp.
 
 #pragma once
@@ -57,9 +57,11 @@ struct MedullaDisplay : TransparentWidget {
             else
                 status = "EMPTY";
             if (module->params[Medulla::MODE_PARAM].getValue() > 0.5f) status += "  BEAT";
-            int si = module->slotIndex.load();
-            if (si > 0 && module->hasMaterial.load())
-                status += string::f("  SLOT %d/%d", si, module->slotTotal.load());
+            int si = module->slotFirst.load(), sn = module->slotSpan.load();
+            if (si > 0 && module->hasMaterial.load()) {
+                if (sn <= 1) status += string::f("  SLOT %d/%d", si, module->slotTotal.load());
+                else status += string::f("  SLOTS %d-%d/%d", si, si + sn - 1, module->slotTotal.load());
+            }
             if (ov.bpm > 0. && module->hasMaterial.load())
                 status += string::f("  %.1f bpm, %d beats", ov.bpm, ov.beats);
         }
@@ -73,9 +75,9 @@ struct MedullaDisplay : TransparentWidget {
             scale = scale > 1e-6f ? half / scale : 0.f;
             float colW = W / ov.columns;
 
-            // the region: the loop, or the slot chosen, brighter
+            // the region, brighter snapped to the slots
             float la = module->loopA.load() * W, lb = module->loopB.load() * W;
-            bool slot = module->slotIndex.load() > 0;
+            bool slot = module->slotFirst.load() > 0;
             nvgBeginPath(vg);
             nvgRect(vg, la, waveTop, std::max(1.f, lb - la), waveH);
             nvgFillColor(vg, nvgRGBA(0xff, 0xd5, 0x00, slot ? 0x30 : 0x18));
@@ -159,33 +161,101 @@ struct MedullaDisplay : TransparentWidget {
         TransparentWidget::drawLayer(args, layer);
     }
 
-    // A click picks the slot under it as the region; it turns the SLOT
-    // knob, so it can be undone like any knob. A click on the slot already
-    // picked starts it again, as TRIG does; the knob full left is the loop.
+    // A click picks the slot under it as the region, a drag the slots (or,
+    // with SNAP off, the stretch) it covers. It turns START and LEN, so it is
+    // undone like a knob move. A click on the region already picked starts
+    // it again, as TRIG does.
+    float x0 = 0.f, x1 = 0.f;         // the drag, fractions of the display
+    float oldStart = 0.f, oldLen = 0.f;
+    bool dragging = false, same = false;
+
+    // the slot holding fraction x of the buffer, from 0
+    int slotUnder(float x) const {
+        int n = (int)ov.starts.size();
+        int k = (int)(std::upper_bound(ov.starts.begin(), ov.starts.end(), x) - ov.starts.begin()) - 1;
+        return clamp(k, 0, std::max(0, n - 1));
+    }
+
+    // START and LEN for the span a..b of the display (a click: a == b)
+    void valuesFor(float a, float b, float& start, float& len) const {
+        int n = (int)ov.starts.size();
+        bool snapped = module->params[Medulla::SNAP_PARAM].getValue() > 0.5f;
+        float lo = std::min(a, b), hi = std::max(a, b);
+        bool click = (hi - lo) * box.size.x < 2.f;
+        int k0 = slotUnder(lo), k1 = click ? k0 : slotUnder(hi);
+        if (snapped) {
+            start = Medulla::slotIndexValue(k0, n);
+            len = Medulla::slotIndexValue(k1 - k0, n);
+        }
+        else if (click) {
+            start = ov.starts[k0];
+            len = (k0 + 1 < n ? ov.starts[k0 + 1] : 1.f) - start;
+        }
+        else {
+            start = lo;
+            len = hi - lo;
+        }
+    }
+
+    void apply(float a, float b) {
+        float st, ln;
+        valuesFor(a, b, st, ln);
+        module->paramQuantities[Medulla::START_PARAM]->setValue(st);
+        module->paramQuantities[Medulla::LEN_PARAM]->setValue(ln);
+    }
+
     void onButton(const ButtonEvent& e) override {
         if (!module || e.action != GLFW_PRESS || e.button != GLFW_MOUSE_BUTTON_LEFT) return;
         if (!module->hasMaterial.load() || ov.starts.empty() || box.size.x <= 0.f) return;
-        float x = clamp(e.pos.x / box.size.x, 0.f, 1.f);
+        x0 = x1 = clamp(e.pos.x / box.size.x, 0.f, 1.f);
+        oldStart = module->params[Medulla::START_PARAM].getValue();
+        oldLen = module->params[Medulla::LEN_PARAM].getValue();
+        // the same region as the one playing: a click on it restarts it
+        float st, ln;
+        valuesFor(x0, x0, st, ln);
+        bool snapped = module->params[Medulla::SNAP_PARAM].getValue() > 0.5f;
         int n = (int)ov.starts.size();
-        int k = (int)(std::upper_bound(ov.starts.begin(), ov.starts.end(), x) - ov.starts.begin());
-        k = clamp(k, 1, n);   // slot k, counted from 1
-        ParamQuantity* pq = module->paramQuantities[Medulla::SLOT_PARAM];
-        float old = pq->getValue();
-        if (module->slotIndex.load() == k) {
+        if (snapped)
+            same = Medulla::slotIndexOf(oldStart, n) == Medulla::slotIndexOf(st, n) &&
+                   Medulla::slotIndexOf(oldLen, n) == 0;
+        else
+            same = std::fabs(st - oldStart) < 1e-4f && std::fabs(ln - oldLen) < 1e-4f;
+        dragging = true;
+        apply(x0, x1);
+        e.consume(this);
+    }
+
+    void onDragHover(const DragHoverEvent& e) override {
+        if (!dragging || e.origin != this || box.size.x <= 0.f) return;
+        x1 = clamp(e.pos.x / box.size.x, 0.f, 1.f);
+        apply(x0, x1);
+        e.consume(this);
+    }
+
+    void onDragEnd(const DragEndEvent& e) override {
+        if (!dragging || !module) return;
+        dragging = false;
+        bool click = std::fabs(x1 - x0) * box.size.x < 2.f;
+        if (click && same) {
             module->clickTrig.store(true);
-            e.consume(this);
             return;
         }
-        float v = Medulla::slotValue(k, n);
-        pq->setValue(v);
-        history::ParamChange* h = new history::ParamChange;
-        h->name = "pick slot";
-        h->moduleId = module->id;
-        h->paramId = Medulla::SLOT_PARAM;
-        h->oldValue = old;
-        h->newValue = v;
+        float st = module->params[Medulla::START_PARAM].getValue();
+        float ln = module->params[Medulla::LEN_PARAM].getValue();
+        if (st == oldStart && ln == oldLen) return;
+        history::ComplexAction* h = new history::ComplexAction;
+        h->name = click ? "pick slot" : "pick region";
+        const int ids[2] = { Medulla::START_PARAM, Medulla::LEN_PARAM };
+        const float olds[2] = { oldStart, oldLen }, news[2] = { st, ln };
+        for (int i = 0; i < 2; ++i) {
+            history::ParamChange* c = new history::ParamChange;
+            c->moduleId = module->id;
+            c->paramId = ids[i];
+            c->oldValue = olds[i];
+            c->newValue = news[i];
+            h->push(c);
+        }
         APP->history->push(h);
-        e.consume(this);
     }
 
     void draw(const DrawArgs& args) override {

@@ -692,8 +692,8 @@ static int cmdLoops() {
     char what[160];
     {
         Run run(b);
-        run.c.loopStart = 0.25f;
-        run.c.loopEnd = 0.75f;
+        run.c.startFrac = 0.25f;
+        run.c.lenFrac = 0.5f;
         run.c.trig = true;
         int eocs = 0;
         double lo = 1., hi = 0.;
@@ -710,8 +710,8 @@ static int cmdLoops() {
     {
         Run run(b);
         run.c.play = PLAY_PINGPONG;
-        run.c.loopStart = 0.25f;
-        run.c.loopEnd = 0.75f;
+        run.c.startFrac = 0.25f;
+        run.c.lenFrac = 0.5f;
         run.c.trig = true;
         int eocs = 0;
         double lo = 1., hi = 0., at125 = 0.;
@@ -1060,7 +1060,8 @@ static int cmdSlices() {
         run.c.mode = MODE_BEAT;
         run.c.play = play < 0 ? PLAY_ONESHOT : play;
         run.c.gateMode = play < 0;
-        run.c.slot = 5;
+        run.c.snapSlots = true;
+        run.c.startSlot = 5;
         size_t len = (size_t)(1.5 * SR);
         std::vector<float> y(len);
         std::vector<long> hits;
@@ -1099,10 +1100,36 @@ static int cmdSlices() {
             check(before == 0. && db(e / ref) < -60. && after < 1e-4, what);
         }
     }
+    // START + LEN: snapped, slot 6 and 3 slots is hits 5..8; the last slot
+    // and 4 is cut short at the buffer's end; free, in BEAT, a START just
+    // short of hit 5 lands on it
+    {
+        Run run(b);
+        long n = (long)b.n, m = (long)b.hits.size();
+        run.c.snapSlots = true;
+        run.c.startSlot = 5;
+        run.c.lenSlots = 3;
+        run.tick();
+        bool three = run.e->regS == b.hits.onset[5] && run.e->regE == b.hits.onset[8];
+        run.c.startSlot = m - 1;
+        run.c.lenSlots = 4;
+        run.tick();
+        bool cut = run.e->regS == b.hits.onset[m - 1] && run.e->regE == n && run.e->slotLen == 1;
+        Run beat(b);
+        beat.c.mode = MODE_BEAT;
+        beat.c.startFrac = (float)((b.hits.onset[5] - 100) / (double)n);
+        beat.c.lenFrac = 0.25f;
+        beat.tick();
+        bool snapped = beat.e->regS == b.hits.onset[5];
+        snprintf(what, sizeof what, "START + LEN: slots 6..8 are hits 5..8 (%s), the last slot and 4 ends at the buffer's end (%s), BEAT lands a free START on the nearest hit (%s)",
+                 three ? "yes" : "no", cut ? "yes" : "no", snapped ? "yes" : "no");
+        check(three && cut && snapped, what);
+    }
     // FREE: the slot is the region (widened to one PV window if shorter)
     {
         Run run(b);
-        run.c.slot = 5;
+        run.c.snapSlots = true;
+        run.c.startSlot = 5;
         run.c.trig = true;
         double lo = 1e18, hi = 0.;
         for (size_t i = 0; i < (size_t)(2. * SR); ++i) {
@@ -1149,7 +1176,8 @@ static int cmdSlices() {
         float y1 = 0.f, y2 = 0.f;
         for (size_t i = 0; i < len; ++i) {
             run.c.trig = (i % (size_t)(0.09 * SR)) == 100;
-            run.c.slot = (long)((i / (size_t)(0.09 * SR)) * 7 % 20);
+            run.c.snapSlots = true;
+            run.c.startSlot = (long)((i / (size_t)(0.09 * SR)) * 7 % 20);
             Out o = run.tick();
             float y = o.comp[0][0] + o.comp[1][0];
             if (i >= 2) worst = std::max(worst, (double)std::fabs(y - 2.f * y1 + y2));
@@ -1188,7 +1216,8 @@ static int cmdSlices() {
         double jump = 0., loop = 0.;
         float y1 = 0.f, y2 = 0.f;
         for (size_t i = 0; i < len; ++i) {
-            if (i >= settle) run.c.slot = (long)((i / every) * 7 % 40);
+            run.c.snapSlots = i >= settle;
+            run.c.startSlot = (long)((i / every) * 7 % 40);
             Out o = run.tick();
             float y = o.comp[comp][0];
             if (i >= settle + 2) {
@@ -1271,7 +1300,7 @@ static int cmdClock() {
     Bench b = drumBench(100.);   // 8 beats
     Run run(b);
     run.c.mode = MODE_BEAT;
-    run.c.loopEnd = 0.5f;        // the first bar: 4 beats, 2.4 s
+    run.c.lenFrac = 0.5f;        // the first bar: 4 beats, 2.4 s
     run.c.trig = true;
     ClockFollower clk;
     double loopSec = 0.5 * b.n / SR;
@@ -1332,13 +1361,15 @@ static int cmdFuzz() {
             c.freeze = u(rng) < 0.1f;
             c.rho = std::pow(2.f, -2.f + 4.f * u(rng));
             c.scrubFrac = u(rng);
-            c.loopStart = u(rng);
-            c.loopEnd = u(rng);
+            c.startFrac = u(rng);
+            c.lenFrac = u(rng);
             c.scrub = u(rng) < 0.15f;
             c.trig = u(rng) < 0.1f;
             c.gate = u(rng) < 0.5f;
             c.gateMode = u(rng) < 0.3f;
-            c.slot = u(rng) < 0.3f ? (long)(u(rng) * 40) - 5 : -1;
+            c.snapSlots = u(rng) < 0.3f;
+            c.startSlot = (long)(u(rng) * 40) - 5;
+            c.lenSlots = (long)(u(rng) * 8) - 2;
             c.play = (int)(u(rng) * 3) % 3;
             c.oneShotHold = u(rng) < 0.5f;
             c.reverseGrains = u(rng) < 0.5f;

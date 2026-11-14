@@ -48,8 +48,8 @@ struct Medulla : Module {
         REC_PARAM, CLEAR_PARAM,
         MODE_PARAM, TAILS_PARAM, SENS_PARAM, HOLD_PARAM, HIT_PARAM,
         QUANT_PARAM, GRID_PARAM, SLICE_PARAM,
-        STRETCH_PARAM, LOOP_START_PARAM, LOOP_END_PARAM,
-        FREEZE_PARAM, REVERSE_PARAM, PITCH_PARAM, SLOT_PARAM, TRIG_PARAM, PLAY_PARAM,
+        STRETCH_PARAM, START_PARAM, LEN_PARAM,
+        FREEZE_PARAM, REVERSE_PARAM, PITCH_PARAM, SNAP_PARAM, TRIG_PARAM, PLAY_PARAM,
         LEVEL_H_PARAM, LEVEL_P_PARAM,
         // the separation's own: sliders in the menu, not on the panel
         HLEN_PARAM, PLEN_PARAM, BIAS_PARAM,
@@ -57,8 +57,8 @@ struct Medulla : Module {
     };
     enum InputId {
         IN_L_INPUT, IN_R_INPUT, REC_INPUT, FREEZE_INPUT, REVERSE_INPUT,
-        PITCH_INPUT, POS_INPUT, STRETCH_INPUT, LOOP_START_INPUT, LOOP_END_INPUT,
-        CLOCK_INPUT, TRIG_INPUT, SLOT_INPUT, LEVEL_H_INPUT, LEVEL_P_INPUT,
+        PITCH_INPUT, POS_INPUT, STRETCH_INPUT, START_INPUT, LEN_INPUT,
+        CLOCK_INPUT, TRIG_INPUT, LEVEL_H_INPUT, LEVEL_P_INPUT,
         INPUTS_LEN
     };
     enum OutputId {
@@ -87,7 +87,7 @@ struct Medulla : Module {
     bool oneShotHold = false;
     bool posAhead = false;      // FREE: POS out with the head, not delayed to the sound
     bool renderStems = false;
-    int slotSelect = 0;         // SLOT CV: 0 = 0..10 V across the slots, 1 = 1/12 V per slot
+    int slotSelect = 0;         // START / LEN CV snapped: 0 = 0..10 V across the slots, 1 = 1/12 V a slot
     bool trigGate = false;      // TRIG: a trigger, or (one-shot) a gate held to play
     int clockPpqn = 1;          // CLOCK pulses per beat
     int loopBeats = 0;          // beats in the loop under a clock; 0 = from the tempo found
@@ -137,39 +137,40 @@ struct Medulla : Module {
     // display: heads as fractions of the buffer, loop, directions
     std::atomic<float> headFrac{0.f};
     std::atomic<int> headDir{1};
-    std::atomic<float> loopA{0.f}, loopB{1.f};
-    std::atomic<int> slotIndex{0};   // 0 = the loop, n = slot n
+    std::atomic<float> loopA{0.f}, loopB{1.f};   // the region, fractions of the buffer
+    std::atomic<int> slotFirst{0};   // snapped: the region's first slot, from 1; 0 free
+    std::atomic<int> slotSpan{0};    // snapped: how many slots
     std::atomic<int> slotTotal{0};
-    std::atomic<bool> clickTrig{false};   // a click on the slot playing: start it again
+    std::atomic<bool> clickTrig{false};   // a click on the region playing: start it again
 
-    // SLOT: the loop at the left, then one step per slot; the slots change
-    // with the analysis, so the knob is a fraction and says which it picks
-    struct SlotQuantity : ParamQuantity {
-        int total() {
-            Medulla* m = static_cast<Medulla*>(module);
-            return m ? m->slotTotal.load() : 0;
-        }
+    // START and LEN: fractions of the buffer, or with SNAP on slots a slot
+    // and a number of slots. The slots change with the analysis, so the
+    // knobs stay fractions and say what they pick.
+    struct RegionQuantity : ParamQuantity {
+        bool len = false;
+        Medulla* med() { return static_cast<Medulla*>(module); }
+        bool snapped() { return med() && med()->params[SNAP_PARAM].getValue() > 0.5f; }
+        int total() { return med() ? med()->slotTotal.load() : 0; }
         std::string getDisplayValueString() override {
             int n = total();
-            int i = Medulla::slotOf(getValue(), n);
-            if (i == 0) return "loop";
-            return string::f("%d of %d", i, n);
+            if (!snapped() || n <= 0) return string::f("%.1f%%", 100.f * getValue());
+            int i = Medulla::slotIndexOf(getValue(), n);
+            if (len) return string::f("%d slot%s", i + 1, i == 0 ? "" : "s");
+            return string::f("slot %d of %d", i + 1, n);
         }
         void setDisplayValueString(std::string s) override {
             int n = total();
-            if (s == "loop" || s == "all") {
-                setValue(0.f);
-                return;
-            }
-            int i = std::atoi(s.c_str());
-            setValue(Medulla::slotValue(clamp(i, 0, n), n));
+            float v = (float)std::atof(s.c_str());
+            if (!snapped() || n <= 0) setValue(clamp(v / 100.f, 0.f, 1.f));
+            else setValue(Medulla::slotIndexValue(clamp((int)v - 1, 0, n - 1), n));
         }
     };
-    static int slotOf(float v, int n) {
-        return clamp((int)std::floor(clamp(v, 0.f, 1.f) * (n + 1)), 0, n);
+    // slots: the knob's fraction as a slot index, from 0, and back
+    static int slotIndexOf(float v, int n) {
+        return n <= 0 ? 0 : clamp((int)std::floor(clamp(v, 0.f, 1.f) * n), 0, n - 1);
     }
-    static float slotValue(int i, int n) {
-        return i <= 0 ? 0.f : clamp((i + 0.5f) / (n + 1), 0.f, 1.f);
+    static float slotIndexValue(int i, int n) {
+        return n <= 0 ? 0.f : clamp((i + 0.5f) / n, 0.f, 1.f);
     }
 
     // ------------------------------------------------ worker
@@ -209,13 +210,14 @@ struct Medulla : Module {
         configSwitch(GRID_PARAM, 0.f, 5.f, 4.f, "Grid", {"1 bar", "1/2", "1/4", "1/8", "1/16", "1/32"});
         configSwitch(SLICE_PARAM, 0.f, 1.f, 0.f, "Slices", {"At the attacks", "On a grid"});
         configParam(STRETCH_PARAM, -3.f, 5.f, 0.f, "Stretch", "x", 2.f);
-        configParam(LOOP_START_PARAM, 0.f, 1.f, 0.f, "Loop start", "%", 0.f, 100.f);
-        configParam(LOOP_END_PARAM, 0.f, 1.f, 1.f, "Loop end", "%", 0.f, 100.f);
+        configParam<RegionQuantity>(START_PARAM, 0.f, 1.f, 0.f, "Start (of the region)");
+        configParam<RegionQuantity>(LEN_PARAM, 0.f, 1.f, 1.f, "Length (of the region)");
+        static_cast<RegionQuantity*>(paramQuantities[LEN_PARAM])->len = true;
         configButton(FREEZE_PARAM, "Freeze (latching)");
         configButton(REVERSE_PARAM, "Reverse (latching)");
         configParam(PITCH_PARAM, -24.f, 24.f, 0.f, "Pitch", " semitones");
         configSwitch(TAILS_PARAM, 0.f, 2.f, 1.f, "Tails stretched (BEAT; the other rings out naturally)", {"P", "H and P", "H"});
-        configParam<SlotQuantity>(SLOT_PARAM, 0.f, 1.f, 0.f, "Slot (left: the loop between START and END)");
+        configSwitch(SNAP_PARAM, 0.f, 1.f, 0.f, "Snap START and LEN", {"Free", "To the slots"});
         configButton(TRIG_PARAM, "Trigger (the region from its start)");
         configSwitch(PLAY_PARAM, 0.f, 2.f, 0.f, "Play", {"Loop", "One-shot (on a trigger)", "Ping-pong"});
         configParam(LEVEL_H_PARAM, 0.f, 2.f, 1.f, "Harmonic level", "%", 0.f, 100.f);
@@ -229,10 +231,9 @@ struct Medulla : Module {
         configInput(PITCH_INPUT, "Pitch 1 V/oct");
         configInput(POS_INPUT, "Position 0..10 V (patched = scrub)");
         configInput(STRETCH_INPUT, "Stretch 1 V/oct (+1 V doubles the duration)");
-        configInput(LOOP_START_INPUT, "Loop start CV (0..10 V)");
-        configInput(LOOP_END_INPUT, "Loop end CV (0..10 V)");
+        configInput(START_INPUT, "Start CV (0..10 V; snapped, see the menu)");
+        configInput(LEN_INPUT, "Length CV (0..10 V; snapped, see the menu)");
         configInput(TRIG_INPUT, "Trigger (the region from its start; one-shot: plays it, or while held, see the menu)");
-        configInput(SLOT_INPUT, "Slot CV, added to the knob (0..10 V across them, or 1/12 V each: see the menu)");
         configInput(CLOCK_INPUT, "Clock (sets the stretch so the loop lasts its beats; pulses per beat in the menu)");
         configInput(LEVEL_H_INPUT, "Harmonic level CV (10 V = +100%)");
         configInput(LEVEL_P_INPUT, "Percussive level CV (10 V = +100%)");
@@ -483,8 +484,7 @@ struct Medulla : Module {
         if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
         ctl.rho = clamp(std::exp2(oct), 0.25f, 4.f);
 
-        ctl.loopStart = clamp(params[LOOP_START_PARAM].getValue() + finite(inputs[LOOP_START_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
-        ctl.loopEnd = clamp(params[LOOP_END_PARAM].getValue() + finite(inputs[LOOP_END_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
+        regionControls(ctl, true, (int)engine.slotCount());
 
         ctl.scrub = inputs[POS_INPUT].isConnected();
         if (ctl.scrub) ctl.scrubFrac = clamp(finite(inputs[POS_INPUT].getVoltage()) / 10.f, 0.f, 1.f);
@@ -509,15 +509,26 @@ struct Medulla : Module {
         ctl.gate = high;
         ctl.gateMode = trigGate;
 
-        // SLOT: the knob, plus its CV; 0 is the loop, n slot n
-        int n = (int)engine.slotCount();
-        int idx = slotOf(params[SLOT_PARAM].getValue(), n);
-        if (inputs[SLOT_INPUT].isConnected()) {
-            float sv = finite(inputs[SLOT_INPUT].getVoltage());
-            if (slotSelect == 1) idx = clamp(idx + (int)std::lround(sv * 12.f), 0, n);
-            else idx = slotOf(params[SLOT_PARAM].getValue() + sv / 10.f, n);
+    }
+
+    // START + LEN, from the knobs and (cv) their jacks. Snapped, a CV is
+    // 0..10 V across the slots (0 V the first) or 1/12 V a slot, added to
+    // the knob's own.
+    void regionControls(Controls& c, bool cv, int n) {
+        float sv = cv && inputs[START_INPUT].isConnected() ? finite(inputs[START_INPUT].getVoltage()) : 0.f;
+        float lv = cv && inputs[LEN_INPUT].isConnected() ? finite(inputs[LEN_INPUT].getVoltage()) : 0.f;
+        float sk = params[START_PARAM].getValue(), lk = params[LEN_PARAM].getValue();
+        c.snapSlots = params[SNAP_PARAM].getValue() > 0.5f;
+        c.startFrac = clamp(sk + sv / 10.f, 0.f, 1.f);
+        c.lenFrac = clamp(lk + lv / 10.f, 0.f, 1.f);
+        if (slotSelect == 1) {
+            c.startSlot = clamp(slotIndexOf(sk, n) + (int)std::lround(sv * 12.f), 0, std::max(0, n - 1));
+            c.lenSlots = clamp(slotIndexOf(lk, n) + 1 + (int)std::lround(lv * 12.f), 1, std::max(1, n));
         }
-        ctl.slot = idx - 1;
+        else {
+            c.startSlot = slotIndexOf(c.startFrac, n);
+            c.lenSlots = slotIndexOf(c.lenFrac, n) + 1;
+        }
     }
 
     void retire(Analysis* old) {
@@ -702,7 +713,8 @@ struct Medulla : Module {
             headDir.store(engine.tr.dir);
             loopA.store(len > 0 ? (float)engine.regS / len : 0.f);
             loopB.store(len > 0 ? (float)engine.regE / len : 1.f);
-            slotIndex.store((int)engine.slotNow + 1);
+            slotFirst.store((int)engine.slotFirst + 1);
+            slotSpan.store((int)engine.slotLen);
             slotTotal.store((int)engine.slotCount());
             // REC lit while recording, blinking while the buffer is on its way
             float recLight = recording ? 1.f : (recPending ? 0.4f : 0.f);
@@ -725,10 +737,8 @@ struct Medulla : Module {
         if (pitchQuantize) oct = std::round(oct * 12.f) / 12.f;
         c.dir = reverseLatch ? -1 : 1;
         c.rho = clamp(std::exp2(oct), 0.25f, 4.f);
-        c.loopStart = params[LOOP_START_PARAM].getValue();
-        c.loopEnd = params[LOOP_END_PARAM].getValue();
+        regionControls(c, false, slotTotal.load());   // UI thread: the count the audio thread published
         c.play = clamp((int)std::round(params[PLAY_PARAM].getValue()), 0, 2);
-        c.slot = slotOf(params[SLOT_PARAM].getValue(), slotTotal.load()) - 1;
         c.oneShotHold = oneShotHold;
         c.reverseGrains = olaReverseGrains;
         c.pvSize = pvSize;
@@ -794,18 +804,19 @@ struct MedullaWidget : ModuleWidget {
 // @elem LABEL_ONSET label 0.0 label "onset" 0.0 143.70 57.50 size=2
 // @elem STRETCH_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LABEL_STRETCH label 0.0 label "stretch" 0.0 8.70 78.50 size=2
-// @elem LOOP_START_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem START_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LABEL_START label 0.0 label "start" 0.0 22.20 78.50 size=2
-// @elem LOOP_END_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_END label 0.0 label "end" 0.0 35.70 78.50
+// @elem LEN_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LABEL_LEN label 0.0 label "len" 0.0 35.70 78.50
+// @elem SNAP_PARAM CKSS 2.3 param "" 0.0
+// @elem LABEL_SNAP_SLOTS label 0.0 label "slots" 0.0 49.20 64.50 size=2
+// @elem LABEL_SNAP_FREE label 0.0 label "free" 0.0 49.20 77.50 size=2
 // @elem FREEZE_PARAM VCVLightBezel 3.6 param "" 0.0 light=FREEZE_LIGHT
-// @elem LABEL_FREEZE label 0.0 label "freeze" 0.0 49.20 77.00
+// @elem LABEL_FREEZE label 0.0 label "freeze" 0.0 62.70 77.00
 // @elem REVERSE_PARAM VCVLightBezel 3.6 param "" 0.0 light=REVERSE_LIGHT
-// @elem LABEL_REVERSE label 0.0 label "rev" 0.0 62.70 77.00
+// @elem LABEL_REVERSE label 0.0 label "rev" 0.0 76.20 77.00
 // @elem PITCH_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_PITCH label 0.0 label "pitch" 0.0 76.20 78.50
-// @elem SLOT_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem LABEL_SLOT label 0.0 label "slot" 0.0 89.70 78.50
+// @elem LABEL_PITCH label 0.0 label "pitch" 0.0 89.70 78.50
 // @elem TRIG_PARAM VCVLightBezel 3.6 param "" 0.0 light=TRIG_LIGHT
 // @elem LABEL_TRIG label 0.0 label "trig" 0.0 103.20 77.00
 // @elem PLAY_PARAM CKSSThreePos 2.3 param "" 0.0
@@ -817,12 +828,11 @@ struct MedullaWidget : ModuleWidget {
 // @elem LEVEL_H_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LABEL_LEVEL_H label 0.0 label "hrmn" 0.0 136.95 77.50
 // @elem STRETCH_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LOOP_START_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem LOOP_END_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem START_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem LEN_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem FREEZE_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem REVERSE_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem PITCH_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem SLOT_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem TRIG_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem POS_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LABEL_POS_IN label 0.0 label "pos" 0.0 116.70 94.50
@@ -878,23 +888,22 @@ struct MedullaWidget : ModuleWidget {
         addParam(createParamCentered<Trimpot>(mm2px(Vec(130.20f, 50.00f)), module, Medulla::GRID_PARAM));
         addParam(createParamCentered<CKSS>(mm2px(Vec(143.70f, 50.00f)), module, Medulla::SLICE_PARAM));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(8.70f, 70.00f)), module, Medulla::STRETCH_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.20f, 70.00f)), module, Medulla::LOOP_START_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.70f, 70.00f)), module, Medulla::LOOP_END_PARAM));
-        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(49.20f, 70.00f)), module, Medulla::FREEZE_PARAM, Medulla::FREEZE_LIGHT));
-        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(62.70f, 70.00f)), module, Medulla::REVERSE_PARAM, Medulla::REVERSE_LIGHT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(76.20f, 70.00f)), module, Medulla::PITCH_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(89.70f, 70.00f)), module, Medulla::SLOT_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.20f, 70.00f)), module, Medulla::START_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.70f, 70.00f)), module, Medulla::LEN_PARAM));
+        addParam(createParamCentered<CKSS>(mm2px(Vec(49.20f, 70.00f)), module, Medulla::SNAP_PARAM));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(62.70f, 70.00f)), module, Medulla::FREEZE_PARAM, Medulla::FREEZE_LIGHT));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(76.20f, 70.00f)), module, Medulla::REVERSE_PARAM, Medulla::REVERSE_LIGHT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(89.70f, 70.00f)), module, Medulla::PITCH_PARAM));
         addParam(createLightParamCentered<VCVLightBezel<GreenLight>>(mm2px(Vec(103.20f, 70.00f)), module, Medulla::TRIG_PARAM, Medulla::TRIG_LIGHT));
         addParam(createParamCentered<CKSSThreePos>(mm2px(Vec(113.70f, 70.00f)), module, Medulla::PLAY_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(132.20f, 70.00f)), module, Medulla::LEVEL_H_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(141.70f, 70.00f)), module, Medulla::LEVEL_H_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(8.70f, 87.00f)), module, Medulla::STRETCH_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.20f, 87.00f)), module, Medulla::LOOP_START_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.70f, 87.00f)), module, Medulla::LOOP_END_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(49.20f, 87.00f)), module, Medulla::FREEZE_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(62.70f, 87.00f)), module, Medulla::REVERSE_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(76.20f, 87.00f)), module, Medulla::PITCH_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(89.70f, 87.00f)), module, Medulla::SLOT_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.20f, 87.00f)), module, Medulla::START_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.70f, 87.00f)), module, Medulla::LEN_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(62.70f, 87.00f)), module, Medulla::FREEZE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(76.20f, 87.00f)), module, Medulla::REVERSE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(89.70f, 87.00f)), module, Medulla::PITCH_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(103.20f, 87.00f)), module, Medulla::TRIG_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(116.70f, 87.00f)), module, Medulla::POS_INPUT));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(132.20f, 87.00f)), module, Medulla::LEVEL_P_PARAM));

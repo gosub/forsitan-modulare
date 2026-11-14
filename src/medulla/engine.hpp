@@ -8,8 +8,11 @@
 // hands the old one back to its worker. Everything here is preallocated;
 // process() neither allocates nor locks.
 //
-// The region played is the loop between START and END, or one slot: the
-// segments of the whole buffer, cut at its attacks or on the grid.
+// The region played is START + LEN: fractions of the buffer, or (snapped to
+// slots) a first slot and a number of them, the slots being the segments of
+// the whole buffer, cut at its attacks or on the grid. A region past the
+// buffer's end is cut short there. In BEAT a free START lands on the nearest
+// cut, so the region starts on a slot.
 //
 // Alignment (doc/design/medulla.md 7.8): the PV trails its head by N_pv / 2,
 // an OLA by N_ola / 2, so P is delayed by the difference. At stretch 1x and
@@ -34,8 +37,9 @@ struct Controls {
     int dir = 1;                // +1 forward, -1 back
     bool freeze = false;
     float rho = 1.f;            // pitch factor
-    float loopStart = 0.f, loopEnd = 1.f;           // fractions of the buffer
-    long slot = -1;             // the slot played as the region; -1 = the loop
+    bool snapSlots = false;     // the region in slots, not fractions
+    float startFrac = 0.f, lenFrac = 1.f;   // free: fractions of the buffer
+    long startSlot = 0, lenSlots = 1;       // snapped: the first slot (from 0), how many
     bool scrub = false;
     float scrubFrac = 0.f;
     bool trig = false;          // TRIG's rising edge: the region from its start
@@ -124,7 +128,8 @@ struct Engine {
     bool idle = false;          // FREE one-shot: waiting for a trigger
     float idleGain = 1.f;
     BeatView slots;             // the whole buffer's segments: the slots
-    long slotNow = -1;          // the slot playing as the region
+    long slotFirst = -1;        // snapped: the region's first slot; -1 free
+    long slotLen = 0;           // snapped: how many slots
     long regS = 0, regE = 0;    // the region, exact (BEAT plays it as is)
 
     Engine() {
@@ -153,23 +158,45 @@ struct Engine {
     // How many slots the buffer has (at least one once there is a buffer).
     long slotCount() const { return mat ? slots.count() : 0; }
 
-    // The region: the slot asked for, or the loop between START and END.
+    // The slot holding sample x of the buffer.
+    long slotAt(double x) const {
+        long n = slotCount(), lo = 0, hi = n - 1;
+        while (lo < hi) {   // the last slot whose begin <= x
+            long mid = (lo + hi + 1) / 2;
+            if ((double)slots.seg(mid).begin <= x) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
+    }
+
+    // The region from START + LEN (see the top of the file).
     void region(const Controls& c) {
         long n = slotCount();
-        slotNow = (c.slot >= 0 && n > 0) ? std::min(c.slot, n - 1) : -1;
-        if (slotNow >= 0) {
-            BeatView::Seg g = slots.seg(slotNow);
-            regS = g.begin;
-            regE = g.end;
+        double L = (double)tr.length;
+        if (c.snapSlots && n > 0) {
+            long i = std::min(n - 1, std::max(0L, c.startSlot));
+            long m = std::min(n - i, std::max(1L, c.lenSlots));
+            slotFirst = i;
+            slotLen = m;
+            regS = slots.seg(i).begin;
+            regE = slots.seg(i + m - 1).end;
             tr.setRegion((double)regS, (double)regE, minLoop());
+            return;
         }
-        else {
-            double L = (double)tr.length;
-            tr.setRegion(std::min(1., std::max(0., (double)c.loopStart)) * L,
-                         std::min(1., std::max(0., (double)c.loopEnd)) * L, minLoop());
-            regS = (long)std::floor(tr.s);
-            regE = (long)std::floor(tr.e);
+        slotFirst = -1;
+        slotLen = 0;
+        double a = std::min(1., std::max(0., (double)c.startFrac)) * L;
+        double b = std::min(L, a + std::min(1., std::max(0., (double)c.lenFrac)) * L);
+        if (c.mode == MODE_BEAT && n > 0) {
+            // the nearest cut: this slot's start or the next one's
+            long k = slotAt(a);
+            double s0 = (double)slots.seg(k).begin, s1 = (double)slots.seg(k).end;
+            a = (k + 1 < n && s1 - a < a - s0) ? s1 : s0;
+            if (b <= a) b = (double)slots.seg(slotAt(a)).end;
         }
+        tr.setRegion(a, b, minLoop());
+        regS = (long)std::floor(tr.s);
+        regE = (long)std::floor(tr.e);
     }
 
     // BEAT has no latency to hide an engine that has just started: its
@@ -212,8 +239,7 @@ struct Engine {
     void setMaterial(const Material* m, const Controls& c) {
         mat = m;
         if (m) slots.build(*m, 0, m->length);
-        tr.setLength(m ? m->length : 0, std::min(1.f, std::max(0.f, c.loopStart)),
-                     std::min(1.f, std::max(0.f, c.loopEnd)), minLoop());
+        tr.setLength(m ? m->length : 0, 0., 1., minLoop());
         if (m) region(c);
     }
 
@@ -227,9 +253,11 @@ struct Engine {
         Out o;
         if (!mat || mat->length <= 0) return o;
 
-        long slotBefore = slotNow;
+        // a new first slot while playing starts the region from it; a free
+        // START moving, or LEN, keeps the head where it is
+        long slotBefore = slotFirst;
         region(c);
-        bool jump = slotNow != slotBefore;
+        bool jump = slotFirst != slotBefore && slotFirst >= 0;
         HeadInput hi;
         hi.rate = c.dir / (double)std::max(1e-3f, c.alpha);
         hi.freeze = c.freeze;
