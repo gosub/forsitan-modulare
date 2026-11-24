@@ -78,6 +78,38 @@ static void testTextor() {
     report("textor", "random_pitch_semitones", semiOk, semiOk);
     m.params[Textor::PITCH_PARAM].setValue(1.f);
     for (int i = 0; i < 64; i++) m.process(makeArgs(frame++));
+    // root pitch, octaves only: across many weaves every shift is a whole
+    // number of octaves, and the same weave keeps its rhythm
+    {
+        bool octOk = true, sawFifth = false, sameRhythm = true;
+        uint32_t keep = m.seed;
+        for (int k = 0; k < 200; k++) {
+            m.seed = keep + 7919u * k;
+            m.octavesOnly = false;
+            m.weaveStrands();
+            int divs[Textor::kElements][8];
+            for (int e = 0; e < Textor::kElements; e++)
+                for (int i = 0; i < m.strandCount[e]; i++) {
+                    divs[e][i] = m.strands[e][i].div;
+                    float r = std::fmod(std::fabs(m.strands[e][i].semi), 12.f);
+                    if (r > 0.5f) sawFifth = true;
+                }
+            m.octavesOnly = true;
+            m.weaveStrands();
+            for (int e = 0; e < Textor::kElements; e++)
+                for (int i = 0; i < m.strandCount[e]; i++) {
+                    if (std::fmod(std::fabs(m.strands[e][i].semi), 12.f) > 1e-4f)
+                        octOk = false;
+                    if (m.strands[e][i].div != divs[e][i]) sameRhythm = false;
+                }
+        }
+        m.seed = keep;
+        m.octavesOnly = false;
+        m.weaveStrands();
+        report("textor", "root_has_fifths_fourths", sawFifth, sawFifth);
+        report("textor", "octaves_only", octOk, octOk);
+        report("textor", "octaves_keeps_rhythm", sameRhythm, sameRhythm);
+    }
     // rhythm mode re-renders and keeps playing
     m.params[Textor::MODE_PARAM].setValue(0.f);
     Stats rh;

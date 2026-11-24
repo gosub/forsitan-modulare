@@ -41,7 +41,8 @@ Every weave rolls its own character:
   spatialization (not per-grain ping-pong).
 - **semitone-quantized pitch** - even in random mode, shifts land on
   whole semitones (measured on the hardware); root mode draws from
-  sympathetic intervals (octaves, fifths, fourths).
+  sympathetic intervals (octaves, fifths, fourths; octaves only from
+  the context menu).
 
 The elements, each with a level knob and a gate output (gates fire even
 with an empty buffer, so textor doubles as a random rhythm generator):
@@ -119,6 +120,13 @@ can audition the same loop as pad and as beat.
   fade, and the delay bus fades out and back across a tap change. It
   costs nothing audible otherwise; turn it off to hear the raw engine,
   or if you want the grit.
+- **Root pitch: octaves only** - off by default. In **root** mode the
+  fragments are shifted by octaves, fifths and fourths of what was
+  captured; played over a few different notes, the fifths and fourths
+  of each land outside the key. With this on, every shift is a whole
+  number of octaves: the fifths move to the octave on their side and
+  the fourths to the root. The weave keeps its rhythm, only the
+  intervals change. **random** mode is not affected.
 
 ## Tips
 

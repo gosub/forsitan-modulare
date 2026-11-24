@@ -174,7 +174,7 @@ struct Textor : Module {
     uint32_t seed = 0;
     uint32_t moveCounter = 0;
     bool loomRunning = false;
-    bool lastTexture = true, lastRoot = true;
+    bool lastTexture = true, lastRoot = true, lastOctaves = false;
     textor_dsp::Rng rt;   // free-running RNG for per-fire evolution
 
     // per-roll character
@@ -204,6 +204,7 @@ struct Textor : Module {
     bool sweepRestart = false;  // hardware behavior: reroll restarts loop
     int evolution = 1;          // 0 frozen, 1 slow, 2 fast (demo-matched)
     bool declick = true;        // smooth the engine's own discontinuities
+    bool octavesOnly = false;   // root mode: octaves only, no fifths or fourths
 
     // declick state. The engine has four places where a sample value can
     // jump: a fragment reading past the end of the cloth and wrapping to
@@ -301,6 +302,7 @@ struct Textor : Module {
         json_object_set_new(rootJ, "sweepRestart", json_boolean(sweepRestart));
         json_object_set_new(rootJ, "evolution", json_integer(evolution));
         json_object_set_new(rootJ, "declick", json_boolean(declick));
+        json_object_set_new(rootJ, "octavesOnly", json_boolean(octavesOnly));
         return rootJ;
     }
 
@@ -318,6 +320,8 @@ struct Textor : Module {
             evolution = clamp((int)json_integer_value(j), 0, 2);
         if ((j = json_object_get(rootJ, "declick")))
             declick = json_boolean_value(j);
+        if ((j = json_object_get(rootJ, "octavesOnly")))
+            octavesOnly = json_boolean_value(j);
         if (loomRunning)
             weaveStrands();
     }
@@ -330,6 +334,7 @@ struct Textor : Module {
         bool root = params[PITCH_PARAM].getValue() > 0.5f;
         lastTexture = texture;
         lastRoot = root;
+        lastOctaves = octavesOnly;
 
         textor_dsp::Rng w;
         w.seed(seed);
@@ -373,6 +378,12 @@ struct Textor : Module {
         // sympathetic intervals, weighted toward the root
         static const float kRootSemis[10] =
             {0.f, 0.f, 0.f, 12.f, -12.f, 7.f, -7.f, 5.f, -5.f, 24.f};
+        // the same draw with the fifths moved to the octave on their side
+        // and the fourths to the root, so a weave keeps its rhythm and
+        // only the intervals change (a request: fourths and fifths of a
+        // played note leave the key)
+        static const float kOctaveSemis[10] =
+            {0.f, 0.f, 0.f, 12.f, -12.f, 12.f, -12.f, 0.f, 0.f, 24.f};
         // element character tables: divisions of the 16-step loop
         static const int kWarpDivs[4] = {4, 8, 8, 16};
         static const int kWeftDivs[4] = {1, 2, 3, 4};
@@ -412,7 +423,7 @@ struct Textor : Module {
                 }
                 // semitone-quantized even in random mode (measured)
                 if (root)
-                    s.semi = kRootSemis[w.irange(0, 9)];
+                    s.semi = (octavesOnly ? kOctaveSemis : kRootSemis)[w.irange(0, 9)];
                 else
                     s.semi = (float)w.irange(-12, 12);
                 if (e == 2)
@@ -634,7 +645,8 @@ struct Textor : Module {
         // flipping a switch re-renders the same weave in the new mode
         bool texture = params[MODE_PARAM].getValue() > 0.5f;
         bool root = params[PITCH_PARAM].getValue() > 0.5f;
-        if (loomRunning && (texture != lastTexture || root != lastRoot))
+        if (loomRunning && (texture != lastTexture || root != lastRoot
+                            || octavesOnly != lastOctaves))
             weaveStrands();
 
         // slow spatial drift
@@ -927,6 +939,8 @@ struct TextorWidget : ModuleWidget {
         menu->addChild(createIndexPtrSubmenuItem("Loop evolution",
             {"Frozen", "Slow", "Fast"}, &module->evolution));
         menu->addChild(createBoolPtrMenuItem("Declick", "", &module->declick));
+        menu->addChild(createBoolPtrMenuItem("Root pitch: octaves only",
+            "", &module->octavesOnly));
     }
 };
 
