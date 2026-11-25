@@ -147,8 +147,20 @@ inline BoardIR synthBoard(const BoardParams& b, double fs) {
 		for (int i = 0; i < n; i++) { el += L[i] * L[i]; er += R[i] * R[i]; }
 		peak = std::sqrt(std::max(el, er));
 	}
+	// Fade the last quarter out: the low modes outlast the response, and a
+	// hard cut there is a step that the shaping below (zero phase) would
+	// smear backwards into a burst just before the end.
+	auto fadeOut = [&](double share) {
+		int nf = (int)(share * n);
+		for (int i = 0; i < nf; i++) {
+			double g = 0.5 - 0.5 * std::cos(M_PI * i / nf);
+			L[n - 1 - i] *= g; R[n - 1 - i] *= g;
+		}
+	};
+	fadeOut(0.25);
 	if (!b.curve.empty()) {
 		shapeToCurve(L, R, b.curve, fs);
+		fadeOut(0.05);
 		el = er = 0;
 		for (int i = 0; i < n; i++) { el += L[i] * L[i]; er += R[i] * R[i]; }
 		peak = std::sqrt(std::max(el, er));
