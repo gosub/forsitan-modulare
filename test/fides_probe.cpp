@@ -20,6 +20,7 @@
 
 #include "../src/fides/board.hpp"
 #include "../src/fides/hammer.hpp"
+#include "../src/fides/knock.hpp"
 #include "../src/fides/modal.hpp"
 #include "../src/fides/params.hpp"
 
@@ -55,6 +56,15 @@ static bool gBoardOn = true;
 
 static const BoardIR& board() {
 	static BoardIR ir = synthBoard(gBoard, kFs);
+	return ir;
+}
+
+static BoardParams gKnock;
+static bool gKnockOn = false;
+static double gKnockDb = -1e9;   // --knock: every key's knock level, dB (default: the profile's)
+static double gThump = -1;       // --thump: the strings' high-pass, Hz (default: the key's)
+static const BoardIR& knock() {
+	static BoardIR ir = synthBoard(gKnock, kFs);
 	return ir;
 }
 
@@ -96,6 +106,8 @@ static void applyOverrides(KeyParams& k) {
 	if (gLongGain >= 0) k.longGain = gLongGain;
 	if (gLongScale != 1) k.fL1 = k.longHz() * gLongScale;
 	if (gMaxHz > 0) k.maxHz = gMaxHz;
+	if (gKnockDb > -1e8) k.knockDb = gKnockDb;
+	if (gThump >= 0) k.thumpHz = gThump;
 }
 
 static Note renderNote(int key, double vel, double dur, double dry) {
@@ -129,6 +141,7 @@ static Note renderNote(int key, double vel, double dur, double dry) {
 		n.l[i] = (float)(kGain * (l[i] + dry * n.bridge[i]));
 		n.r[i] = (float)(kGain * (r[i] + dry * n.bridge[i]));
 	}
+	if (gKnockOn) addKnock(knock(), k, hammerV(vel), n.l.data(), n.r.data(), len);
 	// a short release fade, the probe has no dampers yet
 	int fade = std::min(len, (int)(0.2 * kFs));
 	for (int i = 0; i < fade; i++) {
@@ -190,6 +203,9 @@ int main(int argc, char** argv) {
 	gBoard.direct = std::atof(arg(argc, argv, "--direct", "0.35"));
 	gBoard.eta = std::atof(arg(argc, argv, "--eta", "0.025"));
 	gBoard.stereoCorr = std::atof(arg(argc, argv, "--stcorr", "0.8"));
+	gKnockDb = std::atof(arg(argc, argv, "--knock", "-1e9"));
+	gThump = std::atof(arg(argc, argv, "--thump", "-1"));
+	gKnockOn = loadKnock(arg(argc, argv, "--knockfile", "../res/fides/grand_knock.txt"), gKnock);
 	const char* bf = arg(argc, argv, "--boardfile", "../res/fides/grand_board.txt");
 	if (std::strcmp(bf, "none")) {
 		FILE* f = std::fopen(bf, "r");

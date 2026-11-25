@@ -35,6 +35,12 @@ struct BoardParams {
 	// A measured transfer (Hz, dB): when set, the response's smoothed
 	// magnitude is reshaped to it, and rolloff, lowHz and radHz are not used.
 	std::vector<std::pair<double, double>> curve;
+	// Measured ring times (Hz, seconds to -60 dB): when set, each mode's
+	// loss comes from here and eta is not used.
+	std::vector<std::pair<double, double>> t60;
+	// A second set of modes, every other one: its own ring times (log
+	// seconds) and its level against the first set (dB).
+	std::vector<std::pair<double, double>> t60b, mixb;
 	// How alike the two pickups hear each mode (0 = drawn apart). Apart, a
 	// partial that lands where they differ most sits far to one side while
 	// the knock under it stays centred, and the two no longer sound as one.
@@ -101,6 +107,9 @@ inline BoardIR synthBoard(const BoardParams& b, double fs) {
 		double f = b.fLow + (b.fHigh - b.fLow) * rng.uni();
 		double eta = b.eta * (1 + std::pow(f / b.etaHighHz, 2));
 		double sig = M_PI * f * eta;  // T60 = 6.9 / sig
+		if (!b.t60.empty()) sig = 6.9 / std::exp(curveDb(b.t60, f));  // the table holds log seconds
+		const bool second = !b.t60b.empty() && (m & 1);
+		if (second) sig = 6.9 / std::exp(curveDb(b.t60b, f));
 		double env = 1.0;
 		if (b.curve.empty()) {
 			env = 1.0 / std::sqrt(1 + std::pow(f / b.rolloffHz, 2));
@@ -110,6 +119,10 @@ inline BoardIR synthBoard(const BoardParams& b, double fs) {
 		double al = env * (rng.sym() + rng.sym() + rng.sym());
 		double ar = env * (rng.sym() + rng.sym() + rng.sym());
 		ar = b.stereoCorr * al + std::sqrt(1 - b.stereoCorr * b.stereoCorr) * ar;
+		if (second) {
+			double g = std::pow(10.0, curveDb(b.mixb, f) / 20);
+			al *= g; ar *= g;
+		}
 		double ph = 2 * M_PI * rng.uni();
 		double w = 2 * M_PI * f / fs;
 		double decay = std::exp(-sig / fs);

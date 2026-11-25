@@ -79,6 +79,8 @@ public:
 	// (rv[i] = s[N - 1 - i]) so both products run forwards
 	std::vector<float> s, rv;
 	int PL = 0;                 // partials taking part in the products
+	// one-pole high-pass on the output (KeyParams::thumpHz)
+	float hpA = 0, hpX = 0, hpY = 0;
 
 	void build(const KeyParams& k, double fs_, uint64_t seed = 1, double maxHz = 0) {
 		fs = fs_;
@@ -146,6 +148,8 @@ public:
 		}
 		active = B;
 		peak = 0; tick = 0; struck = false;
+		hpA = k.thumpHz > 0 ? (float)std::exp(-2 * M_PI * k.thumpHz / fs) : 0.f;
+		hpX = hpY = 0;
 		buildLong(k, trim);
 	}
 
@@ -281,6 +285,11 @@ public:
 		const float mag = std::fabs(out);
 		if (mag > peak) peak = mag;
 		if (sleepRel > 0 && !struck && (++tick & 63) == 0) trySleep();
+		if (hpA > 0) {
+			hpY = hpA * (hpY + out - hpX);
+			hpX = out;
+			out = hpY;
+		}
 		return out;
 	}
 
@@ -300,8 +309,10 @@ public:
 			if (!s.empty()) std::memset(&s[4 * b], 0, 4 * sizeof(float));
 			active--;
 		}
-		if (active == 0)
+		if (active == 0) {
 			for (Long& l : longs) l.zr = l.zi = 0;
+			hpX = hpY = 0;
+		}
 	}
 
 	// A damper: multiply every pole's radius, rising loss with frequency.
