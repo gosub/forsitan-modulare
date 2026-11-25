@@ -49,6 +49,7 @@ struct KeyParams {
 	double alpha = 0.0;    // felt hysteresis (Stulov), s
 	double beta = 0.12;    // strike point as a fraction of L
 	double gainDb = 0;     // level trim of the key's bridge force, from the profile
+	double maxHz = 1e9;    // partials above this are not built (0.45 fs at most)
 
 	double T() const { return (Ms / L) * (2 * L * f0) * (2 * L * f0); }
 	double c() const { return 2 * L * f0; }
@@ -119,6 +120,9 @@ inline KeyParams grandKey(int key) {
 	if (k.beta > 0.15) k.beta = 0.15;
 	// Wound single strings in the low bass, pairs above, triples from the tenor.
 	k.strings = key < 32 ? 1 : key < 45 ? 2 : 3;
+	// The wound strings' partials above 10 kHz are a hundred or more per key
+	// and sit 80 dB under the note.
+	if (key < 43) k.maxHz = 10000;
 	return k;
 }
 

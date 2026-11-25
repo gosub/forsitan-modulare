@@ -25,6 +25,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "params.hpp"
@@ -41,28 +42,42 @@ struct Rng {
 	double sym() { return 2 * uni() - 1; }
 };
 
+// Four floats at a time (GCC and clang vector extension: SSE on x86, NEON on
+// ARM). The modes are laid out so that one vector holds four partials of one
+// string, and the loop over partials is the vector loop.
+typedef float v4 __attribute__((vector_size(16)));
+static inline v4 v4set(float x) { return (v4){x, x, x, x}; }
+
 class ModalKey {
 public:
-	struct Mode {
-		float pr, pi;      // pole
-		float zr, zi;      // state
-		float gin;         // input gain (hammer projection, per string spread)
-	};
-	// partial-major: for partial p, the S vertical modes, then (when there
-	// are two polarizations) the S horizontal ones: mode[p * W + s], W = S * Q
-	std::vector<Mode> modes;
+	// Per string and polarization (lane w = q * S + s), per block of four
+	// partials: pole, state, input gain (hammer projection and spread).
+	struct Lane { std::vector<v4> pr, pi, zr, zi, gin; };
+	std::vector<Lane> lanes;
 	// bridge coupling per partial: vertical-vertical, vertical-horizontal,
 	// horizontal-horizontal (complex, as c = p (sigma + i delta) dt)
-	std::vector<float> cvr, cvi, cxr, cxi, chr, chi;
-	std::vector<float> gout;    // output weight per partial
+	std::vector<v4> cvr, cvi, cxr, cxi, chr, chi;
+	std::vector<v4> gout;       // output weight per partial
 	int S = 1, Q = 1, W = 1, P = 0;
+	int B = 0;                  // blocks of four partials
+	int active = 0;             // blocks still awake, from the bottom
 	float hOut = 0;            // what the horizontal motion puts on the board
 	double fs = 48000;
+	// Sleep: the partials die from the top (the loss grows with frequency),
+	// so every so often the top block awake is put to sleep if what it adds
+	// to the bridge is this far under the loudest the key has been since it
+	// was struck. A strike wakes every partial. 0 = never sleep.
+	float sleepRel = 1e-5f;     // -100 dB
+	float peak = 0;
+	int tick = 0;
+	bool struck = false;
 	// longitudinal modes: pole, state, and the forcing and output weights
 	struct Long { float pr, pi, zr, zi, gin, gout; };
 	std::vector<Long> longs;
-	std::vector<float> qw;      // transverse state to n q_n, per partial
-	std::vector<float> s;       // scratch: n q_n of the partials this sample
+	std::vector<v4> qw;         // transverse state to n q_n, per partial
+	// n q_n of the partials this sample, s[n - 1], and the same reversed
+	// (rv[i] = s[N - 1 - i]) so both products run forwards
+	std::vector<float> s, rv;
 	int PL = 0;                 // partials taking part in the products
 
 	void build(const KeyParams& k, double fs_, uint64_t seed = 1, double maxHz = 0) {
@@ -70,7 +85,7 @@ public:
 		S = std::max(1, k.strings);
 		Q = k.polH > 0 ? 2 : 1;
 		W = S * Q;
-		if (maxHz <= 0) maxHz = 0.45 * fs;
+		if (maxHz <= 0) maxHz = std::min(0.45 * fs, k.maxHz);
 		Rng rng(seed + (uint64_t)k.key * 7919);
 		std::vector<double> det(S), gain(S), hgain(S);
 		for (int s = 0; s < S; s++) {
@@ -85,12 +100,19 @@ public:
 		const double dt = 1 / fs;
 		const double trim = std::pow(10.0, k.gainDb / 20);
 		hOut = (float)k.vhCouple;
-		modes.clear(); gout.clear();
-		cvr.clear(); cvi.clear(); cxr.clear(); cxi.clear(); chr.clear(); chi.clear();
 		P = 0;
-		for (int n = 1; n < 400; n++) {
+		for (int n = 1; n < 400 && k.partialHz(n) <= maxHz; n++) P = n;
+		B = (P + 3) / 4;
+		const v4 zero = v4set(0);
+		lanes.assign(W, Lane());
+		for (Lane& l : lanes) {
+			l.pr.assign(B, zero); l.pi.assign(B, zero); l.zr.assign(B, zero);
+			l.zi.assign(B, zero); l.gin.assign(B, zero);
+		}
+		for (std::vector<v4>* v : {&cvr, &cvi, &cxr, &cxi, &chr, &chi, &gout}) v->assign(B, zero);
+		for (int n = 1; n <= P; n++) {
+			const int b = (n - 1) / 4, e = (n - 1) % 4;
 			double fn = k.partialHz(n);
-			if (fn > maxHz) break;
 			double w = 2 * M_PI * fn;
 			double sig = k.b1 + k.b3 * w * w;
 			double proj = std::sin(n * M_PI * k.beta);
@@ -103,11 +125,9 @@ public:
 					double cents = det[s] + (q ? k.hCents : 0);
 					double ws = (w + 2 * M_PI * stray[s]) * std::pow(2.0, cents / 1200.0);
 					std::complex<double> p = std::exp(std::complex<double>(-sig * dt, ws * dt));
-					Mode md;
-					md.pr = (float)p.real(); md.pi = (float)p.imag();
-					md.zr = md.zi = 0;
-					md.gin = (float)(proj * (q ? hgain[s] : gain[s]) * dt);
-					modes.push_back(md);
+					Lane& l = lanes[q * S + s];
+					l.pr[b][e] = (float)p.real(); l.pi[b][e] = (float)p.imag();
+					l.gin[b][e] = (float)(proj * (q ? hgain[s] : gain[s]) * dt);
 				}
 			// The bridge as a 2 x 2 admittance: the vertical one (loss and
 			// shift), the horizontal a fraction hLoss of it, and the oblique
@@ -115,16 +135,17 @@ public:
 			std::complex<double> p0 = std::exp(std::complex<double>(-sig * dt, w * dt));
 			std::complex<double> yv(k.bridgeLoss(fn) * dt, -k.bridgeShift * dt);
 			std::complex<double> cv = p0 * yv, cx = p0 * yv * k.vhCouple, ch = p0 * yv * k.hLoss;
-			cvr.push_back((float)cv.real()); cvi.push_back((float)cv.imag());
-			cxr.push_back((float)cx.real()); cxi.push_back((float)cx.imag());
-			chr.push_back((float)ch.real()); chi.push_back((float)ch.imag());
+			cvr[b][e] = (float)cv.real(); cvi[b][e] = (float)cv.imag();
+			cxr[b][e] = (float)cx.real(); cxi[b][e] = (float)cx.imag();
+			chr[b][e] = (float)ch.real(); chi[b][e] = (float)ch.imag();
 			// The bridge is the far end from the hammer, so the slope there
 			// carries cos(n pi): without it the modes sum to the force at the
 			// hammer's end, and the push of the hammer reaches the board whole.
 			double sign = (n & 1) ? -1.0 : 1.0;
-			gout.push_back((float)(trim * sign * T * n * M_PI / k.L / (m * w)));
-			P++;
+			gout[b][e] = (float)(trim * sign * T * n * M_PI / k.L / (m * w));
 		}
+		active = B;
+		peak = 0; tick = 0; struck = false;
 		buildLong(k, trim);
 	}
 
@@ -134,7 +155,8 @@ public:
 	// s_n = n q_n; its bridge force is EA (j pi / L) cos(j pi) xi_j. One way:
 	// what the longitudinal motion does back to the transverse is left out.
 	void buildLong(const KeyParams& k, double trim) {
-		longs.clear(); qw.clear();
+		longs.clear();
+		qw.assign(B, v4set(0));
 		PL = 0;
 		if (k.longGain <= 0) return;
 		const double fL = k.longHz(), EA = k.EA(), L = k.L;
@@ -142,7 +164,7 @@ public:
 		for (int n = 1; n <= P; n++) {
 			if (k.partialHz(n) > k.longMaxHz) break;
 			// q_n is the unison's mean: Im(sum z) / (S m w)
-			qw.push_back((float)(n / (S * m * 2 * M_PI * k.partialHz(n))));
+			qw[(n - 1) / 4][(n - 1) % 4] = (float)(n / (S * m * 2 * M_PI * k.partialHz(n)));
 			PL++;
 		}
 		for (int j = 1; j * fL < k.longMaxHz && j * fL < 0.45 * fs; j++) {
@@ -157,26 +179,28 @@ public:
 			l.gout = (float)(trim * k.longGain * S * sign * EA * j * M_PI / L / (m * w));
 			longs.push_back(l);
 		}
-		s.assign(PL + 1, 0.f);
+		// room past the end so the product loops can run in whole vectors
+		s.assign(4 * B + 8, 0.f);
+		rv.assign(4 * B + 8, 0.f);
 	}
 
-	float processLong() {
-		if (longs.empty()) return 0;
-		const Mode* m = modes.data();
-		for (int p = 0; p < PL; p++, m += W) {
-			float vi = 0;
-			for (int q = 0; q < S; q++) vi += m[q].zi;
-			s[p + 1] = qw[p] * vi;
-		}
+	// The longitudinal modes, from the s[] the transverse loop just left
+	// (N of them awake). Each product is a dot product of two runs of s.
+	float processLong(int N) {
+		for (int i = 0; i < N; i++) rv[i] = s[N - 1 - i];
 		float out = 0;
 		const int J = (int)longs.size();
 		for (int j = 1; j <= J; j++) {
+			// sum of s_a s_b, a + b = j, both in 1..N: s[a-1] rv[N-b] = s[i] rv[i + N-j+1]
 			float f = 0;
-			for (int a = 1, b = j - 1; a < j && a <= PL; a++, b--)
-				if (b <= PL) f += s[a] * s[b];
-			float g = 0;
-			for (int a = 1; a + j <= PL; a++) g += s[a] * s[a + j];
-			f += 2 * g;
+			{
+				int lo = std::max(0, j - 1 - N), hi = std::min(N, j - 1);  // i = a - 1 in [lo, hi)
+				const float* x = s.data() + lo;
+				const float* y = rv.data() + lo + N - j + 1;
+				f = dot(x, y, hi - lo);
+			}
+			// 2 sum of s_a s_{a+j}
+			if (N > j) f += 2 * dot(s.data(), s.data() + j, N - j);
 			Long& l = longs[j - 1];
 			out += l.gout * l.zi;
 			float zr = l.pr * l.zr - l.pi * l.zi + l.gin * f;
@@ -186,38 +210,109 @@ public:
 		return out;
 	}
 
+	static float dot(const float* x, const float* y, int n) {
+		if (n <= 0) return 0;
+		v4 acc = v4set(0);
+		int i = 0;
+		for (; i + 4 <= n; i += 4) {
+			v4 a, b;
+			std::memcpy(&a, x + i, sizeof a);
+			std::memcpy(&b, y + i, sizeof b);
+			acc += a * b;
+		}
+		float r = acc[0] + acc[1] + acc[2] + acc[3];
+		for (; i < n; i++) r += x[i] * y[i];
+		return r;
+	}
+
+	bool asleep() const { return active == 0; }
+
 	// One sample: hammer force in, bridge force out.
 	float process(float force) {
-		float out = processLong();
-		Mode* m = modes.data();
-		for (int p = 0; p < P; p++, m += W) {
-			float vr = 0, vi = 0, hr = 0, hi = 0;
-			for (int s = 0; s < S; s++) { vr += m[s].zr; vi += m[s].zi; }
-			for (int s = S; s < W; s++) { hr += m[s].zr; hi += m[s].zi; }
-			// pull on each polarization: c_vv V + c_vh H, and c_vh V + c_hh H
-			float kvr = cvr[p] * vr - cvi[p] * vi + cxr[p] * hr - cxi[p] * hi;
-			float kvi = cvr[p] * vi + cvi[p] * vr + cxr[p] * hi + cxi[p] * hr;
-			float khr = cxr[p] * vr - cxi[p] * vi + chr[p] * hr - chi[p] * hi;
-			float khi = cxr[p] * vi + cxi[p] * vr + chr[p] * hi + chi[p] * hr;
-			for (int s = 0; s < W; s++) {
-				Mode& md = m[s];
-				float ar = s < S ? kvr : khr, ai = s < S ? kvi : khi;
-				float zr = md.pr * md.zr - md.pi * md.zi - ar + md.gin * force;
-				float zi = md.pr * md.zi + md.pi * md.zr - ai;
-				md.zr = zr; md.zi = zi;
+		if (force != 0) {
+			if (!struck) peak = 0;  // a new strike sets the level sleep is judged against
+			struck = true;
+			active = B;
+		} else
+			struck = false;
+		if (active == 0) return 0;
+		const v4 fv = v4set(force);
+		v4 acc = v4set(0);
+		const bool lng = !longs.empty();
+		const int nb = active;
+		if (Q == 1) {
+			for (int b = 0; b < nb; b++) {
+				v4 vr = lanes[0].zr[b], vi = lanes[0].zi[b];
+				for (int w = 1; w < S; w++) { vr += lanes[w].zr[b]; vi += lanes[w].zi[b]; }
+				const v4 kr = cvr[b] * vr - cvi[b] * vi;
+				const v4 ki = cvr[b] * vi + cvi[b] * vr;
+				for (int w = 0; w < S; w++) {
+					Lane& l = lanes[w];
+					const v4 zr = l.pr[b] * l.zr[b] - l.pi[b] * l.zi[b] - kr + l.gin[b] * fv;
+					const v4 zi = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - ki;
+					l.zr[b] = zr; l.zi[b] = zi;
+				}
+				acc += gout[b] * vi;
+				if (lng) { const v4 t = qw[b] * vi; std::memcpy(&s[4 * b], &t, sizeof t); }
 			}
-			out += gout[p] * (vi + hOut * hi);
+		} else {
+			for (int b = 0; b < nb; b++) {
+				v4 vr = v4set(0), vi = vr, hr = vr, hi = vr;
+				for (int w = 0; w < S; w++) { vr += lanes[w].zr[b]; vi += lanes[w].zi[b]; }
+				for (int w = S; w < W; w++) { hr += lanes[w].zr[b]; hi += lanes[w].zi[b]; }
+				// pull on each polarization: c_vv V + c_vh H, and c_vh V + c_hh H
+				const v4 kvr = cvr[b] * vr - cvi[b] * vi + cxr[b] * hr - cxi[b] * hi;
+				const v4 kvi = cvr[b] * vi + cvi[b] * vr + cxr[b] * hi + cxi[b] * hr;
+				const v4 khr = cxr[b] * vr - cxi[b] * vi + chr[b] * hr - chi[b] * hi;
+				const v4 khi = cxr[b] * vi + cxi[b] * vr + chr[b] * hi + chi[b] * hr;
+				for (int w = 0; w < W; w++) {
+					Lane& l = lanes[w];
+					const v4 ar = w < S ? kvr : khr, ai = w < S ? kvi : khi;
+					const v4 zr = l.pr[b] * l.zr[b] - l.pi[b] * l.zi[b] - ar + l.gin[b] * fv;
+					const v4 zi = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - ai;
+					l.zr[b] = zr; l.zi[b] = zi;
+				}
+				acc += gout[b] * (vi + v4set(hOut) * hi);
+				if (lng) { const v4 t = qw[b] * vi; std::memcpy(&s[4 * b], &t, sizeof t); }
+			}
 		}
+		float out = acc[0] + acc[1] + acc[2] + acc[3];
+		if (lng) out += processLong(std::min(PL, 4 * nb));
+		const float mag = std::fabs(out);
+		if (mag > peak) peak = mag;
+		if (sleepRel > 0 && !struck && (++tick & 63) == 0) trySleep();
 		return out;
+	}
+
+	// Put the top block to sleep when all it holds is below the threshold.
+	void trySleep() {
+		const float thr = sleepRel * peak;
+		while (active > 0) {
+			const int b = active - 1;
+			float top = 0;
+			for (int w = 0; w < W; w++) {
+				const v4 e = (lanes[w].zr[b] * lanes[w].zr[b] + lanes[w].zi[b] * lanes[w].zi[b])
+				             * gout[b] * gout[b];
+				for (int i = 0; i < 4; i++) top = std::max(top, e[i]);
+			}
+			if (top > thr * thr) break;
+			for (int w = 0; w < W; w++) lanes[w].zr[b] = lanes[w].zi[b] = v4set(0);
+			if (!s.empty()) std::memset(&s[4 * b], 0, 4 * sizeof(float));
+			active--;
+		}
+		if (active == 0)
+			for (Long& l : longs) l.zr = l.zi = 0;
 	}
 
 	// A damper: multiply every pole's radius, rising loss with frequency.
 	void damp(double extraSigma0, double extraPerHz) {
-		for (Mode& md : modes) {
-			double f = std::atan2(md.pi, md.pr) * fs / (2 * M_PI);
-			double r = std::exp(-(extraSigma0 + extraPerHz * f) / fs);
-			md.pr *= (float)r; md.pi *= (float)r;
-		}
+		for (Lane& l : lanes)
+			for (int b = 0; b < B; b++)
+				for (int e = 0; e < 4; e++) {
+					double f = std::atan2(l.pi[b][e], l.pr[b][e]) * fs / (2 * M_PI);
+					double r = std::exp(-(extraSigma0 + extraPerHz * f) / fs);
+					l.pr[b][e] *= (float)r; l.pi[b][e] *= (float)r;
+				}
 	}
 };
 

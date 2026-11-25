@@ -15,6 +15,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <xmmintrin.h>
+#include <pmmintrin.h>
 
 #include "../src/fides/board.hpp"
 #include "../src/fides/hammer.hpp"
@@ -69,6 +71,8 @@ static double gDetC = -1, gDetHz = -1, gSpread = -1;
 // --feltabs 1: --kscale and --p act on the Chaigne-Askenfelt felt, not the profile's.
 static bool gFeltAbs = false;
 static double gSbScale = 1;  // --sbscale: the bridge loss, scaled
+static double gSleep = 1e-5; // --sleep: partials sleep this far under the key's peak (0 = never)
+static double gMaxHz = 0;    // --maxhz: partials above this are not built (0 = the profile's)
 
 static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
 
@@ -91,6 +95,7 @@ static void applyOverrides(KeyParams& k) {
 	if (gLongQ > 0) k.longQ = gLongQ;
 	if (gLongGain >= 0) k.longGain = gLongGain;
 	if (gLongScale != 1) k.fL1 = k.longHz() * gLongScale;
+	if (gMaxHz > 0) k.maxHz = gMaxHz;
 }
 
 static Note renderNote(int key, double vel, double dur, double dry) {
@@ -100,6 +105,7 @@ static Note renderNote(int key, double vel, double dur, double dry) {
 	n.ham = strike(k, hammerV(vel), kFs);
 	ModalKey mk;
 	mk.build(k, kFs);
+	mk.sleepRel = (float)gSleep;
 	n.partials = mk.P;
 	n.strings = mk.S;
 	int len = (int)(dur * kFs);
@@ -169,6 +175,8 @@ int main(int argc, char** argv) {
 	gVh = std::atof(arg(argc, argv, "--vh", "-1"));
 	gHCents = std::atof(arg(argc, argv, "--hcents", "-1e9"));
 	gSbScale = std::atof(arg(argc, argv, "--sbscale", "1"));
+	gSleep = std::atof(arg(argc, argv, "--sleep", "1e-5"));
+	gMaxHz = std::atof(arg(argc, argv, "--maxhz", "0"));
 	gFeltAbs = std::atoi(arg(argc, argv, "--feltabs", "0")) != 0;
 	gDetC = std::atof(arg(argc, argv, "--detc", "-1"));
 	gDetHz = std::atof(arg(argc, argv, "--dethz", "-1"));
@@ -238,20 +246,44 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (cmd == "cpu") {
+		// A forte strike, then: the cost of a sample with every partial awake
+		// (the first 50 ms), and the mean over 1 and 5 s as partials go to sleep.
+		_MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+		_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+		double sum[3] = {0, 0, 0};
 		for (int key : {28, 36, 48, 60, 72, 84, 96}) {
-			ModalKey mk;
 			KeyParams kp = gProfile.key(key);
 			applyOverrides(kp);
-			mk.build(kp, kFs);
-			int n = (int)kFs * 2;
+			HammerResult h = strike(kp, hammerV(100), kFs);
+			double us[3];
+			int awake = 0;
+			const double secs[3] = {0.05, 1, 5};
 			float acc = 0;
-			auto t0 = std::chrono::steady_clock::now();
-			for (int i = 0; i < n; i++) acc += mk.process(i < 100 ? 1.f : 0.f);
-			auto t1 = std::chrono::steady_clock::now();
-			double us = std::chrono::duration<double, std::micro>(t1 - t0).count() / n;
-			std::printf("key %3d  strings %d partials %3d  %.3f us/sample  %.1f%% of a core at 48k  (%g)\n",
-			            key, mk.S, mk.P, us, us * kFs / 1e4, acc * 0);
+			for (int t = 0; t < 3; t++) {
+				int n = (int)(kFs * secs[t]), reps = t == 0 ? 40 : t == 1 ? 4 : 1;
+				double best = 1e9;
+				for (int r = 0; r < reps; r++) {
+					ModalKey mk;
+					mk.build(kp, kFs);
+					mk.sleepRel = (float)gSleep;
+					auto t0 = std::chrono::steady_clock::now();
+					for (int i = 0; i < n; i++) acc += mk.process(i < (int)h.force.size() ? h.force[i] : 0.f);
+					auto t1 = std::chrono::steady_clock::now();
+					best = std::min(best, std::chrono::duration<double, std::micro>(t1 - t0).count() / n);
+					awake = mk.active * 4;
+				}
+				us[t] = best;
+				sum[t] += best;
+			}
+			ModalKey mk;
+			mk.build(kp, kFs);
+			std::printf("key %3d  strings %d partials %3d (%3d awake at 5 s)  awake %.3f us/sample = %4.1f%%  "
+			            "mean of 1 s %4.1f%%  of 5 s %4.1f%% of a core at 48k  (%g)\n",
+			            key, mk.S, mk.P, std::min(awake, mk.P), us[0], us[0] * kFs / 1e4, us[1] * kFs / 1e4,
+			            us[2] * kFs / 1e4, acc * 0);
 		}
+		std::printf("these seven keys together: awake %.1f%%, mean of 1 s %.1f%%, of 5 s %.1f%%\n",
+		            sum[0] * kFs / 1e4, sum[1] * kFs / 1e4, sum[2] * kFs / 1e4);
 		return 0;
 	}
 	std::fprintf(stderr, "unknown command %s\n", cmd.c_str());
