@@ -1,0 +1,154 @@
+// fides - per-key physical parameters.
+//
+// The spike's keyboard model: Chaigne and Askenfelt's measured values at C2,
+// C4 and C7 (JASA 95(2), 1994, table I), interpolated in log over the key
+// number, with the number of unison strings by register. The profiles will
+// replace these with numbers fitted to an analysis of real pianos.
+#pragma once
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace fides {
+
+struct KeyParams {
+	int key = 60;          // MIDI note
+	double f0 = 261.63;    // fundamental of the ideal string, Hz
+	double L = 0.62;       // speaking length, m
+	double Ms = 3.93e-3;   // string mass, kg
+	double B = 3.77e-4;    // inharmonicity, f_n = n f0 sqrt(1 + B n^2)
+	double b1 = 0.5;       // frequency-independent loss, 1/s
+	double b3 = 6.25e-9;   // loss growing with omega^2, s
+	double bridge = 0.6;   // extra loss per string when in phase at the bridge, 1/s, at 100 Hz
+	double bridgeExp = 0.0; // and its slope: bridge * (f / 100)^-bridgeExp
+	double bridgeShift = 0.1; // frequency shift of the in-phase mode, rad/s per string
+	int strings = 3;       // unison strings
+	double detuneCents = 0.8; // spread of the unison, cents (each string drawn in +-)
+	double strikeSpread = 0.1; // relative spread of the force on each string
+	// hammer
+	double Mh = 2.97e-3;   // mass, kg
+	double K = 4.5e9;      // felt stiffness, N / m^p
+	double p = 2.5;        // felt exponent
+	double alpha = 0.0;    // felt hysteresis (Stulov), s
+	double beta = 0.12;    // strike point as a fraction of L
+
+	double T() const { return (Ms / L) * (2 * L * f0) * (2 * L * f0); }
+	double c() const { return 2 * L * f0; }
+	double partialHz(int n) const { return n * f0 * std::sqrt(1 + B * n * n); }
+	double bridgeLoss(double f) const { return bridge * std::pow(f / 100.0, -bridgeExp); }
+};
+
+namespace detail {
+
+inline double lerpLog(double x, double x0, double x1, double y0, double y1) {
+	double t = (x - x0) / (x1 - x0);
+	return std::exp(std::log(y0) + t * (std::log(y1) - std::log(y0)));
+}
+
+inline double lerp(double x, double x0, double x1, double y0, double y1) {
+	return y0 + (x - x0) / (x1 - x0) * (y1 - y0);
+}
+
+// One anchor of the keyboard model.
+struct Anchor {
+	int key;
+	double L, Ms, eps, Mh, K, p, beta;
+};
+
+// Chaigne-Askenfelt table I, eps = B / pi^2.
+static const Anchor kAnchors[3] = {
+	{36, 1.90, 35.0e-3, 7.5e-6, 4.9e-3, 4.0e8, 2.3, 0.12},
+	{60, 0.62, 3.93e-3, 3.82e-5, 2.97e-3, 4.5e9, 2.5, 0.12},
+	{96, 0.09, 0.467e-3, 8.67e-4, 2.2e-3, 1.0e11, 3.0, 0.0625},
+};
+
+} // namespace detail
+
+inline double keyHz(double key, double a4 = 440.0) {
+	return a4 * std::pow(2.0, (key - 69.0) / 12.0);
+}
+
+// The grand of the spike: anchors at C2, C4 and C7, extrapolated outside.
+inline KeyParams grandKey(int key) {
+	using namespace detail;
+	KeyParams k;
+	k.key = key;
+	k.f0 = keyHz(key);
+	const Anchor& a = key < 60 ? kAnchors[0] : kAnchors[1];
+	const Anchor& b = key < 60 ? kAnchors[1] : kAnchors[2];
+	double x = key;
+	k.L = lerpLog(x, a.key, b.key, a.L, b.L);
+	k.Ms = lerpLog(x, a.key, b.key, a.Ms, b.Ms);
+	double eps = lerpLog(x, a.key, b.key, a.eps, b.eps);
+	k.B = eps * M_PI * M_PI;
+	k.Mh = lerpLog(x, a.key, b.key, a.Mh, b.Mh);
+	k.K = lerpLog(x, a.key, b.key, a.K, b.K);
+	k.p = lerp(x, a.key, b.key, a.p, b.p);
+	k.beta = lerp(x, a.key, b.key, a.beta, b.beta);
+	if (k.beta < 0.05) k.beta = 0.05;
+	if (k.beta > 0.15) k.beta = 0.15;
+	// Wound single strings in the low bass, pairs above, triples from the tenor.
+	k.strings = key < 32 ? 1 : key < 45 ? 2 : 3;
+	return k;
+}
+
+} // namespace fides
+
+namespace fides {
+
+// Change the felt exponent keeping the force at 0.5 mm of compression the
+// same, then scale the stiffness: how the profiles and the fitting tools
+// state a felt relative to the Chaigne-Askenfelt hammer of the same key.
+inline void setFelt(KeyParams& k, double p, double kscale) {
+	if (p > 0) {
+		k.K *= std::pow(5e-4, k.p - p);
+		k.p = p;
+	}
+	k.K *= kscale;
+}
+
+// A profile table (res/fides/<name>.txt): one line per key with the
+// parameters fitted to an analysis of a real piano. Lines start with the
+// key; '#' lines are comments. Columns: key strings cents B b1 b3 sb g,
+// then optionally kscale p (the felt, see setFelt).
+struct Profile {
+	std::vector<KeyParams> keys;  // 21..108 when loaded
+
+	bool load(const char* path) {
+		FILE* f = std::fopen(path, "r");
+		if (!f) return false;
+		char line[512];
+		keys.clear();
+		while (std::fgets(line, sizeof line, f)) {
+			if (line[0] == '#' || line[0] == '\n') continue;
+			int key, strings;
+			double cents, B, b1, b3, sb, g, ks = 1, fp = 0;
+			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf", &key, &strings, &cents,
+			                      &B, &b1, &b3, &sb, &g, &ks, &fp);
+			if (got != 8 && got != 10)
+				continue;
+			KeyParams k = grandKey(key);
+			k.strings = strings;
+			k.f0 = keyHz(key) * std::pow(2.0, cents / 1200.0);
+			k.B = B;
+			k.b1 = b1;
+			k.b3 = b3;
+			k.bridge = sb;
+			k.bridgeExp = g;
+			setFelt(k, fp, ks);
+			keys.push_back(k);
+		}
+		std::fclose(f);
+		return keys.size() == 88;
+	}
+
+	KeyParams key(int k) const {
+		if (keys.empty()) return grandKey(k);
+		if (k < 21) k = 21;
+		if (k > 108) k = 108;
+		return keys[k - 21];
+	}
+};
+
+} // namespace fides

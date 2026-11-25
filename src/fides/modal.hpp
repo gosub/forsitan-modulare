@@ -1,0 +1,137 @@
+// fides - a piano key as modal strings coupled at the bridge.
+//
+// Each partial of each unison string is a complex one-pole resonator (a
+// decaying phasor) at f_n = n f0' sqrt(1 + B n^2), f0' the string's own
+// detuned fundamental. The strings of one partial share the bridge: every
+// sample each is pulled by the sum of all of them, through a complex
+// coupling whose real part is the bridge's loss and whose imaginary part its
+// frequency shift. That is Weinreich's coupled unison: the in-phase motion
+// loses N times the bridge loss and decays fast (the prompt sound), the
+// motions that cancel at the bridge keep only the string's own loss (the
+// aftersound), and detuning mixes the two, which is the beating.
+//
+// Input: the hammer's force (N), projected on each mode by sin(n pi beta).
+// Output: the force the strings put on the bridge, T n pi / L times each
+// mode's displacement.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdint>
+#include <vector>
+
+#include "params.hpp"
+
+namespace fides {
+
+struct Rng {
+	uint64_t s;
+	explicit Rng(uint64_t seed) : s(seed * 2654435761ull + 0x9e3779b97f4a7c15ull) {}
+	double uni() {  // [0, 1)
+		s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+		return (s >> 11) * (1.0 / 9007199254740992.0);
+	}
+	double sym() { return 2 * uni() - 1; }
+};
+
+class ModalKey {
+public:
+	struct Mode {
+		float pr, pi;      // pole
+		float zr, zi;      // state
+		float gin;         // input gain (hammer projection, per string spread)
+	};
+	// strings x partials, partial-major: mode[p * S + s]
+	std::vector<Mode> modes;
+	std::vector<float> cr, ci;  // coupling per partial
+	std::vector<float> gout;    // output weight per partial
+	int S = 1, P = 0;
+	double fs = 48000;
+
+	void build(const KeyParams& k, double fs_, uint64_t seed = 1, double maxHz = 0) {
+		fs = fs_;
+		S = std::max(1, k.strings);
+		if (maxHz <= 0) maxHz = 0.45 * fs;
+		Rng rng(seed + (uint64_t)k.key * 7919);
+		std::vector<double> det(S), gain(S);
+		for (int s = 0; s < S; s++) {
+			det[s] = S == 1 ? 0 : k.detuneCents * (S == 2 ? (s ? 0.5 : -0.5) : (s - 1) * 1.0)
+			                   + 0.3 * k.detuneCents * rng.sym();
+			gain[s] = 1 + k.strikeSpread * rng.sym();
+		}
+		const double T = k.T();
+		const double rho = k.Ms / k.L;
+		const double dt = 1 / fs;
+		modes.clear(); cr.clear(); ci.clear(); gout.clear();
+		P = 0;
+		for (int n = 1; n < 400; n++) {
+			double fn = k.partialHz(n);
+			if (fn > maxHz) break;
+			double w = 2 * M_PI * fn;
+			double sig = k.b1 + k.b3 * w * w;
+			double proj = std::sin(n * M_PI * k.beta);
+			// modal mass rho L / 2; displacement = Im(z) / (m w)
+			double m = 0.5 * rho * k.L;
+			for (int s = 0; s < S; s++) {
+				double ws = w * std::pow(2.0, det[s] / 1200.0);
+				std::complex<double> p = std::exp(std::complex<double>(-sig * dt, ws * dt));
+				Mode md;
+				md.pr = (float)p.real(); md.pi = (float)p.imag();
+				md.zr = md.zi = 0;
+				md.gin = (float)(proj * gain[s] * dt);
+				modes.push_back(md);
+			}
+			// coupling c = p (sigma_b + i delta_b) dt, applied as z -= c * sum
+			std::complex<double> p0 = std::exp(std::complex<double>(-sig * dt, w * dt));
+			double sb = k.bridgeLoss(fn);
+			std::complex<double> c = p0 * std::complex<double>(sb * dt, -k.bridgeShift * dt);
+			cr.push_back(S > 1 ? (float)c.real() : 0.f);
+			ci.push_back(S > 1 ? (float)c.imag() : 0.f);
+			gout.push_back((float)(T * n * M_PI / k.L / (m * w)));
+			P++;
+		}
+		// a lone string still has a bridge: give it the loss of one
+		if (S == 1) {
+			for (int i = 0; i < P; i++) {
+				Mode& md = modes[i];
+				double f = std::atan2(md.pi, md.pr) * fs / (2 * M_PI);
+				double r = std::exp(-k.bridgeLoss(f) * dt);
+				md.pr *= (float)r; md.pi *= (float)r;
+			}
+		}
+	}
+
+	// One sample: hammer force in, bridge force out.
+	float process(float force) {
+		float out = 0;
+		Mode* m = modes.data();
+		for (int p = 0; p < P; p++, m += S) {
+			float sr = 0, si = 0;
+			for (int s = 0; s < S; s++) { sr += m[s].zr; si += m[s].zi; }
+			float kr = cr[p] * sr - ci[p] * si;
+			float ki = cr[p] * si + ci[p] * sr;
+			for (int s = 0; s < S; s++) {
+				Mode& md = m[s];
+				float zr = md.pr * md.zr - md.pi * md.zi - kr + md.gin * force;
+				float zi = md.pr * md.zi + md.pi * md.zr - ki;
+				md.zr = zr; md.zi = zi;
+			}
+			out += gout[p] * si;
+		}
+		return out;
+	}
+
+	// A damper: multiply every pole's radius, rising loss with frequency.
+	void damp(double extraSigma0, double extraPerHz) {
+		Mode* m = modes.data();
+		for (int p = 0; p < P; p++, m += S) {
+			for (int s = 0; s < S; s++) {
+				double f = std::atan2(m[s].pi, m[s].pr) * fs / (2 * M_PI);
+				double r = std::exp(-(extraSigma0 + extraPerHz * f) / fs);
+				m[s].pr *= (float)r; m[s].pi *= (float)r;
+			}
+		}
+	}
+};
+
+} // namespace fides
