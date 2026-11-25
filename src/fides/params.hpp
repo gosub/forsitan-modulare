@@ -32,6 +32,7 @@ struct KeyParams {
 	double p = 2.5;        // felt exponent
 	double alpha = 0.0;    // felt hysteresis (Stulov), s
 	double beta = 0.12;    // strike point as a fraction of L
+	double gainDb = 0;     // level trim of the key's bridge force, from the profile
 
 	double T() const { return (Ms / L) * (2 * L * f0) * (2 * L * f0); }
 	double c() const { return 2 * L * f0; }
@@ -111,7 +112,9 @@ inline void setFelt(KeyParams& k, double p, double kscale) {
 // A profile table (res/fides/<name>.txt): one line per key with the
 // parameters fitted to an analysis of a real piano. Lines start with the
 // key; '#' lines are comments. Columns: key strings cents B b1 b3 sb g,
-// then optionally kscale p (the felt, see setFelt).
+// then optionally kscale p (the felt, see setFelt), then optionally the
+// key's level trim in dB (the balance across the keyboard, which the felt
+// and the losses do not set).
 struct Profile {
 	std::vector<KeyParams> keys;  // 21..108 when loaded
 
@@ -123,10 +126,10 @@ struct Profile {
 		while (std::fgets(line, sizeof line, f)) {
 			if (line[0] == '#' || line[0] == '\n') continue;
 			int key, strings;
-			double cents, B, b1, b3, sb, g, ks = 1, fp = 0;
-			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf", &key, &strings, &cents,
-			                      &B, &b1, &b3, &sb, &g, &ks, &fp);
-			if (got != 8 && got != 10)
+			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0;
+			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key, &strings,
+			                      &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain);
+			if (got != 8 && got != 10 && got != 11)
 				continue;
 			KeyParams k = grandKey(key);
 			k.strings = strings;
@@ -137,6 +140,7 @@ struct Profile {
 			k.bridge = sb;
 			k.bridgeExp = g;
 			setFelt(k, fp, ks);
+			k.gainDb = gain;
 			keys.push_back(k);
 		}
 		std::fclose(f);

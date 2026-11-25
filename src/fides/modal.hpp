@@ -62,6 +62,7 @@ public:
 		const double T = k.T();
 		const double rho = k.Ms / k.L;
 		const double dt = 1 / fs;
+		const double trim = std::pow(10.0, k.gainDb / 20);
 		modes.clear(); cr.clear(); ci.clear(); gout.clear();
 		P = 0;
 		for (int n = 1; n < 400; n++) {
@@ -91,7 +92,7 @@ public:
 			// carries cos(n pi): without it the modes sum to the force at the
 			// hammer's end, and the push of the hammer reaches the board whole.
 			double sign = (n & 1) ? -1.0 : 1.0;
-			gout.push_back((float)(sign * T * n * M_PI / k.L / (m * w)));
+			gout.push_back((float)(trim * sign * T * n * M_PI / k.L / (m * w)));
 			P++;
 		}
 		// a lone string still has a bridge: give it the loss of one
