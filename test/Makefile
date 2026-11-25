@@ -26,7 +26,7 @@ all: draen_sweep perge_render guttur_probe vespae_probe antrum_probe \
      caligo_probe raucus_probe tundo_probe cartilago_probe textor_probe \
      scrupea_probe viginti_probe materiae_probe materiae_presets materiae_random \
      aether_probe vates_probe artifex_probe radix_probe olim_probe nodi_probe \
-     rubigo_probe spira_probe venefica_probe medulla_probe \
+     rubigo_probe spira_probe venefica_probe medulla_probe fides_probe \
      $(SMOKE_BINS) $(CROSS_BINS)
 
 # Every one of the 150 programs at the defaults: level, DC, centroid, CV OUT
@@ -48,6 +48,12 @@ rubigo_probe: rubigo_probe.cpp ../src/rubigo/rubigo.hpp ../src/rubigo/reasoned.h
 # INTERFERENCE, a fuzz, and `wav <dir>` to listen. Drives the engine header
 # alone; every command but `cpu` and `wav` exits nonzero on a failed check.
 venefica_probe: venefica_probe.cpp ../src/venefica/venefica.hpp ../src/venefica/glass.hpp
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+# fides spike: renders single notes to WAV (render, suite) from a profile in
+# res/fides/, and prints hammer contact times and CPU per key. Drives the
+# engine headers alone.
+fides_probe: fides_probe.cpp $(wildcard ../src/fides/*.hpp)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 # HPSS reconstruction (H + P + R = input) over every mask mode, where a sine,

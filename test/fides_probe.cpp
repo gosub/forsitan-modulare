@@ -1,0 +1,216 @@
+// fides spike probe: renders single notes to WAV and prints what can be
+// measured about them. Drives the engine headers alone.
+//
+//   fides_probe render --key 60 --vel 90 [--dur 4] [--out f.wav] [--dry 0]
+//   fides_probe suite <dir>        C2..C7 x velocities 30 60 90 120
+//   fides_probe hammer             contact time and peak force across keys
+//   fides_probe cpu                time per sample of one key, by register
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../src/fides/board.hpp"
+#include "../src/fides/hammer.hpp"
+#include "../src/fides/modal.hpp"
+#include "../src/fides/params.hpp"
+
+using namespace fides;
+
+static const double kFs = 48000;
+// One gain for every render, so velocity layers keep their levels.
+static const double kGain = 0.02;
+
+static void writeWav(const char* path, const std::vector<float>& l, const std::vector<float>& r,
+                     int fs) {
+	FILE* f = std::fopen(path, "wb");
+	if (!f) { std::perror(path); std::exit(1); }
+	uint32_t n = (uint32_t)l.size();
+	uint32_t data = n * 2 * 4;
+	auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+	auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+	std::fwrite("RIFF", 1, 4, f); u32(36 + data);
+	std::fwrite("WAVEfmt ", 1, 8, f); u32(16); u16(3); u16(2); u32(fs); u32(fs * 8); u16(8); u16(32);
+	std::fwrite("data", 1, 4, f); u32(data);
+	for (uint32_t i = 0; i < n; i++) { std::fwrite(&l[i], 4, 1, f); std::fwrite(&r[i], 4, 1, f); }
+	std::fclose(f);
+}
+
+struct Note {
+	std::vector<float> bridge, l, r;
+	HammerResult ham;
+	int partials = 0, strings = 0;
+};
+
+static BoardParams gBoard;
+static bool gBoardOn = true;
+
+static const BoardIR& board() {
+	static BoardIR ir = synthBoard(gBoard, kFs);
+	return ir;
+}
+
+static Profile gProfile;
+// Hammer overrides from the command line, for fitting: scale K, set p, scale
+// Mh, and the velocity range in m/s.
+static double gKScale = 1, gP = 0, gMhScale = 1, gVmin = kHammerVmin, gVmax = kHammerVmax, gAlpha = -1;
+
+static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
+
+static void applyOverrides(KeyParams& k) {
+	setFelt(k, gP, gKScale);
+	k.Mh *= gMhScale;
+	if (gAlpha >= 0) k.alpha = gAlpha;
+}
+
+static Note renderNote(int key, double vel, double dur, double dry) {
+	KeyParams k = gProfile.key(key);
+	applyOverrides(k);
+	Note n;
+	n.ham = strike(k, hammerV(vel), kFs);
+	ModalKey mk;
+	mk.build(k, kFs);
+	n.partials = mk.P;
+	n.strings = mk.S;
+	int len = (int)(dur * kFs);
+	n.bridge.resize(len);
+	for (int i = 0; i < len; i++) {
+		float f = i < (int)n.ham.force.size() ? n.ham.force[i] : 0.f;
+		n.bridge[i] = mk.process(f);
+	}
+	std::vector<float> l, r;
+	if (gBoardOn) {
+		l = convolve(n.bridge, board().l);
+		r = convolve(n.bridge, board().r);
+		l.resize(len); r.resize(len);
+	} else {
+		// the bridge force alone, scaled to sit near the board's level
+		l.assign(len, 0.f); r.assign(len, 0.f);
+		for (int i = 0; i < len; i++) l[i] = r[i] = 0.05f * n.bridge[i];
+	}
+	n.l.resize(len); n.r.resize(len);
+	for (int i = 0; i < len; i++) {
+		n.l[i] = (float)(kGain * (l[i] + dry * n.bridge[i]));
+		n.r[i] = (float)(kGain * (r[i] + dry * n.bridge[i]));
+	}
+	// a short release fade, the probe has no dampers yet
+	int fade = std::min(len, (int)(0.2 * kFs));
+	for (int i = 0; i < fade; i++) {
+		float g = (float)i / fade;
+		n.l[len - 1 - i] *= g; n.r[len - 1 - i] *= g;
+	}
+	return n;
+}
+
+static double peakDb(const std::vector<float>& x) {
+	float p = 0;
+	for (float v : x) p = std::max(p, std::fabs(v));
+	return 20 * std::log10(p + 1e-12);
+}
+
+static void report(int key, double vel, const Note& n) {
+	std::printf("key %3d vel %3.0f  strings %d partials %3d  contact %.2f ms  contacts %d  "
+	            "peak force %6.1f N  peak %6.1f dBFS\n",
+	            key, vel, n.strings, n.partials, n.ham.contactMs, n.ham.contacts, n.ham.peakN,
+	            std::max(peakDb(n.l), peakDb(n.r)));
+}
+
+static const char* arg(int argc, char** argv, const char* name, const char* def) {
+	for (int i = 1; i + 1 < argc; i++)
+		if (!std::strcmp(argv[i], name)) return argv[i + 1];
+	return def;
+}
+
+int main(int argc, char** argv) {
+	if (argc < 2) {
+		std::fprintf(stderr, "usage: fides_probe render|suite|hammer|cpu ...\n");
+		return 2;
+	}
+	std::string cmd = argv[1];
+	const char* prof = arg(argc, argv, "--profile", "../res/fides/grand.txt");
+	gKScale = std::atof(arg(argc, argv, "--kscale", "1"));
+	gP = std::atof(arg(argc, argv, "--p", "0"));
+	gMhScale = std::atof(arg(argc, argv, "--mhscale", "1"));
+	gVmin = std::atof(arg(argc, argv, "--vmin", "1.2"));
+	gVmax = std::atof(arg(argc, argv, "--vmax", "4.5"));
+	gAlpha = std::atof(arg(argc, argv, "--alpha", "-1"));
+	gBoardOn = std::strcmp(arg(argc, argv, "--board", "on"), "off") != 0;
+	gBoard.radHz = std::atof(arg(argc, argv, "--rad", "1500"));
+	gBoard.rolloffHz = std::atof(arg(argc, argv, "--rolloff", "4000"));
+	gBoard.direct = std::atof(arg(argc, argv, "--direct", "0.35"));
+	gBoard.eta = std::atof(arg(argc, argv, "--eta", "0.025"));
+	const char* bf = arg(argc, argv, "--boardfile", "../res/fides/grand_board.txt");
+	if (std::strcmp(bf, "none")) {
+		FILE* f = std::fopen(bf, "r");
+		if (!f) { std::fprintf(stderr, "cannot load %s\n", bf); return 1; }
+		char line[256];
+		double hz, db;
+		while (std::fgets(line, sizeof line, f))
+			if (line[0] != '#' && std::sscanf(line, "%lf %lf", &hz, &db) == 2)
+				gBoard.curve.push_back(std::make_pair(hz, db));
+		std::fclose(f);
+	}
+	if (std::strcmp(prof, "none") && !gProfile.load(prof)) {
+		std::fprintf(stderr, "cannot load profile %s\n", prof);
+		return 1;
+	}
+	if (cmd == "render") {
+		int key = std::atoi(arg(argc, argv, "--key", "60"));
+		double vel = std::atof(arg(argc, argv, "--vel", "90"));
+		double dur = std::atof(arg(argc, argv, "--dur", "4"));
+		double dry = std::atof(arg(argc, argv, "--dry", "0"));
+		const char* out = arg(argc, argv, "--out", "fides.wav");
+		Note n = renderNote(key, vel, dur, dry);
+		report(key, vel, n);
+		writeWav(out, n.l, n.r, (int)kFs);
+		return 0;
+	}
+	if (cmd == "suite") {
+		std::string dir = argc > 2 ? argv[2] : ".";
+		int only = std::atoi(arg(argc, argv, "--key", "0"));
+		const int keys[] = {36, 48, 60, 72, 84, 96};
+		const char* names[] = {"C2", "C3", "C4", "C5", "C6", "C7"};
+		const int vels[] = {30, 60, 90, 120};
+		for (int i = 0; i < 6; i++)
+			for (int v : vels) {
+				if (only && keys[i] != only) continue;
+				double dur = keys[i] < 60 ? 8 : keys[i] < 84 ? 6 : 4;
+				Note n = renderNote(keys[i], v, dur, 0);
+				report(keys[i], v, n);
+				char path[512];
+				std::snprintf(path, sizeof path, "%s/%s_v%03d.wav", dir.c_str(), names[i], v);
+				writeWav(path, n.l, n.r, (int)kFs);
+			}
+		return 0;
+	}
+	if (cmd == "hammer") {
+		for (int key = 21; key <= 108; key += 12)
+			for (int v : {30, 60, 90, 120}) {
+				KeyParams k = gProfile.key(key);
+				applyOverrides(k);
+				HammerResult h = strike(k, hammerV(v), kFs);
+				std::printf("key %3d vel %3d  v0 %.2f m/s  contact %.2f ms  contacts %d  peak %.1f N\n",
+				            key, v, hammerV(v), h.contactMs, h.contacts, h.peakN);
+			}
+		return 0;
+	}
+	if (cmd == "cpu") {
+		for (int key : {28, 36, 48, 60, 72, 84, 96}) {
+			ModalKey mk;
+			mk.build(gProfile.key(key), kFs);
+			int n = (int)kFs * 2;
+			float acc = 0;
+			auto t0 = std::chrono::steady_clock::now();
+			for (int i = 0; i < n; i++) acc += mk.process(i < 100 ? 1.f : 0.f);
+			auto t1 = std::chrono::steady_clock::now();
+			double us = std::chrono::duration<double, std::micro>(t1 - t0).count() / n;
+			std::printf("key %3d  strings %d partials %3d  %.3f us/sample  %.1f%% of a core at 48k  (%g)\n",
+			            key, mk.S, mk.P, us, us * kFs / 1e4, acc * 0);
+		}
+		return 0;
+	}
+	std::fprintf(stderr, "unknown command %s\n", cmd.c_str());
+	return 2;
+}
