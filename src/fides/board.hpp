@@ -35,6 +35,10 @@ struct BoardParams {
 	// A measured transfer (Hz, dB): when set, the response's smoothed
 	// magnitude is reshaped to it, and rolloff, lowHz and radHz are not used.
 	std::vector<std::pair<double, double>> curve;
+	// How alike the two pickups hear each mode (0 = drawn apart). Apart, a
+	// partial that lands where they differ most sits far to one side while
+	// the knock under it stays centred, and the two no longer sound as one.
+	double stereoCorr = 0.8;
 	uint64_t seed = 3;
 };
 
@@ -105,6 +109,7 @@ inline BoardIR synthBoard(const BoardParams& b, double fs) {
 		// amplitudes per pickup: gaussian-ish draws, sign included
 		double al = env * (rng.sym() + rng.sym() + rng.sym());
 		double ar = env * (rng.sym() + rng.sym() + rng.sym());
+		ar = b.stereoCorr * al + std::sqrt(1 - b.stereoCorr * b.stereoCorr) * ar;
 		double ph = 2 * M_PI * rng.uni();
 		double w = 2 * M_PI * f / fs;
 		double decay = std::exp(-sig / fs);

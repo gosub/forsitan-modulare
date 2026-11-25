@@ -178,6 +178,7 @@ int main(int argc, char** argv) {
 	gBoard.rolloffHz = std::atof(arg(argc, argv, "--rolloff", "4000"));
 	gBoard.direct = std::atof(arg(argc, argv, "--direct", "0.35"));
 	gBoard.eta = std::atof(arg(argc, argv, "--eta", "0.025"));
+	gBoard.stereoCorr = std::atof(arg(argc, argv, "--stcorr", "0.8"));
 	const char* bf = arg(argc, argv, "--boardfile", "../res/fides/grand_board.txt");
 	if (std::strcmp(bf, "none")) {
 		FILE* f = std::fopen(bf, "r");
