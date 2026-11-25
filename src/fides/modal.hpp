@@ -11,8 +11,8 @@
 // aftersound), and detuning mixes the two, which is the beating.
 //
 // Input: the hammer's force (N), projected on each mode by sin(n pi beta).
-// Output: the force the strings put on the bridge, T n pi / L times each
-// mode's displacement.
+// Output: the force the strings put on the bridge, at the end away from the
+// hammer: (-1)^n T n pi / L times each mode's displacement.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -87,7 +87,11 @@ public:
 			std::complex<double> c = p0 * std::complex<double>(sb * dt, -k.bridgeShift * dt);
 			cr.push_back(S > 1 ? (float)c.real() : 0.f);
 			ci.push_back(S > 1 ? (float)c.imag() : 0.f);
-			gout.push_back((float)(T * n * M_PI / k.L / (m * w)));
+			// The bridge is the far end from the hammer, so the slope there
+			// carries cos(n pi): without it the modes sum to the force at the
+			// hammer's end, and the push of the hammer reaches the board whole.
+			double sign = (n & 1) ? -1.0 : 1.0;
+			gout.push_back((float)(sign * T * n * M_PI / k.L / (m * w)));
 			P++;
 		}
 		// a lone string still has a bridge: give it the loss of one
