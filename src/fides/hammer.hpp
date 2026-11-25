@@ -144,10 +144,9 @@ inline HammerResult strike(const KeyParams& k, double v0, double fsOut, int over
 }
 
 // MIDI velocity to hammer velocity, exponential in velocity. Askenfelt and
-// Jansson measured about 0.5 m/s at pp to 5 m/s at ff; the range here was
-// fitted with the felt against the Salamander velocity layers (see the
-// analysis notes), and is the narrower 1.2 - 4.5 m/s.
-static const double kHammerVmin = 1.2, kHammerVmax = 4.5;
+// Jansson measured about 0.5 m/s at pp to 5 m/s at ff; with the physical
+// felt, 0.8 - 6 m/s follows the brightness of the Salamander velocity layers.
+static const double kHammerVmin = 0.8, kHammerVmax = 6.0;
 inline double hammerVelocity(double vel127, double vmin = kHammerVmin, double vmax = kHammerVmax) {
 	double t = std::max(1.0, std::min(127.0, vel127)) / 127.0;
 	return vmin * std::pow(vmax / vmin, t);

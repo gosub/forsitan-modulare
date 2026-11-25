@@ -159,8 +159,8 @@ int main(int argc, char** argv) {
 	gKScale = std::atof(arg(argc, argv, "--kscale", "1"));
 	gP = std::atof(arg(argc, argv, "--p", "0"));
 	gMhScale = std::atof(arg(argc, argv, "--mhscale", "1"));
-	gVmin = std::atof(arg(argc, argv, "--vmin", "1.2"));
-	gVmax = std::atof(arg(argc, argv, "--vmax", "4.5"));
+	gVmin = std::atof(arg(argc, argv, "--vmin", "0.8"));
+	gVmax = std::atof(arg(argc, argv, "--vmax", "6"));
 	gAlpha = std::atof(arg(argc, argv, "--alpha", "-1"));
 	gPolH = std::atof(arg(argc, argv, "--polh", "-1"));
 	gHLoss = std::atof(arg(argc, argv, "--hloss", "-1"));
