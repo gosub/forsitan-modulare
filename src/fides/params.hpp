@@ -142,7 +142,8 @@ inline void setFelt(KeyParams& k, double p, double kscale) {
 // key; '#' lines are comments. Columns: key strings cents B b1 b3 sb g,
 // then optionally kscale p (the felt, see setFelt), then optionally the
 // key's level trim in dB (the balance across the keyboard, which the felt
-// and the losses do not set), then optionally the longitudinal gain.
+// and the losses do not set), then optionally the longitudinal gain, then
+// optionally the unison's per-partial detuning in Hz.
 struct Profile {
 	std::vector<KeyParams> keys;  // 21..108 when loaded
 
@@ -154,10 +155,10 @@ struct Profile {
 		while (std::fgets(line, sizeof line, f)) {
 			if (line[0] == '#' || line[0] == '\n') continue;
 			int key, strings;
-			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1;
-			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
-			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg);
-			if (got != 8 && got != 10 && got != 11 && got != 12)
+			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1, dh = -1;
+			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
+			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg, &dh);
+			if (got != 8 && got < 10)
 				continue;
 			KeyParams k = grandKey(key);
 			k.strings = strings;
@@ -170,6 +171,7 @@ struct Profile {
 			setFelt(k, fp, ks);
 			k.gainDb = gain;
 			if (lg >= 0) k.longGain = lg;
+			if (dh >= 0) k.detuneHz = dh;
 			keys.push_back(k);
 		}
 		std::fclose(f);

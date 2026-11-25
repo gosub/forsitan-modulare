@@ -7,7 +7,7 @@
 //   fides_probe cpu                time per sample of one key, by register
 //
 // Second polarization: --polh (0 = off) --hloss --vh --hcents.
-// Unison: --detc (cents) --dethz (per partial) --spread (strike).
+// Unison: --detc (cents) --dethz (per partial) --spread (strike), --sbscale.
 // Longitudinal modes: --longq --longgain (0 = off) --longscale.
 #include <chrono>
 #include <cstdio>
@@ -68,6 +68,7 @@ static double gLongQ = -1, gLongGain = -1, gLongScale = 1;
 static double gDetC = -1, gDetHz = -1, gSpread = -1;
 // --feltabs 1: --kscale and --p act on the Chaigne-Askenfelt felt, not the profile's.
 static bool gFeltAbs = false;
+static double gSbScale = 1;  // --sbscale: the bridge loss, scaled
 
 static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
 
@@ -83,6 +84,7 @@ static void applyOverrides(KeyParams& k) {
 	if (gHLoss >= 0) k.hLoss = gHLoss;
 	if (gVh >= 0) k.vhCouple = gVh;
 	if (gHCents > -1e8) k.hCents = gHCents;
+	k.bridge *= gSbScale;
 	if (gDetC >= 0) k.detuneCents = gDetC;
 	if (gDetHz >= 0) k.detuneHz = gDetHz;
 	if (gSpread >= 0) k.strikeSpread = gSpread;
@@ -166,6 +168,7 @@ int main(int argc, char** argv) {
 	gHLoss = std::atof(arg(argc, argv, "--hloss", "-1"));
 	gVh = std::atof(arg(argc, argv, "--vh", "-1"));
 	gHCents = std::atof(arg(argc, argv, "--hcents", "-1e9"));
+	gSbScale = std::atof(arg(argc, argv, "--sbscale", "1"));
 	gFeltAbs = std::atoi(arg(argc, argv, "--feltabs", "0")) != 0;
 	gDetC = std::atof(arg(argc, argv, "--detc", "-1"));
 	gDetHz = std::atof(arg(argc, argv, "--dethz", "-1"));
