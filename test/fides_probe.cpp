@@ -5,6 +5,8 @@
 //   fides_probe suite <dir>        C2..C7 x velocities 30 60 90 120
 //   fides_probe hammer             contact time and peak force across keys
 //   fides_probe cpu                time per sample of one key, by register
+//
+// Second polarization: --polh (0 = off) --hloss --vh --hcents.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -56,6 +58,8 @@ static Profile gProfile;
 // Hammer overrides from the command line, for fitting: scale K, set p, scale
 // Mh, and the velocity range in m/s.
 static double gKScale = 1, gP = 0, gMhScale = 1, gVmin = kHammerVmin, gVmax = kHammerVmax, gAlpha = -1;
+// Second polarization overrides (negative = keep the profile's).
+static double gPolH = -1, gHLoss = -1, gVh = -1, gHCents = -1e9;
 
 static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
 
@@ -63,6 +67,10 @@ static void applyOverrides(KeyParams& k) {
 	setFelt(k, gP, gKScale);
 	k.Mh *= gMhScale;
 	if (gAlpha >= 0) k.alpha = gAlpha;
+	if (gPolH >= 0) k.polH = gPolH;
+	if (gHLoss >= 0) k.hLoss = gHLoss;
+	if (gVh >= 0) k.vhCouple = gVh;
+	if (gHCents > -1e8) k.hCents = gHCents;
 }
 
 static Note renderNote(int key, double vel, double dur, double dry) {
@@ -136,6 +144,10 @@ int main(int argc, char** argv) {
 	gVmin = std::atof(arg(argc, argv, "--vmin", "1.2"));
 	gVmax = std::atof(arg(argc, argv, "--vmax", "4.5"));
 	gAlpha = std::atof(arg(argc, argv, "--alpha", "-1"));
+	gPolH = std::atof(arg(argc, argv, "--polh", "-1"));
+	gHLoss = std::atof(arg(argc, argv, "--hloss", "-1"));
+	gVh = std::atof(arg(argc, argv, "--vh", "-1"));
+	gHCents = std::atof(arg(argc, argv, "--hcents", "-1e9"));
 	gBoardOn = std::strcmp(arg(argc, argv, "--board", "on"), "off") != 0;
 	gBoard.radHz = std::atof(arg(argc, argv, "--rad", "1500"));
 	gBoard.rolloffHz = std::atof(arg(argc, argv, "--rolloff", "4000"));
@@ -199,7 +211,9 @@ int main(int argc, char** argv) {
 	if (cmd == "cpu") {
 		for (int key : {28, 36, 48, 60, 72, 84, 96}) {
 			ModalKey mk;
-			mk.build(gProfile.key(key), kFs);
+			KeyParams kp = gProfile.key(key);
+			applyOverrides(kp);
+			mk.build(kp, kFs);
 			int n = (int)kFs * 2;
 			float acc = 0;
 			auto t0 = std::chrono::steady_clock::now();

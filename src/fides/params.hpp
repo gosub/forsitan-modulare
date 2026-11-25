@@ -26,6 +26,11 @@ struct KeyParams {
 	int strings = 3;       // unison strings
 	double detuneCents = 0.8; // spread of the unison, cents (each string drawn in +-)
 	double strikeSpread = 0.1; // relative spread of the force on each string
+	// second polarization (0 polH = vertical only)
+	double polH = 0.0;     // share of the hammer's force going sideways (off: unfitted)
+	double hLoss = 0.2;    // horizontal bridge admittance relative to vertical
+	double vhCouple = 0.1; // oblique bridge term, also what H puts on the board
+	double hCents = 0.3;   // horizontal modes' offset from the vertical, cents
 	// hammer
 	double Mh = 2.97e-3;   // mass, kg
 	double K = 4.5e9;      // felt stiffness, N / m^p
