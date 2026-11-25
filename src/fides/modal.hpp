@@ -96,10 +96,12 @@ public:
 			double proj = std::sin(n * M_PI * k.beta);
 			// modal mass rho L / 2; displacement = Im(z) / (m w)
 			double m = 0.5 * rho * k.L;
+			std::vector<double> stray(S);
+			for (int s = 0; s < S; s++) stray[s] = S > 1 ? k.detuneHz * rng.sym() : 0.0;
 			for (int q = 0; q < Q; q++)
 				for (int s = 0; s < S; s++) {
 					double cents = det[s] + (q ? k.hCents : 0);
-					double ws = w * std::pow(2.0, cents / 1200.0);
+					double ws = (w + 2 * M_PI * stray[s]) * std::pow(2.0, cents / 1200.0);
 					std::complex<double> p = std::exp(std::complex<double>(-sig * dt, ws * dt));
 					Mode md;
 					md.pr = (float)p.real(); md.pi = (float)p.imag();

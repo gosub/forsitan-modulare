@@ -24,8 +24,12 @@ struct KeyParams {
 	double bridgeExp = 0.0; // and its slope: bridge * (f / 100)^-bridgeExp
 	double bridgeShift = 0.1; // frequency shift of the in-phase mode, rad/s per string
 	int strings = 3;       // unison strings
-	double detuneCents = 0.8; // spread of the unison, cents (each string drawn in +-)
-	double strikeSpread = 0.1; // relative spread of the force on each string
+	double detuneCents = 0.1; // spread of the unison, cents (each string drawn in +-)
+	// and per partial: each string's partials stray from the series by their
+	// own amount (its stiffness and terminations differ a little from its
+	// neighbours'), so the beats do not scale with n, which would phase
+	double detuneHz = 0.3; // spread, Hz, drawn per string and partial
+	double strikeSpread = 0.05; // relative spread of the force on each string
 	// second polarization (0 polH = vertical only)
 	double polH = 0.0;     // share of the hammer's force going sideways (off: unfitted)
 	double hLoss = 0.2;    // horizontal bridge admittance relative to vertical

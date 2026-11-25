@@ -7,6 +7,7 @@
 //   fides_probe cpu                time per sample of one key, by register
 //
 // Second polarization: --polh (0 = off) --hloss --vh --hcents.
+// Unison: --detc (cents) --dethz (per partial) --spread (strike).
 // Longitudinal modes: --longq --longgain (0 = off) --longscale.
 #include <chrono>
 #include <cstdio>
@@ -63,10 +64,18 @@ static double gKScale = 1, gP = 0, gMhScale = 1, gVmin = kHammerVmin, gVmax = kH
 static double gPolH = -1, gHLoss = -1, gVh = -1, gHCents = -1e9;
 // Longitudinal overrides: Q, gain (0 = off), first mode as a factor.
 static double gLongQ = -1, gLongGain = -1, gLongScale = 1;
+// Unison: fixed spread in cents, per-partial spread in Hz, strike spread.
+static double gDetC = -1, gDetHz = -1, gSpread = -1;
+// --feltabs 1: --kscale and --p act on the Chaigne-Askenfelt felt, not the profile's.
+static bool gFeltAbs = false;
 
 static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
 
 static void applyOverrides(KeyParams& k) {
+	if (gFeltAbs) {
+		KeyParams base = grandKey(k.key);
+		k.K = base.K; k.p = base.p;
+	}
 	setFelt(k, gP, gKScale);
 	k.Mh *= gMhScale;
 	if (gAlpha >= 0) k.alpha = gAlpha;
@@ -74,6 +83,9 @@ static void applyOverrides(KeyParams& k) {
 	if (gHLoss >= 0) k.hLoss = gHLoss;
 	if (gVh >= 0) k.vhCouple = gVh;
 	if (gHCents > -1e8) k.hCents = gHCents;
+	if (gDetC >= 0) k.detuneCents = gDetC;
+	if (gDetHz >= 0) k.detuneHz = gDetHz;
+	if (gSpread >= 0) k.strikeSpread = gSpread;
 	if (gLongQ > 0) k.longQ = gLongQ;
 	if (gLongGain >= 0) k.longGain = gLongGain;
 	if (gLongScale != 1) k.fL1 = k.longHz() * gLongScale;
@@ -154,6 +166,10 @@ int main(int argc, char** argv) {
 	gHLoss = std::atof(arg(argc, argv, "--hloss", "-1"));
 	gVh = std::atof(arg(argc, argv, "--vh", "-1"));
 	gHCents = std::atof(arg(argc, argv, "--hcents", "-1e9"));
+	gFeltAbs = std::atoi(arg(argc, argv, "--feltabs", "0")) != 0;
+	gDetC = std::atof(arg(argc, argv, "--detc", "-1"));
+	gDetHz = std::atof(arg(argc, argv, "--dethz", "-1"));
+	gSpread = std::atof(arg(argc, argv, "--spread", "-1"));
 	gLongQ = std::atof(arg(argc, argv, "--longq", "-1"));
 	gLongGain = std::atof(arg(argc, argv, "--longgain", "-1"));
 	gLongScale = std::atof(arg(argc, argv, "--longscale", "1"));
