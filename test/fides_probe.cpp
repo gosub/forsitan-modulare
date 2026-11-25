@@ -7,6 +7,7 @@
 //   fides_probe cpu                time per sample of one key, by register
 //
 // Second polarization: --polh (0 = off) --hloss --vh --hcents.
+// Longitudinal modes: --longq --longgain (0 = off) --longscale.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +61,8 @@ static Profile gProfile;
 static double gKScale = 1, gP = 0, gMhScale = 1, gVmin = kHammerVmin, gVmax = kHammerVmax, gAlpha = -1;
 // Second polarization overrides (negative = keep the profile's).
 static double gPolH = -1, gHLoss = -1, gVh = -1, gHCents = -1e9;
+// Longitudinal overrides: Q, gain (0 = off), first mode as a factor.
+static double gLongQ = -1, gLongGain = -1, gLongScale = 1;
 
 static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
 
@@ -71,6 +74,9 @@ static void applyOverrides(KeyParams& k) {
 	if (gHLoss >= 0) k.hLoss = gHLoss;
 	if (gVh >= 0) k.vhCouple = gVh;
 	if (gHCents > -1e8) k.hCents = gHCents;
+	if (gLongQ > 0) k.longQ = gLongQ;
+	if (gLongGain >= 0) k.longGain = gLongGain;
+	if (gLongScale != 1) k.fL1 = k.longHz() * gLongScale;
 }
 
 static Note renderNote(int key, double vel, double dur, double dry) {
@@ -148,6 +154,9 @@ int main(int argc, char** argv) {
 	gHLoss = std::atof(arg(argc, argv, "--hloss", "-1"));
 	gVh = std::atof(arg(argc, argv, "--vh", "-1"));
 	gHCents = std::atof(arg(argc, argv, "--hcents", "-1e9"));
+	gLongQ = std::atof(arg(argc, argv, "--longq", "-1"));
+	gLongGain = std::atof(arg(argc, argv, "--longgain", "-1"));
+	gLongScale = std::atof(arg(argc, argv, "--longscale", "1"));
 	gBoardOn = std::strcmp(arg(argc, argv, "--board", "on"), "off") != 0;
 	gBoard.radHz = std::atof(arg(argc, argv, "--rad", "1500"));
 	gBoard.rolloffHz = std::atof(arg(argc, argv, "--rolloff", "4000"));

@@ -31,6 +31,13 @@ struct KeyParams {
 	double hLoss = 0.2;    // horizontal bridge admittance relative to vertical
 	double vhCouple = 0.1; // oblique bridge term, also what H puts on the board
 	double hCents = 0.3;   // horizontal modes' offset from the vertical, cents
+	// longitudinal modes (Bank and Sujbert 2005): driven by the square of the
+	// transverse slope, they put the phantom partials and the bass's
+	// longitudinal ring on the bridge
+	double fL1 = 0;        // first longitudinal mode, Hz (0 = from the geometry)
+	double longQ = 100;    // their quality factor
+	double longGain = 1;   // share of the longitudinal force the board takes (0 = off)
+	double longMaxHz = 10000; // modes and products above this are left out
 	// hammer
 	double Mh = 2.97e-3;   // mass, kg
 	double K = 4.5e9;      // felt stiffness, N / m^p
@@ -43,6 +50,18 @@ struct KeyParams {
 	double c() const { return 2 * L * f0; }
 	double partialHz(int n) const { return n * f0 * std::sqrt(1 + B * n * n); }
 	double bridgeLoss(double f) const { return bridge * std::pow(f / 100.0, -bridgeExp); }
+	// Longitudinal wave speed sqrt(EA / mu): steel's 5050 m/s for a plain
+	// string, slower for a wound one, whose winding adds mass but no
+	// stiffness (0.64 puts C2's first mode at the 850 Hz its recording shows).
+	double longHz() const {
+		if (fL1 > 0) return fL1;
+		double cL = 5050 * (key < 45 ? 0.64 : 1.0);
+		return cL / (2 * L);
+	}
+	double EA() const {  // from mu (2 L fL1)^2
+		double c = 2 * L * longHz();
+		return Ms / L * c * c;
+	}
 };
 
 namespace detail {
@@ -119,7 +138,7 @@ inline void setFelt(KeyParams& k, double p, double kscale) {
 // key; '#' lines are comments. Columns: key strings cents B b1 b3 sb g,
 // then optionally kscale p (the felt, see setFelt), then optionally the
 // key's level trim in dB (the balance across the keyboard, which the felt
-// and the losses do not set).
+// and the losses do not set), then optionally the longitudinal gain.
 struct Profile {
 	std::vector<KeyParams> keys;  // 21..108 when loaded
 
@@ -131,10 +150,10 @@ struct Profile {
 		while (std::fgets(line, sizeof line, f)) {
 			if (line[0] == '#' || line[0] == '\n') continue;
 			int key, strings;
-			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0;
-			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key, &strings,
-			                      &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain);
-			if (got != 8 && got != 10 && got != 11)
+			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1;
+			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
+			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg);
+			if (got != 8 && got != 10 && got != 11 && got != 12)
 				continue;
 			KeyParams k = grandKey(key);
 			k.strings = strings;
@@ -146,6 +165,7 @@ struct Profile {
 			k.bridgeExp = g;
 			setFelt(k, fp, ks);
 			k.gainDb = gain;
+			if (lg >= 0) k.longGain = lg;
 			keys.push_back(k);
 		}
 		std::fclose(f);

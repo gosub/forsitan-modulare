@@ -58,6 +58,12 @@ public:
 	int S = 1, Q = 1, W = 1, P = 0;
 	float hOut = 0;            // what the horizontal motion puts on the board
 	double fs = 48000;
+	// longitudinal modes: pole, state, and the forcing and output weights
+	struct Long { float pr, pi, zr, zi, gin, gout; };
+	std::vector<Long> longs;
+	std::vector<float> qw;      // transverse state to n q_n, per partial
+	std::vector<float> s;       // scratch: n q_n of the partials this sample
+	int PL = 0;                 // partials taking part in the products
 
 	void build(const KeyParams& k, double fs_, uint64_t seed = 1, double maxHz = 0) {
 		fs = fs_;
@@ -117,11 +123,70 @@ public:
 			gout.push_back((float)(trim * sign * T * n * M_PI / k.L / (m * w)));
 			P++;
 		}
+		buildLong(k, trim);
+	}
+
+	// Longitudinal mode j (wavenumber j pi / L) is forced by the products of
+	// transverse modes whose wavenumbers sum or differ to j:
+	//   F_j = -(EA j pi^3 / 8 L^2) [sum_{m+n=j} s_m s_n + 2 sum_m s_m s_{m+j}],
+	// s_n = n q_n; its bridge force is EA (j pi / L) cos(j pi) xi_j. One way:
+	// what the longitudinal motion does back to the transverse is left out.
+	void buildLong(const KeyParams& k, double trim) {
+		longs.clear(); qw.clear();
+		PL = 0;
+		if (k.longGain <= 0) return;
+		const double fL = k.longHz(), EA = k.EA(), L = k.L;
+		const double rho = k.Ms / L, m = 0.5 * rho * L, dt = 1 / fs;
+		for (int n = 1; n <= P; n++) {
+			if (k.partialHz(n) > k.longMaxHz) break;
+			// q_n is the unison's mean: Im(sum z) / (S m w)
+			qw.push_back((float)(n / (S * m * 2 * M_PI * k.partialHz(n))));
+			PL++;
+		}
+		for (int j = 1; j * fL < k.longMaxHz && j * fL < 0.45 * fs; j++) {
+			double w = 2 * M_PI * j * fL;
+			std::complex<double> p = std::exp(std::complex<double>(-w / (2 * k.longQ) * dt, w * dt));
+			Long l;
+			l.pr = (float)p.real(); l.pi = (float)p.imag();
+			l.zr = l.zi = 0;
+			l.gin = (float)(-EA * j * M_PI * M_PI * M_PI / (8 * L * L) * dt);
+			// each of the S strings has its own; displacement Im(z) / (m w)
+			double sign = (j & 1) ? -1.0 : 1.0;
+			l.gout = (float)(trim * k.longGain * S * sign * EA * j * M_PI / L / (m * w));
+			longs.push_back(l);
+		}
+		s.assign(PL + 1, 0.f);
+	}
+
+	float processLong() {
+		if (longs.empty()) return 0;
+		const Mode* m = modes.data();
+		for (int p = 0; p < PL; p++, m += W) {
+			float vi = 0;
+			for (int q = 0; q < S; q++) vi += m[q].zi;
+			s[p + 1] = qw[p] * vi;
+		}
+		float out = 0;
+		const int J = (int)longs.size();
+		for (int j = 1; j <= J; j++) {
+			float f = 0;
+			for (int a = 1, b = j - 1; a < j && a <= PL; a++, b--)
+				if (b <= PL) f += s[a] * s[b];
+			float g = 0;
+			for (int a = 1; a + j <= PL; a++) g += s[a] * s[a + j];
+			f += 2 * g;
+			Long& l = longs[j - 1];
+			out += l.gout * l.zi;
+			float zr = l.pr * l.zr - l.pi * l.zi + l.gin * f;
+			float zi = l.pr * l.zi + l.pi * l.zr;
+			l.zr = zr; l.zi = zi;
+		}
+		return out;
 	}
 
 	// One sample: hammer force in, bridge force out.
 	float process(float force) {
-		float out = 0;
+		float out = processLong();
 		Mode* m = modes.data();
 		for (int p = 0; p < P; p++, m += W) {
 			float vr = 0, vi = 0, hr = 0, hi = 0;
