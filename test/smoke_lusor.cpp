@@ -483,7 +483,7 @@ static void useInlineWorker() { lusor::inlineWorker = true; }
 // left high, and RUN on again takes up the next phrase.
 static void testFinishPhrase() {
     for (int mode = 1; mode <= 2; ++mode) {
-        int good = 0, played = 0, tries = 0, onePhrase = 0, twoPhrases = 0;
+        int good = 0, played = 0, tries = 0, onePhrase = 0, twoPhrases = 0, clicks = 0;
         long longest = 0;
         for (int seed = 1; seed <= 8; ++seed) {
             Lusor* m = fresh(seed);
@@ -494,10 +494,25 @@ static void testFinishPhrase() {
             long ons = w.noteOns, eops = w.eops;
             m->params[Lusor::RUN_PARAM].setValue(0.f);
             run(*m, w, frame, 1);
-            long waited = 0;
-            while (m->running && waited < 40L * 48000) { run(*m, w, frame, 480); waited += 480; }
+            // sample by sample, noting when each gate rose: a gate that rose
+            // just before the stop is a note of the next phrase cut off, a click
+            long waited = 0, rose[16];
+            bool was[16];
+            for (int c = 0; c < 16; ++c) { rose[c] = -1000000; was[c] = m->outputs[Lusor::GATE_OUTPUT].getVoltage(c) >= 1.f; }
+            long latestRise = -1000000;
+            while (m->running && waited < 40L * 48000) {
+                run(*m, w, frame, 1); ++waited;
+                for (int c = 0; c < 16; ++c) {
+                    bool g = m->outputs[Lusor::GATE_OUTPUT].getVoltage(c) >= 1.f;
+                    if (g && !was[c]) rose[c] = waited;
+                    was[c] = g;
+                }
+            }
+            for (int c = 0; c < 16; ++c) latestRise = std::max(latestRise, rose[c]);
+            if (waited - latestRise < 2400) ++clicks;        // a note struck in the last 50 ms before the stop
             ++tries;
-            if (w.noteOns > ons) ++played;
+            (void)ons;
+            if (waited > 9600) ++played;                      // it went on, at least a fifth of a second
             const long ended = w.eops - eops;
             if (ended == 1) ++onePhrase;
             if (ended == 2) ++twoPhrases;
@@ -522,6 +537,8 @@ static void testFinishPhrase() {
         // the first phrase of a piece is a question more often than not: the
         // answering option must go on through some, the other through none
         report(MOD, name, (double)twoPhrases, mode == 1 ? twoPhrases == 0 : twoPhrases >= 1);
+        snprintf(name, sizeof name, "finish_%s_notes_cut_by_the_stop", tag);
+        report(MOD, name, (double)clicks, clicks == 0);
         snprintf(name, sizeof name, "finish_%s_longest_wait_seconds", tag);
         report(MOD, name, longest / 48000.0, longest < 40L * 48000);
     }

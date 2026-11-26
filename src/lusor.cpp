@@ -229,7 +229,7 @@ struct Lusor : Module {
     bool pedal = false;
     bool running = true;
     bool stopping = false;    // RUN is off and the phrase is being let end
-    bool answered = false;    // the one phrase more has been granted
+    int stopAfter = -1;       // the phrase the stop falls at the end of
     int lastSeed = -1;
     int64_t frame = 0;
     int division = 0;
@@ -676,8 +676,15 @@ struct Lusor : Module {
             stopping = false;
         } else if (running && !stopping) {
             if (runOff != 0 && curEnd < 1e299) {
+                // Which phrase is the last: the one under way, or the one after
+                // it when this one ends on a question and the option says so.
                 stopping = true;
-                answered = false;
+                stopAfter = curPhrase;
+                if (runOff == 2)
+                    for (int i = 0; i < lusor::kSlots; ++i)
+                        if (slots[i].block >= 0 && blocks[slots[i].block].phrase == curPhrase
+                            && blocks[slots[i].block].cadence == lusor::CAD_HALF)
+                            stopAfter = curPhrase + 1;
             } else {
                 allOff();
                 running = false;
@@ -781,6 +788,10 @@ struct Lusor : Module {
                 lusor::Slot& s = slots[i];
                 if (s.block < 0) continue;
                 const lusor::Block& k = blocks[s.block];
+                // Past the phrase the stop falls after, nothing is struck: a
+                // melody note may lead its phrase by a few hundredths of a
+                // beat, and would sound as a click cut off by the stop.
+                if (stopping && k.phrase > stopAfter) continue;
                 const double rel = pos - k.start;
                 if (s.pedSync && rel >= s.from) {
                     pedal = s.pedAt;
@@ -801,20 +812,10 @@ struct Lusor : Module {
             }
             if (pos >= curEnd) {
                 eopPulse.trigger(1e-3f);
-                if (stopping) {
-                    // the phrase has ended: stop here, unless it ended on a
-                    // question and the answer has not been played yet
-                    int cadence = lusor::CAD_AUTHENTIC;
-                    for (int i = 0; i < lusor::kSlots; ++i)
-                        if (slots[i].block >= 0 && blocks[slots[i].block].phrase == curPhrase)
-                            cadence = blocks[slots[i].block].cadence;
-                    if (runOff == 2 && cadence == lusor::CAD_HALF && !answered)
-                        answered = true;
-                    else {
-                        stopping = false;
-                        running = false;
-                        allOff();
-                    }
+                if (stopping && curPhrase >= stopAfter) {
+                    stopping = false;
+                    running = false;
+                    allOff();
                 }
                 ++curPhrase;
                 curEnd = 1e300;
