@@ -611,5 +611,54 @@ static void testAtOnce() {
     report(MOD, "at_once_rubato_notes_moved", (double)moved, bent.ons == base.ons && moved >= bent.ons / 2);
 }
 
-SMOKE_MAIN(useInlineWorker, testFinishPhrase, testAtOnce, testPlaysAndReset, testClockStopsAndCable, testChangesMidPhrase, testKnobLatency,
+// ---- the jacks under the knobs ------------------------------------------------------
+static void plug(Lusor& m, int input, float volts) {
+    m.inputs[input].channels = 1;
+    m.inputs[input].setVoltage(volts);
+}
+
+static void testJacks() {
+    Lusor* m = fresh(2);
+    Watch w;
+    long frame = 0;
+    run(*m, w, frame, 64);
+    // the stepped ones: 10 V is the whole knob, from wherever the knob is
+    m->params[Lusor::WRITING_PARAM].setValue(0.f);
+    plug(*m, Lusor::WRITING_INPUT, 10.f);
+    plug(*m, Lusor::PERFORM_INPUT, 10.f);
+    plug(*m, Lusor::KEYMODE_INPUT, 5.f);
+    plug(*m, Lusor::SCALE_INPUT, 10.f);
+    run(*m, w, frame, 64);
+    report(MOD, "style_cv_10v_reaches_the_last_style", (double)m->shownWriting, m->shownWriting == lusor::kWritingCount - 1);
+    report(MOD, "play_cv_10v_reaches_the_last_mode", (double)m->shownPerformer, m->shownPerformer == lusor::kPerformerCount - 1);
+    report(MOD, "key_cv_5v_is_one_step", (double)m->shownKeyMode, m->shownKeyMode == 1);
+    report(MOD, "scale_gate_gives_the_other_scale", (double)m->shownScale, m->shownScale == lusor::SCALE_MINOR);
+    plug(*m, Lusor::WRITING_INPUT, 10.f / (lusor::kWritingCount - 1) * 3.f);
+    run(*m, w, frame, 64);
+    report(MOD, "style_cv_three_steps", (double)m->shownWriting, m->shownWriting == 3);
+    // the continuous ones add to their knob, a tenth of its travel a volt
+    static const int jacks[5] = {Lusor::BALANCE_INPUT, Lusor::RUBATO_INPUT, Lusor::ARTIC_INPUT,
+                                 Lusor::CHROMA_INPUT, Lusor::PHRASE_INPUT};
+    static const int knobs[5] = {Lusor::BALANCE_PARAM, Lusor::RUBATO_PARAM, Lusor::ARTIC_PARAM,
+                                 Lusor::CHROMA_PARAM, Lusor::PHRASE_PARAM};
+    int right = 0;
+    for (int i = 0; i < 5; ++i) {
+        m->params[knobs[i]].setValue(0.5f);
+        plug(*m, jacks[i], -2.f);
+    }
+    run(*m, w, frame, 64);
+    for (int i = 0; i < 5; ++i)
+        if (std::fabs(m->ctlFloat[4 + i].load() - 0.3f) < 1e-5f) ++right;
+    report(MOD, "cv_minus_2v_takes_a_fifth_off_five_knobs", (double)right, right == 5);
+    // tempo: a volt is an octave
+    plug(*m, Lusor::TEMPO_INPUT, 1.f);
+    run(*m, w, frame, 64);
+    report(MOD, "tempo_cv_1v_doubles_120_bpm", (double)m->bpmNow, std::fabs(m->bpmNow - 240.f) < 0.5f);
+    double from = m->pos;
+    run(*m, w, frame, 48000);
+    report(MOD, "beats_in_a_second_at_240", m->pos - from, std::fabs(m->pos - from - 4.0) < 0.02);
+    delete m;
+}
+
+SMOKE_MAIN(useInlineWorker, testFinishPhrase, testAtOnce, testJacks, testPlaysAndReset, testClockStopsAndCable, testChangesMidPhrase, testKnobLatency,
            testClockDrift, testSameSeed, testPolyphony, testThread)

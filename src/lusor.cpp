@@ -47,7 +47,9 @@
 //   Trim   : SEED
 //   Switch : SCALE (major / minor), KEY (strict / harmonic / free)
 //   Buttons: RUN (latch), RESET
-//   In     : CV for DENSITY, ENERGY, VARY, REG; CLOCK, RESET, RUN, ROOT
+//   In     : a jack under each knob and switch but SEED (CV adds to the
+//            knob, 10 V its whole travel; ROOT and TEMPO are V/oct, SCALE
+//            a gate); CLOCK, RESET, RUN
 //   Out    : V/OCT, GATE, VEL (poly), SUST (pedal gate), EOP (end of phrase)
 //   Menu   : clock resolution, polyphony
 
@@ -190,6 +192,16 @@ struct Lusor : Module {
         RESET_INPUT,
         RUN_INPUT,
         ROOT_INPUT,
+        BALANCE_INPUT,
+        RUBATO_INPUT,
+        ARTIC_INPUT,
+        CHROMA_INPUT,
+        TEMPO_INPUT,
+        WRITING_INPUT,
+        PERFORM_INPUT,
+        SCALE_INPUT,
+        KEYMODE_INPUT,
+        PHRASE_INPUT,
         INPUTS_LEN
     };
     enum OutputId { VOCT_OUTPUT, GATE_OUTPUT, VEL_OUTPUT, SUSTAIN_OUTPUT, EOP_OUTPUT, OUTPUTS_LEN };
@@ -302,6 +314,16 @@ struct Lusor : Module {
         configInput(RESET_INPUT, "Reset");
         configInput(RUN_INPUT, "Run gate");
         configInput(ROOT_INPUT, "Root (V/oct, nearest semitone)");
+        configInput(BALANCE_INPUT, "Balance CV");
+        configInput(RUBATO_INPUT, "Rubato CV");
+        configInput(ARTIC_INPUT, "Articulation CV");
+        configInput(CHROMA_INPUT, "Chromaticism CV");
+        configInput(TEMPO_INPUT, "Tempo (V/oct around the knob)");
+        configInput(WRITING_INPUT, "Style of writing CV (10 V is the whole knob)");
+        configInput(PERFORM_INPUT, "Performance style CV (10 V is the whole knob)");
+        configInput(SCALE_INPUT, "Scale gate (high gives the other scale)");
+        configInput(KEYMODE_INPUT, "Key mode CV (5 V a step)");
+        configInput(PHRASE_INPUT, "Phrase length CV");
         configOutput(VOCT_OUTPUT, "V/oct (polyphonic)");
         configOutput(GATE_OUTPUT, "Gate (polyphonic)");
         configOutput(VEL_OUTPUT, "Velocity (polyphonic, 0 to 10 V)");
@@ -531,13 +553,23 @@ struct Lusor : Module {
 
     void writeControls(float sampleRate) {
         (void)sampleRate;
-        int writing = clamp((int)std::round(params[WRITING_PARAM].getValue()), 0, lusor::kWritingCount - 1);
-        int performer = clamp((int)std::round(params[PERFORM_PARAM].getValue()), 0, lusor::kPerformerCount - 1);
+        // The stepped ones: 10 V on a jack is the knob's whole travel, so a
+        // step is 10 V over one less than the number of positions.
+        int writing = clamp((int)std::round(params[WRITING_PARAM].getValue() +
+                                            inputs[WRITING_INPUT].getVoltage() * 0.1f * (lusor::kWritingCount - 1)),
+                            0, lusor::kWritingCount - 1);
+        int performer = clamp((int)std::round(params[PERFORM_PARAM].getValue() +
+                                              inputs[PERFORM_INPUT].getVoltage() * 0.1f * (lusor::kPerformerCount - 1)),
+                              0, lusor::kPerformerCount - 1);
         int root = (int)std::round(params[ROOT_PARAM].getValue()) +
                    (int)std::round(inputs[ROOT_INPUT].getVoltage() * 12.f);
         root = ((root % 12) + 12) % 12;
-        int scale = params[SCALE_PARAM].getValue() > 0.5f ? lusor::SCALE_MAJOR : lusor::SCALE_MINOR;
-        int keyMode = clamp((int)std::round(params[KEYMODE_PARAM].getValue()), 0, 2);
+        // A gate on SCALE gives the scale the switch does not.
+        bool major = params[SCALE_PARAM].getValue() > 0.5f;
+        if (inputs[SCALE_INPUT].getVoltage() >= 1.f) major = !major;
+        int scale = major ? lusor::SCALE_MAJOR : lusor::SCALE_MINOR;
+        int keyMode = clamp((int)std::round(params[KEYMODE_PARAM].getValue() +
+                                            inputs[KEYMODE_INPUT].getVoltage() * 0.2f), 0, 2);
         ctlInt[0].store(writing, std::memory_order_relaxed);
         ctlInt[1].store(performer, std::memory_order_relaxed);
         ctlInt[2].store(root, std::memory_order_relaxed);
@@ -553,11 +585,11 @@ struct Lusor : Module {
         ctlFloat[1].store(clamp(params[ENERGY_PARAM].getValue() + inputs[ENERGY_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
         ctlFloat[2].store(clamp(params[VARIATION_PARAM].getValue() + inputs[VARIATION_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
         ctlFloat[3].store(clamp(params[REGISTER_PARAM].getValue() + inputs[REGISTER_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
-        ctlFloat[4].store(params[BALANCE_PARAM].getValue(), std::memory_order_relaxed);
-        ctlFloat[5].store(params[RUBATO_PARAM].getValue(), std::memory_order_relaxed);
-        ctlFloat[6].store(params[ARTIC_PARAM].getValue(), std::memory_order_relaxed);
-        ctlFloat[7].store(params[CHROMA_PARAM].getValue(), std::memory_order_relaxed);
-        ctlFloat[8].store(params[PHRASE_PARAM].getValue(), std::memory_order_relaxed);
+        ctlFloat[4].store(clamp(params[BALANCE_PARAM].getValue() + inputs[BALANCE_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[5].store(clamp(params[RUBATO_PARAM].getValue() + inputs[RUBATO_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[6].store(clamp(params[ARTIC_PARAM].getValue() + inputs[ARTIC_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[7].store(clamp(params[CHROMA_PARAM].getValue() + inputs[CHROMA_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[8].store(clamp(params[PHRASE_PARAM].getValue() + inputs[PHRASE_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
         ctlFloat[9].store(bpmNow, std::memory_order_relaxed);
         posShared.store(pos, std::memory_order_relaxed);
         // The four the scheduler applies itself, as each note is struck.
@@ -713,7 +745,10 @@ struct Lusor : Module {
         bool reset = (rb && !resetButton) || (rh && !resetHigh) || seed != lastSeed || !started;
         resetButton = rb;
         resetHigh = rh;
+        // TEMPO's jack is 1 V/oct around the knob: +1 V is twice as fast.
         bpmNow = params[TEMPO_PARAM].getValue();
+        if (inputs[TEMPO_INPUT].isConnected())
+            bpmNow = clamp(bpmNow * dsp::exp2_taylor5(clamp(inputs[TEMPO_INPUT].getVoltage(), -5.f, 5.f)), 10.f, 600.f);
         const bool external = inputs[CLOCK_INPUT].isConnected();
         if (external && meanInterval > 0.0)
             bpmNow = clamp((float)(60.0 * args.sampleRate / (meanInterval * ppqn)), 10.f, 600.f);
@@ -802,7 +837,7 @@ struct Lusor : Module {
                 // never as far as the next pulse, which only the pulse may
                 // reach. That is what puts a phrase boundary on its pulse.
                 double inc = meanInterval > 0.0 ? 1.0 / (meanInterval * ppqn)
-                                                : (double)params[TEMPO_PARAM].getValue() / (60.0 * args.sampleRate);
+                                                : (double)bpmNow / (60.0 * args.sampleRate);
                 double limit = pulseBase + (double)(pulseIdx + 1) / ppqn - 1e-9;
                 pos = std::min(pos + inc, limit);
                 // No pulse for twice as long as the last one took: the clock
@@ -996,110 +1031,127 @@ struct LusorWidget : ModuleWidget {
         LusorDisplay* display = new LusorDisplay;
         display->module = module;
         display->box.pos = mm2px(Vec(9.f, 9.5f));
-        display->box.size = mm2px(Vec(53.12f, 9.f));
+        display->box.size = mm2px(Vec(63.28f, 9.f));
         addChild(display);
 
-// @layout:begin lusor 71.12 128.5
+// @layout:begin lusor 81.28 128.5
 // @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BR ScrewSilver 3.5 screw "" 0.0
 // @elem WRITING_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem WRITING_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem PERFORM_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem PERFORM_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem ROOT_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem ROOT_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem SCALE_PARAM CKSS 2.3 param "" 0.0
+// @elem SCALE_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem KEYMODE_PARAM CKSSThree 2.3 param "" 0.0
+// @elem KEYMODE_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem PHRASE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem PHRASE_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem DENSITY_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem ENERGY_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem VARIATION_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem REGISTER_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem BALANCE_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem DENSITY_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem ENERGY_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem ENERGY_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem VARIATION_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem VARIATION_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem REGISTER_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem REGISTER_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem BALANCE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem BALANCE_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem TEMPO_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem TEMPO_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem RUBATO_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem RUBATO_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem ARTIC_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem ARTIC_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem CHROMA_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem CHROMA_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem SEED_PARAM Trimpot 3.03 param "" 0.0
 // @elem RUN_PARAM VCVLightLatch 3.05 param "" 0.0 light=RUN_LIGHT
 // @elem RESET_PARAM TL1105 2.6 param "" 0.0
-// @elem RUBATO_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem ARTIC_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem CHROMA_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem PHRASE_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem TEMPO_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem CLOCK_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem RESET_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem RUN_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem ROOT_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem SEED_PARAM Trimpot 3.03 param "" 0.0
+// @elem RESET_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem VOCT_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem GATE_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem VEL_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem SUSTAIN_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem EOP_OUTPUT PJ301MPort 4.01 output "" 0.0
-// @elem LABEL_WRITING label 0.0 label "style" 0.0 9.56 35.00 size=2
-// @elem LABEL_PERFORM label 0.0 label "play" 0.0 22.56 35.00 size=2
-// @elem LABEL_ROOT label 0.0 label "root" 0.0 35.56 35.00 size=2
-// @elem LABEL_SCALE label 0.0 label "scale" 0.0 48.56 35.00 size=2
-// @elem LABEL_KEYMODE label 0.0 label "key" 0.0 61.56 35.00 size=2
-// @elem LABEL_DENSITY label 0.0 label "dens" 0.0 9.56 52.50 size=2
-// @elem LABEL_ENERGY label 0.0 label "energy" 0.0 22.56 52.50 size=2
-// @elem LABEL_VARIATION label 0.0 label "vary" 0.0 35.56 52.50 size=2
-// @elem LABEL_REGISTER label 0.0 label "reg" 0.0 48.56 52.50 size=2
-// @elem LABEL_BALANCE label 0.0 label "bal" 0.0 61.56 52.50 size=2
-// @elem LABEL_RUN label 0.0 label "run" 0.0 57.30 66.50 size=2
-// @elem LABEL_RST label 0.0 label "rst" 0.0 65.80 66.50 size=2
-// @elem LABEL_RUBATO label 0.0 label "rubato" 0.0 9.56 83.00 size=2
-// @elem LABEL_ARTIC label 0.0 label "artic" 0.0 22.56 83.00 size=2
-// @elem LABEL_CHROMA label 0.0 label "chrom" 0.0 35.56 83.00 size=2
-// @elem LABEL_PHRASE label 0.0 label "phrase" 0.0 48.56 83.00 size=2
-// @elem LABEL_TEMPO label 0.0 label "tempo" 0.0 61.56 83.00 size=2
-// @elem LABEL_CLOCK label 0.0 label "clock" 0.0 9.56 98.00 size=2
-// @elem LABEL_RESET label 0.0 label "reset" 0.0 22.56 98.00 size=2
-// @elem LABEL_RUNIN label 0.0 label "run" 0.0 35.56 98.00 size=2
-// @elem LABEL_ROOTIN label 0.0 label "root" 0.0 48.56 98.00 size=2
-// @elem LABEL_SEED label 0.0 label "seed" 0.0 61.56 98.00 size=2
-// @elem BOX_OUT panel_box 7.0 box "" 0.0 35.56 107.00 box=65x14
-// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 9.56 112.50 size=2
-// @elem LABEL_GATE label 0.0 label "gate" 0.0 22.56 112.50 size=2
-// @elem LABEL_VEL label 0.0 label "vel" 0.0 35.56 112.50 size=2
-// @elem LABEL_SUST label 0.0 label "sust" 0.0 48.56 112.50 size=2
-// @elem LABEL_EOP label 0.0 label "eop" 0.0 61.56 112.50 size=2
-// @elem LOGO forsitan_logo 0.0 logo "" 0.0 35.56 122.50
+// @elem LABEL_WRITING label 0.0 label "style" 0.0 9.64 33.50 size=2
+// @elem LABEL_PERFORM label 0.0 label "play" 0.0 22.04 33.50 size=2
+// @elem LABEL_ROOT label 0.0 label "root" 0.0 34.44 33.50 size=2
+// @elem LABEL_SCALE label 0.0 label "scale" 0.0 46.84 33.50 size=2
+// @elem LABEL_KEYMODE label 0.0 label "key" 0.0 59.24 33.50 size=2
+// @elem LABEL_PHRASE label 0.0 label "phrase" 0.0 71.64 33.50 size=2
+// @elem LABEL_DENSITY label 0.0 label "dens" 0.0 9.64 59.00 size=2
+// @elem LABEL_ENERGY label 0.0 label "energy" 0.0 22.04 59.00 size=2
+// @elem LABEL_VARIATION label 0.0 label "vary" 0.0 34.44 59.00 size=2
+// @elem LABEL_REGISTER label 0.0 label "reg" 0.0 46.84 59.00 size=2
+// @elem LABEL_BALANCE label 0.0 label "bal" 0.0 59.24 59.00 size=2
+// @elem LABEL_TEMPO label 0.0 label "tempo" 0.0 71.64 59.00 size=2
+// @elem LABEL_RUBATO label 0.0 label "rubato" 0.0 9.64 84.50 size=2
+// @elem LABEL_ARTIC label 0.0 label "artic" 0.0 22.04 84.50 size=2
+// @elem LABEL_CHROMA label 0.0 label "chrom" 0.0 34.44 84.50 size=2
+// @elem LABEL_SEED label 0.0 label "seed" 0.0 46.84 84.50 size=2
+// @elem LABEL_RUN label 0.0 label "run" 0.0 59.24 84.50 size=2
+// @elem LABEL_RESET label 0.0 label "rst" 0.0 71.64 84.50 size=2
+// @elem LABEL_CLOCKIN label 0.0 label "clock" 0.0 46.84 98.00 size=2
+// @elem BOX_OUT panel_box 7.0 box "" 0.0 40.64 107.00 box=63x14
+// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 15.84 112.50 size=2
+// @elem LABEL_GATE label 0.0 label "gate" 0.0 28.24 112.50 size=2
+// @elem LABEL_VEL label 0.0 label "vel" 0.0 40.64 112.50 size=2
+// @elem LABEL_SUSTAIN label 0.0 label "sust" 0.0 53.04 112.50 size=2
+// @elem LABEL_EOP label 0.0 label "eop" 0.0 65.44 112.50 size=2
+// @elem LOGO forsitan_logo 0.0 logo "" 0.0 40.64 122.50
 
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
-        addChild(createWidget<ScrewSilver>(mm2px(Vec(63.50f, 0.00f)))); // SCREW_TR
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(73.66f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
-        addChild(createWidget<ScrewSilver>(mm2px(Vec(63.50f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.56f, 26.50f)), module, Lusor::WRITING_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.56f, 26.50f)), module, Lusor::PERFORM_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.56f, 26.50f)), module, Lusor::ROOT_PARAM));
-        addParam(createParamCentered<CKSS>(mm2px(Vec(48.56f, 26.50f)), module, Lusor::SCALE_PARAM));
-        addParam(createParamCentered<CKSSThree>(mm2px(Vec(61.56f, 26.50f)), module, Lusor::KEYMODE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.56f, 44.00f)), module, Lusor::DENSITY_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.56f, 44.00f)), module, Lusor::ENERGY_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.56f, 44.00f)), module, Lusor::VARIATION_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(48.56f, 44.00f)), module, Lusor::REGISTER_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(61.56f, 44.00f)), module, Lusor::BALANCE_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.56f, 60.00f)), module, Lusor::DENSITY_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.56f, 60.00f)), module, Lusor::ENERGY_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.56f, 60.00f)), module, Lusor::VARIATION_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(48.56f, 60.00f)), module, Lusor::REGISTER_INPUT));
-        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(57.30f, 59.50f)), module, Lusor::RUN_PARAM, Lusor::RUN_LIGHT));
-        addParam(createParamCentered<TL1105>(mm2px(Vec(65.80f, 59.50f)), module, Lusor::RESET_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.56f, 74.50f)), module, Lusor::RUBATO_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.56f, 74.50f)), module, Lusor::ARTIC_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.56f, 74.50f)), module, Lusor::CHROMA_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(48.56f, 74.50f)), module, Lusor::PHRASE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(61.56f, 74.50f)), module, Lusor::TEMPO_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.56f, 90.50f)), module, Lusor::CLOCK_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.56f, 90.50f)), module, Lusor::RESET_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.56f, 90.50f)), module, Lusor::RUN_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(48.56f, 90.50f)), module, Lusor::ROOT_INPUT));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(61.56f, 90.50f)), module, Lusor::SEED_PARAM));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(9.56f, 105.00f)), module, Lusor::VOCT_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(22.56f, 105.00f)), module, Lusor::GATE_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(35.56f, 105.00f)), module, Lusor::VEL_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(48.56f, 105.00f)), module, Lusor::SUSTAIN_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(61.56f, 105.00f)), module, Lusor::EOP_OUTPUT));
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(73.66f, 123.42f)))); // SCREW_BR
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.64f, 25.00f)), module, Lusor::WRITING_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.64f, 39.50f)), module, Lusor::WRITING_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.04f, 25.00f)), module, Lusor::PERFORM_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.04f, 39.50f)), module, Lusor::PERFORM_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(34.44f, 25.00f)), module, Lusor::ROOT_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(34.44f, 39.50f)), module, Lusor::ROOT_INPUT));
+        addParam(createParamCentered<CKSS>(mm2px(Vec(46.84f, 25.00f)), module, Lusor::SCALE_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(46.84f, 39.50f)), module, Lusor::SCALE_INPUT));
+        addParam(createParamCentered<CKSSThree>(mm2px(Vec(59.24f, 25.00f)), module, Lusor::KEYMODE_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(59.24f, 39.50f)), module, Lusor::KEYMODE_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(71.64f, 25.00f)), module, Lusor::PHRASE_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.64f, 39.50f)), module, Lusor::PHRASE_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.64f, 50.50f)), module, Lusor::DENSITY_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.64f, 65.00f)), module, Lusor::DENSITY_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.04f, 50.50f)), module, Lusor::ENERGY_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.04f, 65.00f)), module, Lusor::ENERGY_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(34.44f, 50.50f)), module, Lusor::VARIATION_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(34.44f, 65.00f)), module, Lusor::VARIATION_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(46.84f, 50.50f)), module, Lusor::REGISTER_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(46.84f, 65.00f)), module, Lusor::REGISTER_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(59.24f, 50.50f)), module, Lusor::BALANCE_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(59.24f, 65.00f)), module, Lusor::BALANCE_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(71.64f, 50.50f)), module, Lusor::TEMPO_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.64f, 65.00f)), module, Lusor::TEMPO_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.64f, 76.00f)), module, Lusor::RUBATO_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.64f, 90.50f)), module, Lusor::RUBATO_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.04f, 76.00f)), module, Lusor::ARTIC_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.04f, 90.50f)), module, Lusor::ARTIC_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(34.44f, 76.00f)), module, Lusor::CHROMA_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(34.44f, 90.50f)), module, Lusor::CHROMA_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(46.84f, 76.00f)), module, Lusor::SEED_PARAM));
+        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(59.24f, 76.00f)), module, Lusor::RUN_PARAM, Lusor::RUN_LIGHT));
+        addParam(createParamCentered<TL1105>(mm2px(Vec(71.64f, 76.00f)), module, Lusor::RESET_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(46.84f, 90.50f)), module, Lusor::CLOCK_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(59.24f, 90.50f)), module, Lusor::RUN_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71.64f, 90.50f)), module, Lusor::RESET_INPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(15.84f, 105.00f)), module, Lusor::VOCT_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(28.24f, 105.00f)), module, Lusor::GATE_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(40.64f, 105.00f)), module, Lusor::VEL_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(53.04f, 105.00f)), module, Lusor::SUSTAIN_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(65.44f, 105.00f)), module, Lusor::EOP_OUTPUT));
         // @layout:end
     }
 

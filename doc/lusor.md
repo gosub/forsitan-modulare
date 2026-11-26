@@ -40,7 +40,7 @@ is the key: root, scale and key mode.
 |---|---|
 | **style** | The style of writing, nine of them (below). A new style begins with the next phrase. |
 | **play** | The performance style: *rigid* (on the grid, no pedal), *singing*, *romantic* (much rubato, much pedal), *nervous* (detached, uneven), *contemplative* (soft, slow into cadences). |
-| **root** | The tonic, C to B. The **root** jack adds to it: 1 V an octave, the nearest semitone. |
+| **root** | The tonic, C to B. |
 | **scale** | Major (up) or minor (down). Which seven notes that means depends on the style: see the table. |
 | **key** | *Strict* (down): every note is in the scale. *Harmonic*: chords and passing notes from outside it, at the rate **chrom** sets. *Free* (up): more of them. |
 
@@ -60,18 +60,32 @@ is the key: root, scale and key mode.
 
 | control | what it does |
 |---|---|
-| **dens** | Notes per beat, in both hands. CV jack below. |
-| **energy** | Loudness, how far loud and soft are apart, and how often the chordal and climax textures come. CV jack below. |
-| **vary** | How far the choices stray from the likely one. Low is plain, high is restless. CV jack below. |
-| **reg** | Where on the keyboard: both hands up or down, an octave each way. CV jack below. |
+| **dens** | Notes per beat, in both hands. |
+| **energy** | Loudness, how far loud and soft are apart, and how often the chordal and climax textures come. |
+| **vary** | How far the choices stray from the likely one. Low is plain, high is restless. |
+| **reg** | Where on the keyboard: both hands up or down, an octave each way. |
 | **bal** | Left hand against right. In the middle both play; fully left or right, one hand rests. |
 | **rubato** | How much the tempo bends inside a phrase. At zero every note is on the beat grid. |
 | **artic** | Short and detached at zero, as written in the middle, overlapping at full. |
 | **chrom** | How much comes from outside the scale. Does nothing while **key** is strict. |
 | **phrase** | Phrase length: two-bar phrases at zero, eight-bar ones at full. |
 
-The four CV jacks add to their knobs: 10 V is the knob's whole travel, and
-negative voltages turn it down.
+### The jacks under the controls
+
+Every knob and switch but **seed** has a jack right under it.
+
+| jack under | what a voltage does |
+|---|---|
+| a plain knob (**dens**, **energy**, **vary**, **reg**, **bal**, **rubato**, **artic**, **chrom**, **phrase**) | Adds to the knob: 10 V is its whole travel, negative voltages turn it down. |
+| **style**, **play** | Steps on from the knob's position: 10 V is the whole list. |
+| **key** | Steps on from the switch: 5 V a step. |
+| **scale** | A gate: while it is high you get the scale the switch does not show. |
+| **root** | 1 V an octave, added to the knob, to the nearest semitone. |
+| **tempo** | 1 V an octave around the knob: +1 V is twice as fast. Not used while **clock** is patched. |
+| **run**, **rst** | The same as the button above: a gate for **run**, a trigger for **rst**. |
+
+The display shows the style, the manner and the key as the jacks have made
+them.
 
 How soon a knob is heard depends on what it changes:
 
@@ -92,9 +106,9 @@ How soon a knob is heard depends on what it changes:
 | control | what it does |
 |---|---|
 | **tempo** | 30 to 240 beats a minute, when nothing is patched to **clock**. |
-| **clock** | An external clock. One pulse a beat, or 2, 4, 24 or 48 (menu). The tempo is the mean of the last eight pulses. |
-| **run** | The lit button, or a gate on the **run** jack: high plays, low stops and lets every key go. It resumes where it stopped. |
-| **rst** | The button, or a trigger on **reset**: every gate and the pedal go low at once and the piece starts again from its first bar. |
+| **clock** | The jack under **seed**: an external clock. One pulse a beat, or 2, 4, 24 or 48 (menu). The tempo is the mean of the last eight pulses. |
+| **run** | The lit button, or a gate on the jack under it: high plays, low stops and lets every key go. It resumes where it stopped. |
+| **rst** | The button, or a trigger on the jack under it: every gate and the pedal go low at once and the piece starts again from its first bar. |
 | **seed** | 1 to 99, each a different piece. Turning it resets. |
 
 With a clock patched, lusor still plays rubato, but it cannot drift: it
@@ -152,6 +166,8 @@ voice with no pedal input will sound drier than the same notes on a piano.
   follows the conductor and still phrases against it.
 - **Steered by the patch.** An envelope follower on **energy**, a slow LFO
   on **dens**: it plays more when the rest of the patch does.
+- **A piece in sections.** **eop** into a sequencer's clock, the sequencer
+  into **style** or **play**: a new manner every few phrases.
 - **A section.** Use **eop** to switch something else every phrase: a filter
   setting, another sequence, the **root**.
 
