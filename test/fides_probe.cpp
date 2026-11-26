@@ -5,6 +5,7 @@
 //   fides_probe suite <dir>        C2..C7 x velocities 30 60 90 120
 //   fides_probe hammer             contact time and peak force across keys
 //   fides_probe cpu                time per sample of one key, by register
+//   fides_probe piano check|phrase|cpu|midi <file.mid>   the 88-key instrument
 //
 // Second polarization: --polh (0 = off) --hloss --vh --hcents.
 // Unison: --detc (cents) --dethz (per partial) --spread (strike), --sbscale.
@@ -343,9 +344,65 @@ int main(int argc, char** argv) {
 		// a phrase: a scale up two octaves, then chords with the pedal
 		struct Ev { double t; int key; double vel; };  // vel 0 = release, key -1 = pedal (vel = on)
 		std::vector<Ev> ev;
-		static const int scale[] = {0, 2, 4, 5, 7, 9, 11};
 		double t = 0.2;
-		if (sub == "cpu") {
+		if (sub == "midi") {
+			// a standard MIDI file (format 0 or 1, ticks per quarter): notes and the sustain pedal
+			FILE* f = std::fopen(argc > 3 ? argv[3] : "", "rb");
+			if (!f) { std::fprintf(stderr, "usage: fides_probe piano midi <file.mid> --out <file.wav>\n"); return 1; }
+			std::vector<unsigned char> d;
+			for (int c; (c = std::fgetc(f)) != EOF;) d.push_back((unsigned char)c);
+			std::fclose(f);
+			auto be = [&](size_t at, int n) { unsigned v = 0; for (int i = 0; i < n; i++) v = (v << 8) | d[at + i]; return v; };
+			if (d.size() < 14 || std::memcmp(d.data(), "MThd", 4)) { std::fprintf(stderr, "not a MIDI file\n"); return 1; }
+			const int div = (int)be(12, 2);
+			struct Raw { long tick; int kind, a, b; };  // kind 0 note, 1 pedal, 2 tempo (a = us per quarter)
+			std::vector<Raw> raw;
+			size_t at = 8 + be(4, 4);
+			while (at + 8 <= d.size()) {
+				const size_t len = be(at + 4, 4), end = at + 8 + len;
+				if (!std::memcmp(&d[at], "MTrk", 4)) {
+					size_t q = at + 8;
+					long tick = 0;
+					int status = 0;
+					auto var = [&]() { unsigned v = 0; while (q < end) { unsigned char c = d[q++]; v = (v << 7) | (c & 0x7f); if (!(c & 0x80)) break; } return v; };
+					while (q < end) {
+						tick += var();
+						if (d[q] & 0x80) status = d[q++];
+						if (status == 0xff) {
+							int type = d[q++];
+							unsigned n = var();
+							if (type == 0x51 && n == 3) raw.push_back({tick, 2, (int)be(q, 3), 0});
+							q += n;
+						} else if (status == 0xf0 || status == 0xf7) {
+							q += var();
+						} else {
+							const int hi = status & 0xf0, a1 = d[q++];
+							const int b1 = (hi == 0xc0 || hi == 0xd0) ? 0 : d[q++];
+							if (hi == 0x90) raw.push_back({tick, 0, a1, b1});
+							else if (hi == 0x80) raw.push_back({tick, 0, a1, 0});
+							else if (hi == 0xb0 && a1 == 64) raw.push_back({tick, 1, b1 >= 64, 0});
+						}
+					}
+				}
+				at = end;
+			}
+			std::stable_sort(raw.begin(), raw.end(), [](const Raw& x, const Raw& y) { return x.tick < y.tick; });
+			double sec = 0.2, usq = 500000;
+			long last = 0;
+			for (const Raw& r : raw) {
+				sec += (r.tick - last) * usq / div * 1e-6;
+				last = r.tick;
+				if (r.kind == 2) usq = r.a;
+				else if (r.kind == 1) ev.push_back({sec, -1, (double)r.a});
+				else ev.push_back({sec, r.a, (double)r.b});
+			}
+			double maxS = std::atof(arg(argc, argv, "--seconds", "1e9"));
+			t = std::min(sec + 4, maxS);
+			sub = "played";
+		}
+		static const int scale[] = {0, 2, 4, 5, 7, 9, 11};
+		if (sub == "played") {
+		} else if (sub == "cpu") {
 			// ten notes held with the pedal, struck one after another
 			ev.push_back({0.0, -1, 1});
 			for (int i = 0; i < 10; i++) ev.push_back({0.1 + 0.05 * i, 36 + 5 * i, 100});
