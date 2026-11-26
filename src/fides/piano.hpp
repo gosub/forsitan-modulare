@@ -159,26 +159,32 @@ struct Convolver {
 	}
 };
 
-// Sympathetic resonance: strings that are free to move (damper up) and were
-// not struck are driven through the bridge by those that sound. It is the
-// same coupling that ties the strings of one unison together (the bridge
-// loss of params.hpp), taken across keys: a mode of a free key gets
+// Sympathetic resonance: strings that are free to move (damper up) are
+// driven through the bridge by the ones that sound. It is the same coupling
+// that ties the strings of one unison together (the bridge loss of
+// params.hpp), taken across keys: a mode of a free key gets
 //   2 sb dt / g  times the bridge force,
 // g being what one unit of that mode puts on the bridge, and gives back S
 // strings' worth of force, in step, decaying at the unison's in-phase rate.
 // Free keys answer where a partial of theirs meets one that sounds, within
 // a fraction of a Hz: the octave, the twelfth, the keys an octave below.
 //
-// One way only: the free strings do not drive each other or the struck
-// ones back. Each free key is a few partials of one string's worth, so the
-// whole keyboard with the pedal down costs about what one bass note does.
+// Every free key has this stand-in, struck or not: a key that sounds answers
+// the others as well, so its stand-in is driven by all the bridge force but
+// its own strings'. (Muting the stand-in of a sounding key, as was done
+// first, made its answer switch on the moment the key fell asleep.)
+//
+// One way only: what the stand-ins give is not fed back to the strings or to
+// each other. Each is a few partials of one string's worth, so the whole
+// keyboard with the pedal down costs about what one bass note does.
 struct Sympathy {
-	static const int kPartials = 24;
+	static const int kPartials = 12;   // of each free key: the bank is 87 keys wide with the pedal down
 	static constexpr double kMaxCoupling = 0.5;   // 1/s
 	struct Key {
 		std::vector<v4> pr, pi, pr0, pi0, zr, zi, cin, gout;
 		int nb = 0;
-		bool open = false, live = false, busy = false;
+		bool open = false, live = false;
+		float own = 0;   // what the key's own strings put on the bridge this sample
 		float damp = 1;
 	};
 	std::vector<Key> keys;
@@ -224,7 +230,7 @@ struct Sympathy {
 	void wake() {
 		if (!idle) return;
 		idle = false;
-		for (Key& q : keys) q.live = q.open && !q.busy;
+		for (Key& q : keys) q.live = q.open;
 	}
 
 	// A key's damper: down, its modes die at the damper's rate and take no drive.
@@ -241,15 +247,6 @@ struct Sympathy {
 		if (open) { q.live = true; wake(); }
 	}
 
-	// A struck key sounds by itself: its free-string stand-in is silenced meanwhile.
-	void setBusy(int i, bool busy) {
-		Key& q = keys[i];
-		if (q.busy == busy) return;
-		q.busy = busy;
-		if (busy) for (int b = 0; b < q.nb; b++) q.zr[b] = q.zi[b] = v4set(0);
-		else if (q.open) { q.live = true; wake(); }
-	}
-
 	// One sample: the sounding strings' bridge force in, the free strings' out.
 	float process(float x) {
 		const float ax = std::fabs(x);
@@ -261,8 +258,11 @@ struct Sympathy {
 		const v4 xv = v4set(x);
 		v4 acc = v4set(0);
 		for (Key& q : keys) {
-			if (!q.live || q.busy) continue;
-			const v4 drive = q.open ? xv : v4set(0);
+			if (!q.live) continue;
+			// A key that sounds answers the others too: it is driven by all
+			// the bridge force but its own (that part its strings already
+			// hold, and fed back here it would ring at their own pitch).
+			const v4 drive = q.open ? xv - v4set(q.own) : v4set(0);
 			for (int b = 0; b < q.nb; b++) {
 				const v4 r = q.pr[b] * q.zr[b] - q.pi[b] * q.zi[b] + q.cin[b] * drive;
 				const v4 m = q.pr[b] * q.zi[b] + q.pi[b] * q.zr[b];
@@ -299,7 +299,7 @@ struct Sympathy {
 		return y;
 	}
 
-	int live() const { int n = 0; for (const Key& q : keys) n += q.live && !q.busy; return n; }
+	int live() const { int n = 0; for (const Key& q : keys) n += q.live; return n; }
 };
 
 struct Piano {
@@ -307,6 +307,9 @@ struct Piano {
 	static const int kLayers = 24;      // hammer velocities simulated per key
 	static const int kShots = 32;       // knocks and hisses sounding at once
 	static const int kLastDamper = 88;  // keys above have none
+	// A partial sleeps 80 dB under its key's last peak (the single-note probe
+	// keeps the strings' own 100).
+	static constexpr float kSleepRel = 1e-4f;
 	static constexpr double kGain = 0.02;
 
 	double fs = 48000;
@@ -336,6 +339,14 @@ struct Piano {
 	float pedal = 0;             // 0 up .. 1 down
 	Sympathy symp;
 	double sympathy = 1;   // strength of the sympathetic resonance (1 = the bridge's own coupling, 0 = off)
+	// A partial this far under what the whole instrument puts on the bridge
+	// right now is not heard under it and may sleep (0 = only each key's own
+	// threshold counts). The level is a peak that falls back in a third of a
+	// second, so a tail is not put to sleep by one loud strike's instant.
+	float maskRel = 3e-4f;   // -70 dB
+	float level = 0;
+	int maskTick = 0;
+	float levelDecay = 1;
 	float noiseGain = 1;   // on the knock and the hiss of the strikes to come
 
 	// A one-shot player: the knock (through its low-pass, with its rise) or the hiss.
@@ -366,12 +377,14 @@ struct Piano {
 		for (int i = 0; i < kKeys; i++) {
 			kp[i] = prof.key(kLow + i);
 			keys[i].build(kp[i], fs);
+			keys[i].sleepRel = kSleepRel;
 			keys[i].active = 0;   // built awake; an instrument at rest has every string asleep
 			for (int v = 0; v < kLayers; v++) pulse[kHardMid][(size_t)i * kLayers + v] = strike(kp[i], layerV[v], fs).force;
 		}
 		strikes.assign(kKeys, Strike());
 		down.assign(kKeys, 0); damper.assign(kKeys, -1.f);
 		symp.init(kp, keys, fs, 1.0);
+		levelDecay = (float)std::exp(-1.0 / (0.33 * fs));
 		// the instrument at rest: dampers down (the keys past the last damper are always free)
 		for (int i = 0; i < kKeys; i++) symp.setOpen(i, kLow + i > kLastDamper, damperLoss(kLow + i), fs);
 		// (the profile that owns the bridge table may not outlive this)
@@ -486,6 +499,13 @@ struct Piano {
 	}
 	void setPedal(bool on) { setPedal(on ? 1.f : 0.f); }
 
+	// How much is being computed: blocks of four partials, over all strings awake.
+	int blocksAwake() const {
+		int n = 0;
+		for (int i = 0; i < kKeys; i++) n += keys[i].active * keys[i].W;
+		return n;
+	}
+
 	int awake() const {
 		int n = 0;
 		for (int i = 0; i < kKeys; i++) n += !keys[i].asleep();
@@ -502,12 +522,18 @@ struct Piano {
 					if (s.w[j] != 0 && s.pos < (int)s.p[j]->size()) f += s.w[j] * (*s.p[j])[s.pos];
 				if (++s.pos >= s.len) s.pos = -1;
 			} else if (keys[i].asleep()) {
-				if (symp.keys[i].busy) symp.setBusy(i, false);
+				symp.keys[i].own = 0;
 				continue;
 			}
-			if (!symp.keys[i].busy) symp.setBusy(i, true);
 			keys[i].process(f);
 			bl += keys[i].outL; br += keys[i].outR;
+			symp.keys[i].own = 0.5f * (keys[i].outL + keys[i].outR);
+		}
+		const float mag = std::max(std::fabs(bl), std::fabs(br));
+		level = std::max(mag, level * levelDecay);
+		if ((++maskTick & 63) == 0) {
+			const float fl = maskRel * level;
+			for (int i = 0; i < kKeys; i++) keys[i].floorAbs = fl;
 		}
 		if (sympathy > 0) {
 			const float y = (float)sympathy * symp.process(0.5f * (bl + br));

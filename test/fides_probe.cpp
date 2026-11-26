@@ -298,7 +298,12 @@ int main(int argc, char** argv) {
 		pn.damperScale = std::atof(arg(argc, argv, "--damper", "1"));
 		pn.init(gProfile, board(), gKnockOn ? &knock() : nullptr, gHissOn ? &gHiss : nullptr, kFs);
 		double initS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-		for (ModalKey& mk : pn.keys) mk.sleepRel = (float)gSleep;
+		// the instrument's own thresholds unless asked otherwise; `check` compares
+		// with the single-note renderer and so uses its threshold and no masking
+		std::string sub0 = argc > 2 ? argv[2] : "check";
+		if (sub0 == "check") { for (ModalKey& mk : pn.keys) mk.sleepRel = (float)gSleep; pn.maskRel = 0; }
+		if (std::strcmp(arg(argc, argv, "--sleep", ""), "")) for (ModalKey& mk : pn.keys) mk.sleepRel = (float)gSleep;
+		if (std::strcmp(arg(argc, argv, "--mask", ""), "")) pn.maskRel = (float)std::atof(arg(argc, argv, "--mask", "0"));
 		auto dbdiff = [](const std::vector<float>& a, const std::vector<float>& b, int n) {
 			double d = 0, m = 0;
 			for (int i = 0; i < n; i++) { d = std::max(d, (double)std::fabs(a[i] - b[i])); m = std::max(m, (double)std::fabs(a[i])); }
@@ -364,6 +369,8 @@ int main(int argc, char** argv) {
 			{
 				Piano a = pn, b;
 				if (!loadPiano(b, "../res/fides", "grand", kFs)) { std::printf("loadPiano failed\n"); return 1; }
+				for (ModalKey& mk : b.keys) mk.sleepRel = (float)gSleep;   // as this one, for the comparison
+				b.maskRel = 0;
 				a.noteOn(55, 80); b.noteOn(55, 80);
 				std::vector<float> la(48000), lb(48000);
 				float r;
@@ -468,6 +475,16 @@ int main(int argc, char** argv) {
 		}
 		static const int scale[] = {0, 2, 4, 5, 7, 9, 11};
 		if (sub == "played") {
+		} else if (sub == "pedal") {
+			// the pedal down throughout, three notes a second up and down the keyboard for half a minute
+			ev.push_back({0.0, -1, 1});
+			Rng rng(9);
+			for (int i = 0; i < 90; i++) {
+				int key = 36 + (int)(60 * rng.uni());
+				ev.push_back({0.1 + i / 3.0, key, 60 + 50 * rng.uni()});
+				ev.push_back({0.4 + i / 3.0, key, 0});
+			}
+			t = 30;
 		} else if (sub == "cpu") {
 			// ten notes held with the pedal, struck one after another
 			ev.push_back({0.0, -1, 1});
@@ -511,6 +528,7 @@ int main(int argc, char** argv) {
 			if (bt > worst) { worst = bt; worstAt = i / kFs; }
 			blocks.push_back(bt);
 			maxAwake = std::max(maxAwake, pn.awake());
+			if (sub == "pedal" && i % (5 * 48000) < 64 && i > 0) std::printf("  at %2d s: %d keys awake, %d blocks of four partials\n", (int)(i / kFs), pn.awake(), pn.blocksAwake());
 		}
 		double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
 		std::sort(blocks.begin(), blocks.end());

@@ -71,6 +71,7 @@ public:
 	// to the bridge is this far under the loudest the key has been since it
 	// was struck. A strike wakes every partial. 0 = never sleep.
 	float sleepRel = 1e-5f;     // -100 dB
+	float floorAbs = 0;         // partials under this bridge force sleep too (the instrument's masking floor)
 	float peak = 0;
 	int tick = 0;
 	bool struck = false;
@@ -315,7 +316,9 @@ public:
 
 	// Put the top block to sleep when all it holds is below the threshold.
 	void trySleep() {
-		const float thr = sleepRel * peak;
+		// under the key's own peak by sleepRel, or under what the whole
+		// instrument is sounding now by what floorAbs says: either is unheard
+		const float thr = std::max(sleepRel * peak, floorAbs);
 		while (active > 0) {
 			const int b = active - 1;
 			float top = 0;
