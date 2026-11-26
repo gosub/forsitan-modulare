@@ -334,34 +334,46 @@ public:
 		}
 	}
 
-	// The key's damper, down or up. A damper is felt lying on a stretch of the
-	// string: it takes from a partial in proportion to how much that partial
-	// moves there, sin^2(n pi x) averaged over the felt (centre xd, half
-	// length xw, as fractions of the string). A partial with a node under the
-	// felt is left ringing: the harmonics heard after a key is let go.
-	// extraSigma (1/s) is the loss where the string moves most. The open
-	// poles are kept aside to come back to.
+	// The key's damper, down or up. The felt presses on the strings of a
+	// unison together, so what it stops best is what they do in step: an
+	// extra loss on their sum (kDamperCommon times extraSigma for each string
+	// of it), the same way the bridge takes from the sum. What the strings do
+	// against each other, the unison's after-sound, it holds less well: every
+	// string gets extraSigma (1/s) alone. So a released note falls fast and
+	// leaves a thin residue of its own colour that takes a second to go, and
+	// a single string, which has no after-sound, just stops. Higher partials
+	// go faster. The open poles and coupling are kept aside to come back to.
+	//
+	// (A first model damped each partial by how much it moves under a felt a
+	// fifth of the way along: the residue was then the fifth partial alone, a
+	// whistle two octaves and a third over every released note.)
 	std::vector<Lane> open;
+	std::vector<v4> cvr0, cvi0;
 	bool damperDown = false;
-	static double damperShare(int n, double xd, double xw) {
-		const double u = 2 * n * xw;
-		const double sinc = u < 1e-9 ? 1.0 : std::sin(M_PI * u) / (M_PI * u);
-		return 0.5 - 0.5 * std::cos(2 * M_PI * n * xd) * sinc;
-	}
-	void setDamper(bool down, double extraSigma, double xd = 0.2, double xw = 0.03) {
+	static constexpr double kDamperCommon = 2.0;
+	static double damperRise(int n) { return 1 + (n - 1) * 0.25; }
+	void setDamper(bool down, double extraSigma) {
 		if (down == damperDown) return;
 		if (open.empty()) {
 			open.resize(lanes.size());
 			for (size_t w = 0; w < lanes.size(); w++) { open[w].pr = lanes[w].pr; open[w].pi = lanes[w].pi; }
+			cvr0 = cvr; cvi0 = cvi;
 		}
 		for (int b = 0; b < B; b++) {
-			v4 r = v4set(1);
+			v4 r = v4set(1), c = v4set(0);
 			if (down)
-				for (int e = 0; e < 4; e++) r[e] = (float)std::exp(-extraSigma * damperShare(4 * b + e + 1, xd, xw) / fs);
+				for (int e = 0; e < 4; e++) {
+					const double x = extraSigma * damperRise(4 * b + e + 1) / fs;
+					r[e] = (float)std::exp(-x);
+					c[e] = (float)(kDamperCommon * x);
+				}
 			for (size_t w = 0; w < lanes.size(); w++) {
 				lanes[w].pr[b] = open[w].pr[b] * r;
 				lanes[w].pi[b] = open[w].pi[b] * r;
 			}
+			// the common loss turns with the mode, as the bridge's does
+			cvr[b] = cvr0[b] + open[0].pr[b] * c;
+			cvi[b] = cvi0[b] + open[0].pi[b] * c;
 		}
 		damperDown = down;
 	}

@@ -174,6 +174,7 @@ struct Convolver {
 // whole keyboard with the pedal down costs about what one bass note does.
 struct Sympathy {
 	static const int kPartials = 24;
+	static constexpr double kMaxCoupling = 0.5;   // 1/s
 	struct Key {
 		std::vector<v4> pr, pi, pr0, pi0, zr, zi, cin, gout;
 		int nb = 0;
@@ -207,7 +208,11 @@ struct Sympathy {
 				q.pr0[b][e] = (float)p.real(); q.pi0[b][e] = (float)p.imag();
 				const double g = mk[i].gout[b][e];
 				if (g != 0) {
-					q.cin[b][e] = (float)(strength * 2 * sb * dt / g);
+					// The treble's fitted bridge loss (up to 20/s) stands for more
+					// than the bridge: taken whole as coupling it made the top
+					// strings, which have no dampers, sing at their own pitch
+					// after every strike. The coupling is held to kMaxCoupling.
+					q.cin[b][e] = (float)(strength * 2 * std::min(sb, kMaxCoupling) * dt / g);
 					q.gout[b][e] = (float)(k.strings * g);
 				}
 			}
@@ -230,7 +235,7 @@ struct Sympathy {
 		for (int b = 0; b < q.nb; b++) {
 			v4 r = v4set(1);
 			if (!open)
-				for (int e = 0; e < 4; e++) r[e] = (float)std::exp(-damperSigma * ModalKey::damperShare(4 * b + e + 1, 0.2, 0.03) / fs);
+				for (int e = 0; e < 4; e++) r[e] = (float)std::exp(-damperSigma * 7 * ModalKey::damperRise(4 * b + e + 1) / fs);
 			q.pr[b] = q.pr0[b] * r; q.pi[b] = q.pi0[b] * r;
 		}
 		if (open) { q.live = true; wake(); }
@@ -362,17 +367,13 @@ struct Piano {
 		for (int i = 0; i < kKeys; i++) setDamper(i, true);
 	}
 
-	// The damper's loss where the string moves most, 1/s (see
-	// ModalKey::setDamper). The felt sits a fifth of the way along the string:
-	// the fundamental and most partials are gone in a tenth of a second or
-	// two, and the fifth partial and its multiples, which have a node under
-	// the felt, ring on. The law is set so that this residue decays as
-	// Salamander's release samples do: about 50 dB/s up to the middle, 30 at
-	// the last dampers.
-	// damperScale trims the whole law.
+	// The damper's loss on each string alone, 1/s (see ModalKey::setDamper),
+	// set so that the residue of a released note decays as Salamander's
+	// release samples do: about 50 dB/s up to the middle, 30 at the last
+	// dampers.
 	double damperScale = 1;
 	double damperLoss(int key) const {
-		return damperScale * (85 + (key - 21) * (50.0 - 85) / (kLastDamper - 21));
+		return damperScale * (5.8 + (key - 21) * (3.5 - 5.8) / (kLastDamper - 21));
 	}
 
 	void setDamper(int i, bool on) {
