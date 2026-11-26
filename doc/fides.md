@@ -1,0 +1,94 @@
+# fides
+
+![fides](../img/fides.png)
+
+**A piano made of strings, not of samples: 88 keys that each hold their own
+string state, struck by a simulated hammer and heard through a soundboard.**
+
+*fides* is Latin for the strings of a lyre, and for trust. Nothing in it is
+a recording. A key's strings are a bank of resonators, one per partial and
+per string of the unison; the hammer is a felt-and-mass simulation whose
+force on the string depends on how fast it arrives; the strings of a unison
+talk to each other through the bridge, which is what gives a piano note its
+fast first decay and its long after-sound; the soundboard is a response the
+sum of all strings passes through.
+
+The numbers that make it one particular piano (inharmonicity, losses,
+unison tuning, the felt, the board's response, the knock of each key) are
+fitted to an analysis of the Salamander Grand Piano V3 by Alexander Holm
+(CC BY 3.0). They live in `res/fides/` as plain text tables.
+
+## Keys, not voices
+
+A polyphonic cable carries 16 channels, but a piano with the pedal down has
+far more than 16 strings ringing. So fides keeps all 88 keys as states: the
+16 channels only say which keys go down and how hard.
+
+- A channel's gate going high strikes the key nearest its V/oct (0 V is
+  middle C). Pitches off the keyboard play its lowest or highest key.
+- The gate going low lets the key go: its damper falls, unless the pedal is
+  down or the key is one of the top twenty, which have no dampers.
+- Two channels on the same key strike the same strings, as two fingers on
+  one key would, and the key is let go when the last of them lets go.
+- A key that has died away costs nothing until it is struck again, so the
+  CPU follows what is sounding: about 1% of a core for a bass note, a tenth
+  of that in the treble, 13% for ten notes held with the pedal.
+
+## Controls
+
+| control | what it does |
+|---|---|
+| **dynamics** | How much the VEL input matters. At 100% the 0 to 10 V range is the whole range of the hammer; at 0% every strike is the same mezzo-forte; above 100% the range is stretched. A harder strike is not only louder: the felt stiffens and the tone brightens. |
+| **noise** | Level of what a strike sounds like apart from its strings: the knock of the action under the note and the short hiss between its partials. |
+| **damper** | Strength of the dampers, from a quarter to four times the fitted one. Low values let released notes ring on; high values stop them dead. |
+| **resonance** | How much the strings that are free (pedal down, or keys held) answer the ones that are struck. 100% is the coupling the bridge itself gives. |
+| **level** | Output level. At 100% played music peaks around 4 V. |
+
+## Jacks
+
+| jack | |
+|---|---|
+| **v/oct** | Polyphonic pitch, read when a gate goes high. |
+| **gate** | Polyphonic gate. Up to 16 channels. |
+| **vel** | Polyphonic velocity, 0 to 10 V. Unpatched, every strike is mezzo-forte. |
+| **ped** | Sustain pedal: above 1 V the dampers are up. |
+| **L, R** | Stereo output, as two microphones over the strings hear it. |
+
+## What to expect
+
+- **It takes a few seconds to appear.** When the module is added, and
+  whenever the sample rate changes, the instrument is built: the hammers of
+  all 88 keys are simulated at 24 velocities. While that happens the two
+  output lights breathe in turn and the outputs are silent.
+- **The pedal changes the sound, not only the length.** With it down, every
+  string is free, and the ones in tune with a partial of what you play ring
+  with it. Hold a low C without sounding it (a gate with VEL at 0 V is the
+  softest strike, not silence: use the pedal for this), play the C above
+  short, and the lower strings are left singing the upper note.
+- **A released note does not stop at once.** Most of it is gone in a tenth
+  of a second, and a thin ring of a few partials follows, as on the
+  instrument.
+- **Pitch is per key.** V/oct picks a key; it does not bend the string.
+  Microtonal input lands on the nearest key.
+
+## What it does not do yet
+
+- One profile, the grand. The tables are made to be swapped, the menu to
+  choose them is not there yet.
+- No half pedal, sostenuto or una corda; no pedal or key-release noises.
+- The free strings answer the struck ones but not each other.
+- The fitted numbers come from every third key of the recorded piano; the
+  keys between are interpolated.
+
+## Files
+
+| file | holds |
+|---|---|
+| `src/fides.cpp` | the Rack module |
+| `src/fides/piano.hpp` | the instrument: keys, dampers, pedal, resonance, convolver |
+| `src/fides/modal.hpp` | one key's strings |
+| `src/fides/hammer.hpp` | the hammer |
+| `src/fides/board.hpp`, `knock.hpp` | soundboard, knock and hiss responses |
+| `src/fides/params.hpp` | per-key parameters and the profile tables' format |
+| `res/fides/grand*.txt` | the fitted tables |
+| `test/fides_probe`, `test/smoke_fides` | measurements and checks |

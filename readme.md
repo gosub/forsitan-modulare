@@ -54,6 +54,7 @@ A collection of VCV Rack modules.
 | [venefica](doc/venefica.md) | A witch's instrument: an oscillator poured into a crushed PT2399 delay with filters inside its loop (Make Noise's Bruxa fed by the Strega Tones), an envelope normalled to every stage, and a scrying glass that shows a rune, a sigil or a seal of the Goetia for each state of the work |
 | [libella](doc/libella.md) | pellicula's expander: a stereo mix with each voice's pan latched at the hit, spread like pavo when unpatched, plus a poly end-of-cycle trigger or gate and a poly decay envelope |
 | [medulla](doc/medulla.md) | Records or loads up to a minute of audio and splits it into its tonal part and its noisy and percussive part, then plays the two back stretched, reversed or transposed, each through the engine that suits it; in BEAT mode the hits of a loop stay intact on the new tempo's grid and only the tails between them stretch, or ring out at their own length, with a clock to set the tempo, and the loop can be played back slice by slice |
+| [fides](doc/fides.md) | Physically modelled piano: 88 keys as string states, a simulated hammer, dampers, the pedal with sympathetic resonance, a soundboard; no samples |
 
 ## Tools
 
@@ -128,6 +129,7 @@ Being Italian, giving the modules English names felt off, but Italian names woul
 | **venefica** | a witch, literally a maker of potions - Strega and Bruxa both mean witch, and their manuals are written as alchemy |
 | **libella** | a little balance (diminutive of *libra*), also a spirit level - weighing left against right |
 | **medulla** | marrow, pith, the inmost part - the tonal core of a sound, taken out of its noisy rind |
+| **fides** | the strings of a lyre, and trust - a piano made of its strings |
 
 ## Author
 
