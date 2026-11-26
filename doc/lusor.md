@@ -69,6 +69,7 @@ how often a note ignores the set, up to all twelve notes alike.
 | pointillist | single notes far apart all over the keyboard, short ones and a few held, each at its own loudness; no tonal centre | whole-tone and one note more / octatonic |
 | toccata | one unbroken line of fast notes passed from hand to hand: arpeggios, runs, a moving note against a repeated one; a full chord where the phrase ends | major / harmonic minor |
 | blues | twelve bars round and round: a phrase, the same again, an answer; a boogie figure in the left hand, swung, a tune on five notes with gaps in it | mixolydian / natural minor |
+| invention | two single lines: the right hand states a one-bar figure, the left answers with it a bar later, and so on by turns, a step higher or lower each time | major / harmonic minor |
 
 | play | how it sounds |
 |---|---|

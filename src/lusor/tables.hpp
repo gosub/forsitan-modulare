@@ -639,7 +639,7 @@ const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 // Who writes the notes of a style. Most are a left-hand figure and a melody
 // (left.hpp, right.hpp); the others have a generator of their own (own.hpp),
 // for the right hand or for both.
-enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT, WG_POINT, WG_TOCCATA };
+enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT, WG_POINT, WG_TOCCATA, WG_INVENTION };
 
 // How the phrases of a style are grouped and how its harmony is planned.
 //   FORM_PERIODS  periods of two phrases, each aimed at a cadence
@@ -842,6 +842,16 @@ const Writing kWritings[] = {
      {1, 0, .3f, .4f, .1f, .6f}, {0, 1, 0},
      &kBluesHarmony, {MODE_MIXOLYDIAN, MODE_AEOLIAN}, VOICE_SHELL, false, true, .66f, .5f, .9f, .7f, false, 1.2f,
      WG_NONE, FORM_BLUES, 0},
+    // Two single lines. The right hand states a figure of one bar, the
+    // left hand answers with it a bar later while the right goes on in
+    // longer notes, and so on by turns, each statement a step away from
+    // the last. No chords, no pedal.
+    {"invention", 4, 2, {0, 2, 0, 0}, .6f, 0,
+     {0},
+     .5f, 1.2f, .3f, 1.4f, 0, 0,
+     {1, 0, 0, 0, 0, 0}, {.5f, 1, .6f},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0,
+     WG_INVENTION, FORM_PERIODS, 0},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 

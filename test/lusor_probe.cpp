@@ -1128,6 +1128,60 @@ static void measureStyles() {
         check(choruses > 0 && right == choruses && phrasesOf4 == phrases && n[blues].swing >= 1.8 && n[blues].swing <= 2.1,
               "blues: every chorus is three phrases of four bars on the twelve-bar chords, swung 1.8 to 2.1 to 1");
     }
+    {
+        // Imitation: the left hand's bar has the rhythm the right hand's
+        // bar before it had, and moves the same way note to note.
+        const int inv = writingByName("invention");
+        long pairs = 0, sameRhythm = 0, moves = 0, sameWay = 0, strokes = 0, single = 0;
+        for (int s = 1; s <= kSeeds; ++s) {
+            Params p;
+            p.writing = inv;
+            std::vector<Phrase> ph = render(p, (uint64_t)s, kBars);
+            for (size_t i = 0; i < ph.size(); ++i) {
+                const PhrasePlan& pl = ph[i].plan;
+                std::vector<Note> sc = ph[i].score;
+                std::stable_sort(sc.begin(), sc.end(), [](const Note& a, const Note& b) { return a.on < b.on; });
+                for (size_t a = 0; a < sc.size(); ++a) {
+                    if (sc[a].on >= pl.cadenceBeat() - 1e-9) continue;
+                    ++strokes;
+                    bool alone = true;
+                    for (size_t b = 0; b < sc.size(); ++b)
+                        if (b != a && sc[b].hand == sc[a].hand && std::fabs(sc[b].on - sc[a].on) < 1e-9) alone = false;
+                    if (alone) ++single;
+                }
+                for (int b = 0; b + 1 < pl.bars - 1; b += 2) {
+                    std::vector<double> ron, lon;
+                    std::vector<int> rp, lp;
+                    for (size_t k = 0; k < sc.size(); ++k) {
+                        double rel = sc[k].on - pl.start;
+                        if (sc[k].hand == HAND_RIGHT && rel >= 4.0 * b - 1e-9 && rel < 4.0 * (b + 1) - 1e-9) {
+                            ron.push_back(rel - 4.0 * b);
+                            rp.push_back(sc[k].pitch);
+                        }
+                        if (sc[k].hand == HAND_LEFT && rel >= 4.0 * (b + 1) - 1e-9 && rel < 4.0 * (b + 2) - 1e-9) {
+                            lon.push_back(rel - 4.0 * (b + 1));
+                            lp.push_back(sc[k].pitch);
+                        }
+                    }
+                    ++pairs;
+                    bool same = ron.size() == lon.size() && !ron.empty();
+                    for (size_t k = 0; same && k < ron.size(); ++k)
+                        if (std::fabs(ron[k] - lon[k]) > 1e-9) same = false;
+                    if (!same) continue;
+                    ++sameRhythm;
+                    for (size_t k = 1; k < rp.size(); ++k) {
+                        ++moves;
+                        int x = rp[k] - rp[k - 1], y = lp[k] - lp[k - 1];
+                        if ((x > 0) == (y > 0) && (x < 0) == (y < 0)) ++sameWay;
+                    }
+                }
+            }
+        }
+        printf("  invention: the left hand has the right hand's rhythm a bar later in %ld of %ld bar pairs, and moves the same way in %.0f%% of their steps; %.0f%% of strokes are single notes\n",
+               sameRhythm, pairs, moves ? 100.0 * sameWay / moves : 0.0, strokes ? 100.0 * single / strokes : 0.0);
+        check(pairs > 0 && sameRhythm == pairs && moves > 0 && 100.0 * sameWay / moves >= 80.0 && single == strokes,
+              "invention: the left hand answers every statement with its rhythm a bar later, moving the same way 80% of the time or more; neither hand ever has two notes at once before the cadence");
+    }
     const int toccata = writingByName("toccata");
     printf("  toccata: %.0f%% of beats are four sixteenths, %.0f%% of its notes are the left hand's\n",
            100 * n[toccata].sixteenths, 100 * n[toccata].lhShare);
@@ -1189,8 +1243,8 @@ static void measureStyles() {
 
     ok = n[swing].walk >= 0.3;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (wi != swing && n[wi].walk >= n[swing].walk) ok = false;
-    check(ok, "swing has the largest share of lone quarter notes in the left hand, 30% or more");
+        if (wi != swing && kWritings[wi].gen == WG_NONE && n[wi].walk >= n[swing].walk) ok = false;
+    check(ok, "swing has the largest share of lone quarter notes in the left hand of any style with a left-hand figure, 30% or more");
 
     // What CHROMATICISM adds, outside STRICT.
     printf("  outside STRICT (HARMONIC, CHROMATICISM 0.7, %d seeds of %d bars)\n", kSeeds, kBars);

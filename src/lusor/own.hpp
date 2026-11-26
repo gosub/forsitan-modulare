@@ -13,6 +13,7 @@
 #pragma once
 
 #include "left.hpp"
+#include "right.hpp"
 #include "rng.hpp"
 #include "score.hpp"
 #include "tables.hpp"
@@ -502,12 +503,204 @@ inline void generateToccata(const PhrasePlan& pl, const Params& p, const Writing
     }
 }
 
+// ---- invention --------------------------------------------------------------------
+//
+// A motif is the rhythm of one bar and the steps of the scale between its
+// notes. It belongs to the phrase's material, so phrases of one material
+// are built on one motif. The hands take it by turns, a bar each: the right
+// hand first, the left hand answering an octave or two lower. Each time a
+// hand has it again it starts a step away from where it started before (a
+// sequence), and now and then it is turned upside down. A statement is
+// fitted to the chords it falls on: a note due on a beat that is not in
+// the chord moves a step to one that is. The hand that does not have the
+// motif moves in longer notes on the chord, against the motif's direction.
+// The opening statement of a period is alone.
+struct Motif {
+    int n;
+    double on[16], dur[16];
+    int step[16];   // degrees from the note before; step[0] is not used
+};
+
+inline Motif drawMotif(uint64_t seed, const PhrasePlan& pl, const Params& p, const Writing& w) {
+    Rng rng = stream(seed, L_RIGHT, (uint64_t)pl.material, 8000);
+    const double temp = temperatureOf(p.variation);
+    BarRhythm r = pickRhythm(rng, w, 0.9 + 2.2 * clamp01(p.density), temp);
+    Rng cr = stream(seed, L_RIGHT, (uint64_t)pl.material, 8001);
+    Motif m;
+    if (r.n < 4) {
+        // Too few notes to be recognised when it comes back: four even ones.
+        r.n = pl.beatsPerBar;
+        for (int i = 0; i < r.n; ++i) {
+            r.on[i] = i;
+            r.dur[i] = 1.0;
+        }
+    }
+    m.n = r.n;
+    int dir = cr.chance(0.5) ? 1 : -1;
+    for (int i = 0; i < 16; ++i) {
+        double size = cr.uniform(), turn = cr.uniform();
+        if (i >= m.n) continue;
+        m.on[i] = r.on[i];
+        m.dur[i] = r.dur[i];
+        m.step[i] = dir * (size < 0.7 ? 1 : (size < 0.9 ? 2 : 3));
+        // After a leap the line turns; otherwise it does one time in four.
+        if (size >= 0.7 || turn < 0.25) dir = -dir;
+    }
+    return m;
+}
+
+// The degree whose pitch in `sc` is nearest `pitch`.
+inline int degreeNear(int pitch, const int* sc, int root) {
+    int best = 35, bestErr = 1 << 30;
+    for (int d = 0; d < 80; ++d) {
+        int e = std::abs(degreeToPitch(d, sc, root) - pitch);
+        if (e < bestErr) {
+            bestErr = e;
+            best = d;
+        }
+    }
+    return best;
+}
+
+// One statement of the motif from degree `d`. Returns the degree it began
+// on, after fitting.
+inline int stateMotif(const Motif& m, bool inverted, int d, double barStart, const PhrasePlan& pl,
+                      const std::vector<Chord>& chords, const int* key, int root, int lo, int hi,
+                      int hand, int accent, std::vector<Note>& out) {
+    int first = d;
+    bool passing = false;
+    for (int i = 0; i < m.n; ++i) {
+        const double t = barStart + m.on[i];
+        const Chord& c = chordAt(chords, t);
+        int ls[7];
+        localScale(c, key, ls);
+        int step = i == 0 ? 0 : (inverted ? -m.step[i] : m.step[i]);
+        // A note outside the chord is left by step, whatever the motif says.
+        if (passing && std::abs(step) > 1) step = step < 0 ? -1 : 1;
+        d += step;
+        while (degreeToPitch(d, ls, root) > hi) d -= 7;
+        while (degreeToPitch(d, ls, root) < lo) d += 7;
+        const bool onBeat = std::fabs(m.on[i] - std::floor(m.on[i] + 0.5)) < 1e-6;
+        if ((onBeat || m.dur[i] >= 1.0) && !isChordTone(c, degreeToPitch(d, ls, root), root)) {
+            // On to the chord, the way the line was going if that works.
+            int way = step < 0 ? -1 : 1;
+            for (int k = 0; k < 2; ++k) {
+                int cand = d + (k == 0 ? way : -way);
+                int q = degreeToPitch(cand, ls, root);
+                if (q >= lo && q <= hi && isChordTone(c, q, root)) {
+                    d = cand;
+                    break;
+                }
+            }
+        }
+        if (i == 0) first = d;
+        passing = !isChordTone(c, degreeToPitch(d, ls, root), root);
+        double dur = m.dur[i];
+        if (t + dur > pl.end()) dur = pl.end() - t;
+        put(out, t, dur, degreeToPitch(d, ls, root), hand, hand == HAND_RIGHT ? ROLE_MELODY : ROLE_BASS, accent,
+            i == m.n - 1 && m.dur[i] >= 1.0);
+    }
+    return first;
+}
+
+inline void generateInvention(const PhrasePlan& pl, const Params& p, const Writing& w,
+                              const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
+    const int root = p.root;
+    const int bpb = pl.beatsPerBar;
+    const int split = handSplit(p);
+    const int* key = keyScale(w, p);
+    const double d = clamp01(p.density);
+    const bool left = p.balance <= 0.92f, right = p.balance >= 0.08f;
+    const int rLo = split + 2, rHi = split + 26, lLo = split - 22, lHi = split - 1;
+    const Motif m = drawMotif(seed, pl, p, w);
+
+    Rng mr = stream(seed, L_RIGHT, (uint64_t)pl.material, 8002);
+    int rStart = degreeNear(split + 12 + mr.range(-2, 3), key, root);
+    const int seq = mr.chance(0.5) ? 1 : -1;
+    int lStart = rStart - 14;
+    // Where each hand's longer notes are, as pitches.
+    int rAt = split + 10, lAt = split - 12;
+    const int per = d < 0.3 ? 2 : bpb;     // longer notes a bar
+    const double len = (double)bpb / per;
+
+    for (int b = 0; b < pl.bars && b < 8; ++b) {
+        const double barStart = pl.start + (double)(b * bpb);
+        Rng rng = barStream(seed, pl, b, 8100);
+        const bool inverted = rng.uniform() < 0.15 + 0.3 * clamp01(p.variation) && b >= 2;
+        const Chord& c0 = chordAt(chords, barStart);
+
+        if (b == pl.bars - 1) {
+            // Both lines come to rest: the root below, above it the tonic
+            // when the period closes on a chord that has it, else the
+            // nearest note of the chord.
+            const double dur = pl.closing ? (double)bpb : (double)bpb - 1.0;
+            if (left) put(out, barStart, dur, nearestPitch(root + c0.semis[0], lAt, lLo, lHi), HAND_LEFT, ROLE_BASS);
+            if (right) {
+                int q = chordToneNear(c0, rAt, root);
+                if (pl.cadence == CAD_AUTHENTIC && pl.lastOfPeriod && chordHasPc(c0, 0))
+                    q = nearestPitch(root, rAt, rLo, rHi);
+                if (q < rLo) q += 12;
+                put(out, barStart, dur, q, HAND_RIGHT, ROLE_MELODY, 0, true);
+            }
+            continue;
+        }
+
+        const bool rightLeads = (b % 2) == 0;
+        // The motif.
+        if (rightLeads) {
+            int ls[7];
+            localScale(c0, key, ls);
+            if (right) {
+                int began = stateMotif(m, inverted, rStart, barStart, pl, chords, key, root, rLo, rHi,
+                                       HAND_RIGHT, 0, out);
+                // The left hand answers from the same note, two octaves down.
+                lStart = began - 14;
+            }
+            rStart += seq;
+            rAt = degreeToPitch(rStart, ls, root);
+        } else {
+            int ls[7];
+            localScale(c0, key, ls);
+            while (degreeToPitch(lStart, ls, root) > lHi - 4) lStart -= 7;
+            while (degreeToPitch(lStart, ls, root) < lLo + 2) lStart += 7;
+            if (left) stateMotif(m, inverted, lStart, barStart, pl, chords, key, root, lLo, lHi, HAND_LEFT, 5, out);
+            lAt = degreeToPitch(lStart, ls, root);
+        }
+
+        // The other hand: longer notes on the chord, against the motif's
+        // first step. Not under the statement that opens a period, unless
+        // DENSITY is high.
+        const bool alone = b == 0 && pl.posInPeriod == 0 && d <= 0.7;
+        const int hand = rightLeads ? HAND_LEFT : HAND_RIGHT;
+        if (alone || (hand == HAND_LEFT ? !left : !right)) continue;
+        int& at = hand == HAND_LEFT ? lAt : rAt;
+        const int lo = hand == HAND_LEFT ? lLo : rLo, hi = hand == HAND_LEFT ? lHi : rHi;
+        int dir = (m.n > 1 && (inverted ? -m.step[1] : m.step[1]) > 0) ? -1 : 1;
+        for (int k = 0; k < per; ++k) {
+            const double t = barStart + k * len;
+            const Chord& c = chordAt(chords, t);
+            int q = k == 0 ? chordToneNear(c, at, root) : chordToneFrom(c, at, dir, root);
+            if (q > hi) {
+                q = chordToneFrom(c, hi + 1, -1, root);
+                dir = -1;
+            }
+            if (q < lo) {
+                q = chordToneFrom(c, lo - 1, 1, root);
+                dir = 1;
+            }
+            put(out, t, len, q, hand, hand == HAND_RIGHT ? ROLE_MELODY : ROLE_BASS, -4);
+            at = q;
+        }
+    }
+}
+
 // The styles written for both hands at once.
 inline void generateOwn(const PhrasePlan& pl, const Params& p, const Writing& w,
                         const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
     if (w.gen == WG_DRIFT) generateDrift(pl, p, w, chords, seed, out);
     if (w.gen == WG_POINT) generatePoint(pl, p, w, chords, seed, out);
     if (w.gen == WG_TOCCATA) generateToccata(pl, p, w, chords, seed, out);
+    if (w.gen == WG_INVENTION) generateInvention(pl, p, w, chords, seed, out);
 }
 
 } // namespace lusor
