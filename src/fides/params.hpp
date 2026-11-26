@@ -30,6 +30,7 @@ struct KeyParams {
 	// neighbours'), so the beats do not scale with n, which would phase
 	double detuneHz = 0.3; // spread, Hz, drawn per string and partial
 	double strikeSpread = 0.05; // relative spread of the force on each string
+	double panDb = 0;      // spread of each partial's left-right level difference, dB
 	// second polarization (0 polH = vertical only)
 	double polH = 0.0;     // share of the hammer's force going sideways (off: unfitted)
 	double hLoss = 0.2;    // horizontal bridge admittance relative to vertical
@@ -131,6 +132,14 @@ inline KeyParams grandKey(int key) {
 	// and sit 80 dB under the note.
 	if (key < 43) k.maxHz = 10000;
 	k.thumpHz = std::min(0.4 * k.f0, 400.0);
+	// How far apart the two microphones hear a partial: widest in the
+	// middle, where the recording's partials sit up to 18 dB to one side;
+	// little in the top octaves, where a note is a few partials and
+	// spreading them would move the whole note off its knock.
+	static const double pk[] = {21, 36, 48, 60, 72, 84, 108}, pv[] = {4, 4, 9, 10, 6, 2, 1};
+	k.panDb = pv[6];
+	for (int i = 1; i < 7; i++)
+		if (key <= pk[i]) { k.panDb = lerp(x, pk[i - 1], pk[i], pv[i - 1], pv[i]); break; }
 	return k;
 }
 

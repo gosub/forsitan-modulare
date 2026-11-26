@@ -62,6 +62,7 @@ static const BoardIR& board() {
 static BoardParams gKnock;
 static bool gKnockOn = false;
 static double gKnockDb = -1e9;   // --knock: every key's knock level, dB (default: the profile's)
+static double gPan = -1;         // --pan: spread of the partials' left-right difference, dB
 static double gThump = -1;       // --thump: the strings' high-pass, Hz (default: the key's)
 static const BoardIR& knock() {
 	static BoardIR ir = synthBoard(gKnock, kFs);
@@ -108,6 +109,7 @@ static void applyOverrides(KeyParams& k) {
 	if (gMaxHz > 0) k.maxHz = gMaxHz;
 	if (gKnockDb > -1e8) k.knockDb = gKnockDb;
 	if (gThump >= 0) k.thumpHz = gThump;
+	if (gPan >= 0) k.panDb = gPan;
 }
 
 static Note renderNote(int key, double vel, double dur, double dry) {
@@ -122,14 +124,16 @@ static Note renderNote(int key, double vel, double dur, double dry) {
 	n.strings = mk.S;
 	int len = (int)(dur * kFs);
 	n.bridge.resize(len);
+	std::vector<float> bl(len), br(len);
 	for (int i = 0; i < len; i++) {
 		float f = i < (int)n.ham.force.size() ? n.ham.force[i] : 0.f;
 		n.bridge[i] = mk.process(f);
+		bl[i] = mk.outL; br[i] = mk.outR;
 	}
 	std::vector<float> l, r;
 	if (gBoardOn) {
-		l = convolve(n.bridge, board().l);
-		r = convolve(n.bridge, board().r);
+		l = convolve(bl, board().l);
+		r = convolve(br, board().r);
 		l.resize(len); r.resize(len);
 	} else {
 		// the bridge force alone, scaled to sit near the board's level
@@ -205,6 +209,7 @@ int main(int argc, char** argv) {
 	gBoard.stereoCorr = std::atof(arg(argc, argv, "--stcorr", "0.8"));
 	gKnockDb = std::atof(arg(argc, argv, "--knock", "-1e9"));
 	gThump = std::atof(arg(argc, argv, "--thump", "-1"));
+	gPan = std::atof(arg(argc, argv, "--pan", "-1"));
 	gKnockOn = loadKnock(arg(argc, argv, "--knockfile", "../res/fides/grand_knock.txt"), gKnock);
 	const char* bf = arg(argc, argv, "--boardfile", "../res/fides/grand_board.txt");
 	if (std::strcmp(bf, "none")) {

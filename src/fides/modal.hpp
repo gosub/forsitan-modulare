@@ -58,6 +58,9 @@ public:
 	// horizontal-horizontal (complex, as c = p (sigma + i delta) dt)
 	std::vector<v4> cvr, cvi, cxr, cxi, chr, chi;
 	std::vector<v4> gout;       // output weight per partial
+	// and its share to the left and the right channel (KeyParams::panDb)
+	std::vector<v4> goutL, goutR;
+	float outL = 0, outR = 0;   // the last sample's bridge force, per channel
 	int S = 1, Q = 1, W = 1, P = 0;
 	int B = 0;                  // blocks of four partials
 	int active = 0;             // blocks still awake, from the bottom
@@ -80,7 +83,7 @@ public:
 	std::vector<float> s, rv;
 	int PL = 0;                 // partials taking part in the products
 	// one-pole high-pass on the output (KeyParams::thumpHz)
-	float hpA = 0, hpX = 0, hpY = 0;
+	float hpA = 0, hpXL = 0, hpYL = 0, hpXR = 0, hpYR = 0;
 
 	void build(const KeyParams& k, double fs_, uint64_t seed = 1, double maxHz = 0) {
 		fs = fs_;
@@ -111,7 +114,8 @@ public:
 			l.pr.assign(B, zero); l.pi.assign(B, zero); l.zr.assign(B, zero);
 			l.zi.assign(B, zero); l.gin.assign(B, zero);
 		}
-		for (std::vector<v4>* v : {&cvr, &cvi, &cxr, &cxi, &chr, &chi, &gout}) v->assign(B, zero);
+		for (std::vector<v4>* v : {&cvr, &cvi, &cxr, &cxi, &chr, &chi, &gout, &goutL, &goutR}) v->assign(B, zero);
+		Rng prng(seed * 31 + (uint64_t)k.key * 104729);
 		for (int n = 1; n <= P; n++) {
 			const int b = (n - 1) / 4, e = (n - 1) % 4;
 			double fn = k.partialHz(n);
@@ -145,11 +149,17 @@ public:
 			// hammer's end, and the push of the hammer reaches the board whole.
 			double sign = (n & 1) ? -1.0 : 1.0;
 			gout[b][e] = (float)(trim * sign * T * n * M_PI / k.L / (m * w));
+			// Where a partial sits between the two microphones is its own
+			// affair (the board's modes and the room's at that frequency):
+			// a level difference drawn per partial, about gaussian.
+			double pan = k.panDb * (prng.sym() + prng.sym() + prng.sym());
+			goutL[b][e] = gout[b][e] * (float)std::pow(10.0, pan / 40);
+			goutR[b][e] = gout[b][e] * (float)std::pow(10.0, -pan / 40);
 		}
 		active = B;
 		peak = 0; tick = 0; struck = false;
 		hpA = k.thumpHz > 0 ? (float)std::exp(-2 * M_PI * k.thumpHz / fs) : 0.f;
-		hpX = hpY = 0;
+		hpXL = hpYL = hpXR = hpYR = 0;
 		buildLong(k, trim);
 	}
 
@@ -231,7 +241,8 @@ public:
 
 	bool asleep() const { return active == 0; }
 
-	// One sample: hammer force in, bridge force out.
+	// One sample: hammer force in, bridge force out: the return value is the
+	// two channels' mean, outL and outR hold each.
 	float process(float force) {
 		if (force != 0) {
 			if (!struck) peak = 0;  // a new strike sets the level sleep is judged against
@@ -239,9 +250,9 @@ public:
 			active = B;
 		} else
 			struck = false;
-		if (active == 0) return 0;
+		if (active == 0) { outL = outR = 0; return 0; }
 		const v4 fv = v4set(force);
-		v4 acc = v4set(0);
+		v4 acc = v4set(0), accR = v4set(0);
 		const bool lng = !longs.empty();
 		const int nb = active;
 		if (Q == 1) {
@@ -256,7 +267,8 @@ public:
 					const v4 zi = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - ki;
 					l.zr[b] = zr; l.zi[b] = zi;
 				}
-				acc += gout[b] * vi;
+				acc += goutL[b] * vi;
+				accR += goutR[b] * vi;
 				if (lng) { const v4 t = qw[b] * vi; std::memcpy(&s[4 * b], &t, sizeof t); }
 			}
 		} else {
@@ -276,21 +288,26 @@ public:
 					const v4 zi = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - ai;
 					l.zr[b] = zr; l.zi[b] = zi;
 				}
-				acc += gout[b] * (vi + v4set(hOut) * hi);
+				acc += goutL[b] * (vi + v4set(hOut) * hi);
+				accR += goutR[b] * (vi + v4set(hOut) * hi);
 				if (lng) { const v4 t = qw[b] * vi; std::memcpy(&s[4 * b], &t, sizeof t); }
 			}
 		}
-		float out = acc[0] + acc[1] + acc[2] + acc[3];
-		if (lng) out += processLong(std::min(PL, 4 * nb));
-		const float mag = std::fabs(out);
+		float l = acc[0] + acc[1] + acc[2] + acc[3];
+		float r = accR[0] + accR[1] + accR[2] + accR[3];
+		if (lng) {
+			const float lo = processLong(std::min(PL, 4 * nb));
+			l += lo; r += lo;
+		}
+		const float mag = std::max(std::fabs(l), std::fabs(r));
 		if (mag > peak) peak = mag;
 		if (sleepRel > 0 && !struck && (++tick & 63) == 0) trySleep();
 		if (hpA > 0) {
-			hpY = hpA * (hpY + out - hpX);
-			hpX = out;
-			out = hpY;
+			hpYL = hpA * (hpYL + l - hpXL); hpXL = l; l = hpYL;
+			hpYR = hpA * (hpYR + r - hpXR); hpXR = r; r = hpYR;
 		}
-		return out;
+		outL = l; outR = r;
+		return 0.5f * (l + r);
 	}
 
 	// Put the top block to sleep when all it holds is below the threshold.
@@ -311,7 +328,7 @@ public:
 		}
 		if (active == 0) {
 			for (Long& l : longs) l.zr = l.zi = 0;
-			hpX = hpY = 0;
+			hpXL = hpYL = hpXR = hpYR = 0;
 		}
 	}
 
