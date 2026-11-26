@@ -320,8 +320,14 @@ enum FigBits {
     FLO = 8,    // the bass an octave down
     FB8 = 16,   // the bass an octave up
     FM8 = 32,   // the middle tone an octave up
-    FT8 = 64    // the top tone an octave up
+    FT8 = 64,   // the top tone an octave up
+    FX = 128,   // the extension: the ninth, or the third tone of a stack
+    FV = 256,   // the fifth above the bass
+    FANT = 512  // not a note: this step plays the chord of the beat after it
 };
+
+// Figures written by rule instead of from their steps (left.hpp).
+enum FigGen { GEN_NONE = 0, GEN_WALK, GEN_PATTERN };
 
 struct FigStep {
     float on, dur;  // beats within the bar
@@ -335,12 +341,17 @@ struct Figure {
     FigStep steps[10];
     float tex[TEX_COUNT]; // how well it suits each texture
     bool pedal;           // a figure that only holds together under the pedal
+    int gen;              // FigGen
+    bool low;             // starts lower on the keyboard, to make room for its top
 };
 
 enum FigureId {
     F_BROKEN_TRIAD = 0, F_BROKEN_OCT, F_BASS_CHORD, F_BLOCK_HALF, F_BLOCK_WHOLE,
     F_STRIDE, F_ROLLED, F_WIDE, F_DRONE, F_REPEAT, F_WALK, F_ARP_UP, F_CHORALE,
     F_WALTZ, F_WALTZ_WIDE, F_WALTZ_ARP, F_WALTZ_HELD,
+    F_BALLAD, F_SHELLS, F_COMP, F_ROOT_COMP, F_WALK_BASS, F_TWO_FEEL,
+    F_PEDAL_FOURTHS, F_FOURTHS_ARP, F_FOURTHS_SLOW,
+    F_WASH, F_PARALLEL, F_WASH_SLOW, F_PATTERN,
     F_COUNT
 };
 
@@ -349,69 +360,120 @@ const Figure kFigures[F_COUNT] = {
     {"broken triad", 4, 8,
      {{0, .5f, FB}, {.5f, .5f, FT}, {1, .5f, FM}, {1.5f, .5f, FT},
       {2, .5f, FB}, {2.5f, .5f, FT}, {3, .5f, FM}, {3.5f, .5f, FT}},
-     {1, .3f, 0, .3f, 0, .2f}, false},
+     {1, .3f, 0, .3f, 0, .2f}, false, GEN_NONE, false},
     {"broken octaves", 4, 8,
      {{0, .5f, FB}, {.5f, .5f, FB8}, {1, .5f, FB}, {1.5f, .5f, FB8},
       {2, .5f, FB}, {2.5f, .5f, FB8}, {3, .5f, FB}, {3.5f, .5f, FB8}},
-     {.4f, .2f, 0, .6f, 0, .8f}, false},
+     {.4f, .2f, 0, .6f, 0, .8f}, false, GEN_NONE, false},
     {"bass and chord", 4, 4,
      {{0, 1, FB}, {1, 1, FM | FT}, {2, 1, FB}, {3, 1, FM | FT}},
-     {1, 0, .4f, .3f, 0, .4f}, false},
+     {1, 0, .4f, .3f, 0, .4f}, false, GEN_NONE, false},
     {"block chords", 4, 2,
      {{0, 2, FB | FM | FT}, {2, 2, FB | FM | FT}},
-     {.5f, 0, 1, .2f, .3f, .6f}, false},
+     {.5f, 0, 1, .2f, .3f, .6f}, false, GEN_NONE, false},
     {"held chord", 4, 1,
      {{0, 4, FB | FM | FT}},
-     {.3f, 0, .7f, 0, 1, 0}, false},
+     {.3f, 0, .7f, 0, 1, 0}, false, GEN_NONE, false},
     {"stride", 4, 4,
      {{0, 1, FLO}, {1, 1, FM | FT}, {2, 1, FB}, {3, 1, FM | FT}},
-     {.6f, 0, .3f, .2f, 0, 1}, false},
+     {.6f, 0, .3f, .2f, 0, 1}, false, GEN_NONE, false},
     {"rolled arpeggio", 4, 8,
      {{0, .5f, FB}, {.5f, .5f, FT}, {1, .5f, FB8}, {1.5f, .5f, FM8},
       {2, .5f, FT8}, {2.5f, .5f, FM8}, {3, .5f, FB8}, {3.5f, .5f, FT}},
-     {.5f, 1, 0, 0, 0, .6f}, true},
+     {.5f, 1, 0, 0, 0, .6f}, true, GEN_NONE, true},
     {"wide broken chord", 4, 8,
      {{0, .5f, FB}, {.5f, .5f, FT}, {1, .5f, FM8}, {1.5f, .5f, FT},
       {2, .5f, FB}, {2.5f, .5f, FT}, {3, .5f, FM8}, {3.5f, .5f, FT}},
-     {.8f, 1, 0, 0, 0, .2f}, true},
+     {.8f, 1, 0, 0, 0, .2f}, true, GEN_NONE, true},
     {"drone", 4, 1,
      {{0, 4, FB | FT}},
-     {.1f, 0, .2f, 0, 1, 0}, false},
+     {.1f, 0, .2f, 0, 1, 0}, false, GEN_NONE, false},
     {"repeated chords", 4, 8,
      {{0, .5f, FB | FM | FT}, {.5f, .5f, FM | FT}, {1, .5f, FM | FT}, {1.5f, .5f, FM | FT},
       {2, .5f, FB | FM | FT}, {2.5f, .5f, FM | FT}, {3, .5f, FM | FT}, {3.5f, .5f, FM | FT}},
-     {.3f, 0, .4f, 1, 0, .8f}, false},
+     {.3f, 0, .4f, 1, 0, .8f}, false, GEN_NONE, false},
     {"walking bass", 4, 4,
      {{0, 1, FB}, {1, 1, FM}, {2, 1, FT}, {3, 1, FM}},
-     {.6f, 0, .3f, .2f, .3f, 0}, false},
+     {.6f, 0, .3f, .2f, .3f, 0}, false, GEN_NONE, false},
     {"rising arpeggio", 4, 8,
      {{0, .5f, FB}, {.5f, .5f, FM}, {1, .5f, FT}, {1.5f, .5f, FB8},
       {2, .5f, FM8}, {2.5f, .5f, FB8}, {3, .5f, FT}, {3.5f, .5f, FM}},
-     {.6f, 1, 0, 0, 0, .4f}, true},
+     {.6f, 1, 0, 0, 0, .4f}, true, GEN_NONE, true},
     // Bass and tenor of a four-part setting: two voices on every beat.
     {"chorale", 4, 4,
      {{0, 1, FB | FT}, {1, 1, FB | FT}, {2, 1, FB | FT}, {3, 1, FB | FT}},
-     {1, 0, 1, .3f, .5f, 1}, false},
+     {1, 0, 1, .3f, .5f, 1}, false, GEN_NONE, false},
     {"waltz", 3, 3,
      {{0, 1, FB}, {1, 1, FM | FT}, {2, 1, FM | FT}},
-     {1, 0, .6f, .6f, 0, .6f}, false},
+     {1, 0, .6f, .6f, 0, .6f}, false, GEN_NONE, false},
     {"wide waltz", 3, 3,
      {{0, 1, FLO}, {1, 1, FM | FT}, {2, 1, FM | FT}},
-     {.6f, 0, .4f, .3f, 0, 1}, true},
+     {.6f, 0, .4f, .3f, 0, 1}, true, GEN_NONE, true},
     {"waltz arpeggio", 3, 6,
      {{0, .5f, FB}, {.5f, .5f, FT}, {1, .5f, FM8}, {1.5f, .5f, FT8},
       {2, .5f, FM8}, {2.5f, .5f, FT}},
-     {.6f, 1, 0, 0, 0, .4f}, true},
+     {.6f, 1, 0, 0, 0, .4f}, true, GEN_NONE, true},
     {"held waltz chord", 3, 1,
      {{0, 3, FB | FM | FT}},
-     {.2f, 0, .6f, 0, 1, 0}, false},
+     {.2f, 0, .6f, 0, 1, 0}, false, GEN_NONE, false},
+    // ---- jazz
+    // Root, then the chord without it on the next beat, twice a bar.
+    {"root and shell", 4, 4,
+     {{0, 2, FB}, {1, 1, FM | FT | FX}, {2, 2, FB}, {3, 1, FM | FT | FX}},
+     {1, .5f, .6f, .2f, .3f, .5f}, true, GEN_NONE, false},
+    // Root with the seventh, then root with the third.
+    {"shells", 4, 2,
+     {{0, 2, FB | FT}, {2, 2, FB | FM}},
+     {.6f, 0, .8f, 0, 1, .2f}, false, GEN_NONE, false},
+    // Rootless chords on the first beat and on the "and" of two, and one
+    // more an eighth before the next bar, already on its chord.
+    {"comping", 4, 3,
+     {{0, .75f, FM | FT | FX}, {1.5f, 1, FM | FT | FX}, {3.5f, .5f, FM | FT | FX | FANT}},
+     {.8f, .3f, .6f, 1, 0, .8f}, false, GEN_NONE, false},
+    {"root and comping", 4, 3,
+     {{0, 1.5f, FB}, {1.5f, 1.5f, FM | FT | FX}, {3.5f, .5f, FM | FT | FX | FANT}},
+     {1, .3f, .5f, .6f, .2f, .6f}, false, GEN_NONE, false},
+    {"walking bass", 4, 0, {{0, 0, 0}},
+     {1, .5f, .5f, .6f, 0, 1}, false, GEN_WALK, false},
+    {"two-feel", 4, 2,
+     {{0, 2, FB}, {2, 2, FV}},
+     {.8f, .3f, .5f, .2f, 1, 0}, false, GEN_NONE, false},
+    // ---- modal
+    {"pedal and fourths", 4, 3,
+     {{0, 4, FB}, {1, 1.5f, FM | FT | FX}, {2.5f, 1.5f, FM | FT | FX}},
+     {1, .4f, 1, .6f, .5f, .8f}, true, GEN_NONE, false},
+    {"fourths arpeggio", 4, 8,
+     {{0, .5f, FB}, {.5f, .5f, FM}, {1, .5f, FT}, {1.5f, .5f, FX},
+      {2, .5f, FT}, {2.5f, .5f, FM}, {3, .5f, FT}, {3.5f, .5f, FX}},
+     {.8f, 1, 0, .4f, 0, .6f}, true, GEN_NONE, false},
+    {"slow fourths", 4, 4,
+     {{0, 1, FB}, {1, 1, FM}, {2, 1, FT}, {3, 1, FX}},
+     {.8f, .8f, .2f, 0, 1, 0}, true, GEN_NONE, false},
+    // ---- planing
+    // Root, fifth, ninth, tenth and on up: an open chord spread over two
+    // octaves and held by the pedal.
+    {"open wash", 4, 8,
+     {{0, .5f, FB}, {.5f, .5f, FV}, {1, .5f, FX}, {1.5f, .5f, FM8},
+      {2, .5f, FT8}, {2.5f, .5f, FM8}, {3, .5f, FX}, {3.5f, .5f, FV}},
+     {1, 1, 0, 0, 0, .6f}, true, GEN_NONE, true},
+    {"parallel chords", 4, 2,
+     {{0, 2, FB | FT | FX | FM8}, {2, 2, FB | FT | FX | FM8}},
+     {.6f, 0, 1, .3f, .5f, 1}, true, GEN_NONE, false},
+    {"slow wash", 4, 4,
+     {{0, 1, FB}, {1, 1, FV}, {2, 1, FX}, {3, 1, FM8}},
+     {.8f, .8f, .2f, 0, 1, 0}, true, GEN_NONE, true},
+    // ---- minimal
+    {"pattern", 4, 0, {{0, 0, 0}},
+     {1, 1, 1, 1, 1, 1}, false, GEN_PATTERN, false},
 };
 
 // Notes a beat, for matching a figure to DENSITY.
 inline float figureRate(const Figure& f) {
+    if (f.gen == GEN_WALK) return 1.f;
+    if (f.gen == GEN_PATTERN) return 2.f;
     int notes = 0;
     for (int i = 0; i < f.n; ++i)
-        for (int b = 0; b < 7; ++b)
+        for (int b = 0; b < 9; ++b)
             if (f.steps[i].mask & (1 << b)) ++notes;
     return (float)notes / (float)f.beats;
 }
@@ -463,6 +525,9 @@ const Cell kCells[] = {
 };
 const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 
+// How the left hand voices a chord (left.hpp).
+enum VoicingKind { VOICE_CLOSE = 0, VOICE_SHELL, VOICE_STACK };
+
 // ---- styles of writing -----------------------------------------------------
 
 // What a trained table will replace (section 6.3): for now a style of
@@ -486,6 +551,9 @@ struct Writing {
     // stay as they were.
     const Harmony* harmony; // its own harmony; null = the common-practice table
     int modes[2];           // ModeId for SCALE major and minor
+    int voicing;            // Voicing kind for the left hand
+    bool parallel;          // upper tones in fixed order: the shape slides, nothing is led
+    bool figureThroughCadence;  // the figure runs on through the cadence bar
 };
 
 inline const Harmony& harmonyOf(const Writing& w) {

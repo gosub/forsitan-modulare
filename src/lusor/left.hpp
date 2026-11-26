@@ -1,15 +1,28 @@
 // left.hpp - lusor's left hand: a figure, played on the chord of the moment.
-// doc/design/lusor.md 4.3.
+// doc/design/lusor.md 4.3, 12.
 //
-// A chord is voiced as a bass and two tones above it. The bass stays near
-// the hand's place on the keyboard (REGISTER) and the two tones go wherever
-// they move least from the chord before, inside a tenth of the bass: that is
-// all the voice leading there is, and it is what keeps a broken-chord bass
-// from jumping at every change of harmony. A figure is then a rhythm over
-// those three notes, kept for the phrase and now and then changed for a bar.
+// A chord is voiced as a bass and tones above it. The bass stays near the
+// hand's place on the keyboard (REGISTER); what goes above depends on the
+// style of writing:
+//   close     two tones, wherever they move least from the chord before,
+//             inside a tenth of the bass. All the voice leading there is,
+//             and what keeps a broken-chord bass from jumping at every
+//             change of harmony.
+//   shell     third and seventh led the same way, the ninth on top: the
+//             chord without its root and fifth, which the bass may or may
+//             not supply.
+//   stack     the chord's tones in the order they are stacked (fourths),
+//             over the bass or over a pedal.
+// A style may also ask for its upper tones to be placed in fixed order with
+// no leading at all: then the shape slides in parallel, which is the point.
 //
-// The last bar of a phrase is not figured: the hand lands on the cadence
-// chord and holds it, so a phrase ends in the accompaniment too.
+// A figure is a rhythm over those notes, kept for the phrase and now and
+// then changed for a bar. Two figures are written by rule instead of from
+// the table: a walking bass, and a cell that cycles against the bar line.
+//
+// The last bar of a phrase is not figured unless the style says otherwise:
+// the hand lands on the cadence chord and holds it, so a phrase ends in the
+// accompaniment too.
 
 #pragma once
 
@@ -25,17 +38,20 @@ namespace lusor {
 
 struct Voicing {
     int bass, mid, top;
+    int ext;     // the ninth, or the third tone of a stack
+    int fifth;   // the chord's fifth above the bass (a pedal's own fifth)
     bool valid;
-    Voicing() : bass(0), mid(0), top(0), valid(false) {}
+    Voicing() : bass(0), mid(0), top(0), ext(0), fifth(0), valid(false) {}
 };
 
-inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& prev) {
+inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& prev,
+                          const Writing& w, const int* mode) {
     Voicing v;
     v.valid = true;
 
     // The bass: its pitch class within reach of the centre, and of the last
     // bass when there is a choice.
-    int bassPc = floorMod(root + c.semis[c.bass], 12);
+    int bassPc = floorMod(root + (c.pedal >= 0 ? c.pedal : c.semis[c.bass]), 12);
     int best = -1, bestCost = 1 << 30;
     for (int q = centre - 8; q <= centre + 8; ++q) {
         if (floorMod(q, 12) != bassPc) continue;
@@ -47,14 +63,78 @@ inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& p
     }
     v.bass = best;
 
-    // The two tones above. A seventh chord gives up its fifth.
-    int pcs[2], k = 0;
-    for (int i = 0; i < c.n && k < 2; ++i) {
-        if (i == c.bass) continue;
-        if (c.n == 4 && i == 2 && c.bass != 2) continue;
-        pcs[k++] = floorMod(root + c.semis[i], 12);
+    // The fifth: of the pedal when there is one, else the chord's own (in a
+    // stack, the tone above the root), so it is always a note of the mode.
+    {
+        int pc = c.pedal >= 0 ? root + mode[4] : root + c.semis[w.voicing == VOICE_STACK ? 1 : 2];
+        v.fifth = v.bass + floorMod(pc - v.bass, 12);
+        if (v.fifth == v.bass) v.fifth += 12;
     }
-    if (k < 2) pcs[1] = pcs[0];
+
+    if (w.voicing == VOICE_CLOSE) {
+        // The two tones above. A seventh chord gives up its fifth.
+        int pcs[2], k = 0;
+        for (int i = 0; i < c.n && k < 2; ++i) {
+            if (i == c.bass) continue;
+            if (c.n == 4 && i == 2 && c.bass != 2) continue;
+            pcs[k++] = floorMod(root + c.semis[i], 12);
+        }
+        if (k < 2) pcs[1] = pcs[0];
+        int bestMid = 0, bestTop = 0;
+        bestCost = 1 << 30;
+        for (int order = 0; order < 2; ++order) {
+            int a = pcs[order], b = pcs[1 - order];
+            int x = v.bass + 3;
+            while (floorMod(x, 12) != a) ++x;
+            int y = x + 1;
+            while (floorMod(y, 12) != b) ++y;
+            int cost = prev.valid ? std::abs(x - prev.mid) + std::abs(y - prev.top) : (y - v.bass);
+            if (y - v.bass > 16) cost += 100;
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestMid = x;
+                bestTop = y;
+            }
+        }
+        v.mid = bestMid;
+        v.top = bestTop;
+        v.ext = v.top;
+        return v;
+    }
+
+    // Which three tones go above the bass.
+    int pcs[3];
+    if (w.voicing == VOICE_STACK) {
+        // Over a pedal the whole stack from its root; otherwise the bass is
+        // the root and the stack goes on above it.
+        int first = c.pedal >= 0 ? 0 : 1;
+        for (int k = 0; k < 3; ++k) {
+            int i = first + k;
+            if (i >= c.n) i = c.n - 1;
+            pcs[k] = floorMod(root + c.semis[i], 12);
+        }
+    } else {
+        pcs[0] = floorMod(root + c.semis[1], 12);
+        pcs[1] = floorMod(root + c.semis[c.n >= 4 ? 3 : 2], 12);
+        pcs[2] = floorMod(root + c.semis[c.n >= 5 ? 4 : 2], 12);
+    }
+
+    if (w.parallel || w.voicing == VOICE_STACK) {
+        // In order, from a fixed place: the shape moves as a block.
+        int x = c.pedal >= 0 ? centre + 7 : v.bass + 3;
+        while (floorMod(x, 12) != pcs[0]) ++x;
+        int y = x + 1;
+        while (floorMod(y, 12) != pcs[1]) ++y;
+        int z = y + 1;
+        while (floorMod(z, 12) != pcs[2]) ++z;
+        v.mid = x;
+        v.top = y;
+        v.ext = z;
+        return v;
+    }
+
+    // Shell: third and seventh in whichever order moves least, the ninth
+    // (or the fifth, when the chord has no ninth) above them.
     int bestMid = 0, bestTop = 0;
     bestCost = 1 << 30;
     for (int order = 0; order < 2; ++order) {
@@ -73,6 +153,9 @@ inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& p
     }
     v.mid = bestMid;
     v.top = bestTop;
+    int z = v.top + 1;
+    while (floorMod(z, 12) != pcs[2]) ++z;
+    v.ext = z;
     return v;
 }
 
@@ -80,7 +163,9 @@ inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& p
 struct LeftState {
     int figure;
     Voicing voicing;
-    LeftState() : figure(-1) {}
+    int walkPrev;   // the walking bass's last note, or -1
+    int walkDir;
+    LeftState() : figure(-1), walkPrev(-1), walkDir(1) {}
 };
 
 inline double leftRateTarget(const Params& p, const Writing& w, int texture) {
@@ -120,6 +205,121 @@ inline int pickFigure(Rng& rng, const Params& p, const Writing& w, int texture, 
     return f;
 }
 
+// The pitch of a pitch class nearest `near`, inside lo..hi.
+inline int nearestPitch(int pc, int near, int lo, int hi) {
+    int best = -1, bestCost = 1 << 30;
+    for (int q = lo; q <= hi; ++q) {
+        if (floorMod(q - pc, 12) != 0) continue;
+        int cost = std::abs(q - near);
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = q;
+        }
+    }
+    return best < 0 ? near : best;
+}
+
+// One bar of walking bass: a note on every beat. The root when a chord
+// arrives, the note next to the coming root just before it arrives (a step
+// of the scale in STRICT, as often a semitone outside it), and chord tones
+// between, kept moving the way they were going.
+inline void walkBar(const PhrasePlan& pl, const Params& p, const Writing& w,
+                    const std::vector<Chord>& chords, Rng& rng, double barStart, int centre,
+                    LeftState& st, std::vector<Note>& out) {
+    const int* key = keyScale(w, p);
+    const int split = handSplit(p);
+    int lo = centre - 9, hi = centre + 10;
+    if (lo < 28) lo = 28;
+    if (hi > split - 1) hi = split - 1;
+    const double chromP = p.keyMode == KEY_STRICT ? 0.0
+                          : (p.keyMode == KEY_HARMONIC ? 0.7 : 1.0) * (0.3 + 0.7 * clamp01(p.chromaticism));
+    for (int beat = 0; beat < pl.beatsPerBar; ++beat) {
+        const double t = barStart + (double)beat;
+        const Chord& c = chordAt(chords, t);
+        const bool more = t + 1.0 < pl.end() - 1e-9;
+        const Chord& next = more ? chordAt(chords, t + 1.0) : c;
+        const bool arrives = beat == 0 || &chordAt(chords, t - 1.0) != &c;
+        const bool leads = !arrives && more && (&next != &c || beat == pl.beatsPerBar - 1);
+        int prev = st.walkPrev >= 0 ? st.walkPrev : centre;
+        double side = rng.uniform(), chrom = rng.uniform(), tone = rng.uniform();
+        int q;
+        if (arrives) {
+            q = nearestPitch(p.root + (c.pedal >= 0 ? c.pedal : c.semis[0]), prev, lo, hi);
+        } else if (leads) {
+            int target = nearestPitch(p.root + (next.pedal >= 0 ? next.pedal : next.semis[0]), prev, lo, hi);
+            bool below = prev < target || (prev == target && side < 0.5);
+            int ls[7];
+            localScale(c, key, ls);
+            q = target + (below ? -1 : 1);
+            // Outside STRICT the semitone will often do; otherwise the next
+            // note of the scale on that side, up to a minor third away.
+            if (!(chrom < chromP))
+                for (int k = 0; k < 2 && !inScale(q, ls, p.root); ++k) q += below ? -1 : 1;
+        } else {
+            // A chord tone within a fifth, not the note just played.
+            int cand[16], n = 0;
+            double cw[16];
+            for (int x = prev - 7; x <= prev + 7 && n < 16; ++x) {
+                if (x == prev || x < lo || x > hi || !isChordTone(c, x, p.root)) continue;
+                cand[n] = x;
+                cw[n] = 1.0 / (double)std::abs(x - prev);
+                if ((x > prev) == (st.walkDir > 0)) cw[n] *= 2.5;
+                ++n;
+            }
+            double sum = 0.0;
+            for (int i = 0; i < n; ++i) sum += cw[i];
+            q = prev;
+            double acc = 0.0;
+            for (int i = 0; i < n; ++i) {
+                acc += cw[i];
+                q = cand[i];
+                if (tone * sum < acc) break;
+            }
+        }
+        while (q >= split) q -= 12;
+        if (q < 28) q += 12;
+        if (q != prev) st.walkDir = q > prev ? 1 : -1;
+        // Turn round at the edges of the hand's range.
+        if (q >= hi - 2) st.walkDir = -1;
+        if (q <= lo + 2) st.walkDir = 1;
+        st.walkPrev = q;
+        Note nt = {t, 1.0, q, HAND_LEFT, ROLE_BASS, false};
+        out.push_back(nt);
+    }
+}
+
+// The left hand's cell in the pattern style: a few of the voiced chord's
+// notes in a fixed order, drawn once for the whole piece, cycled without
+// regard for the bar line. Its length is 3, 5 or 6 notes, so against a bar
+// of eight it comes round to the downbeat only every few bars.
+struct PatternCell {
+    int n;
+    int slot[6];
+};
+
+inline PatternCell leftPatternCell(uint64_t seed) {
+    Rng rng = stream(seed, L_LEFT, 7777, 0);
+    static const int lens[3] = {3, 5, 6};
+    PatternCell c;
+    c.n = lens[rng.range(0, 2)];
+    c.slot[0] = 0;
+    int last = 0;
+    for (int i = 1; i < 6; ++i) {
+        int s = rng.range(1, 3);        // 1 = fifth, 2 = middle, 3 = top
+        if (s == last) s = 1 + (s % 3);
+        c.slot[i] = s;
+        last = s;
+    }
+    return c;
+}
+
+// How long one note of the pattern is: DENSITY picks quarters, eighths or
+// sixteenths.
+inline double patternStep(const Params& p) {
+    float d = clamp01(p.density);
+    return d < 0.2f ? 1.0 : (d < 0.8f ? 0.5 : 0.25);
+}
+
 inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w,
                          const std::vector<Chord>& chords, uint64_t seed, LeftState& st,
                          std::vector<Note>& out) {
@@ -130,6 +330,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
     const double temp = temperatureOf(p.variation);
     const int bpb = pl.beatsPerBar;
     const int split = handSplit(p);
+    const int* mode = keyScale(w, p);
     // ENERGY takes the bass down: a loud page sits lower.
     const int home = 43 + registerShift(p) - (p.energy > 0.75f ? 3 : 0);
     const bool heavy = pl.texture == TEX_CLIMAX;
@@ -148,18 +349,20 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
 
         // A figure that climbs an octave above its chord starts lower, or its
         // top would run into the right hand.
-        const int centre = kFigures[f].pedal ? home - 5 : home;
+        const int centre = kFigures[f].low ? home - 5 : home;
 
-        if (b == pl.bars - 1) {
+        if (b == pl.bars - 1 && (!w.figureThroughCadence || pl.closing)) {
             // The cadence chord, held. The closing chord of the piece gets
             // the whole bar and an octave in the bass.
             const Chord& c = chordAt(chords, barStart);
-            v = voiceChord(c, p.root, centre, v);
+            v = voiceChord(c, p.root, centre, v, w, mode);
             double dur = pl.closing ? (double)bpb : (double)bpb - 1.0;
-            int pitches[4] = {v.bass, v.mid, v.top, v.bass - 12};
+            int pitches[5] = {v.bass, v.mid, v.top, v.bass - 12, v.ext};
             int n = (heavy || pl.closing) ? 4 : 3;
-            int used[4], nu = 0;
-            for (int i = 0; i < n; ++i) {
+            int used[5], nu = 0;
+            for (int i = 0; i < 5; ++i) {
+                if (i == 3 && n < 4) continue;
+                if (i == 4 && w.voicing == VOICE_CLOSE) continue;
                 int q = pitches[i];
                 while (q >= split) q -= 12;
                 if (q < 28) q += 12;
@@ -175,20 +378,48 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
         }
 
         const Figure& fig = kFigures[f];
+        if (fig.gen == GEN_WALK) {
+            walkBar(pl, p, w, chords, rng, barStart, centre, st, out);
+            continue;
+        }
+        if (fig.gen == GEN_PATTERN) {
+            const PatternCell cell = leftPatternCell(seed);
+            const double step = patternStep(p);
+            const int count = (int)((double)bpb / step + 0.5);
+            for (int s = 0; s < count; ++s) {
+                double t = barStart + s * step;
+                const Chord& c = chordAt(chords, t);
+                if (&c != voiced) {
+                    v = voiceChord(c, p.root, centre, v, w, mode);
+                    voiced = &c;
+                }
+                long g = (long)(t / step + 0.5);
+                int slot = cell.slot[g % cell.n];
+                int q = slot == 0 ? v.bass : (slot == 1 ? v.fifth : (slot == 2 ? v.mid : v.top));
+                while (q >= split) q -= 12;
+                if (q < 28) q += 12;
+                Note nt = {t, step, q, HAND_LEFT, slot == 0 ? ROLE_BASS : ROLE_INNER, false};
+                out.push_back(nt);
+            }
+            continue;
+        }
+
         for (int s = 0; s < fig.n; ++s) {
             const FigStep& stp = fig.steps[s];
             double t = barStart + stp.on;
-            const Chord& c = chordAt(chords, t);
+            // A step marked as an anticipation plays the chord of the beat
+            // it leans into.
+            const Chord& c = chordAt(chords, (stp.mask & FANT) ? t + 0.5 : t);
             if (&c != voiced) {
-                v = voiceChord(c, p.root, centre, v);
+                v = voiceChord(c, p.root, centre, v, w, mode);
                 voiced = &c;
             }
             int mask = stp.mask;
             if (heavy && (mask & FB)) mask |= FLO;
-            static const int offs[7] = {0, 0, 0, -12, 12, 12, 12};
-            int base[7] = {v.bass, v.mid, v.top, v.bass, v.bass, v.mid, v.top};
-            int seen[7], ns = 0;
-            for (int bit = 0; bit < 7; ++bit) {
+            static const int offs[9] = {0, 0, 0, -12, 12, 12, 12, 0, 0};
+            int base[9] = {v.bass, v.mid, v.top, v.bass, v.bass, v.mid, v.top, v.ext, v.fifth};
+            int seen[9], ns = 0;
+            for (int bit = 0; bit < 9; ++bit) {
                 if (!(mask & (1 << bit))) continue;
                 int q = base[bit] + offs[bit];
                 while (q >= split) q -= 12;
@@ -198,7 +429,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
                     if (seen[i] == q) dup = true;
                 if (dup) continue;
                 seen[ns++] = q;
-                bool bass = bit == 0 || bit == 3 || bit == 4;
+                bool bass = bit == 0 || bit == 3 || bit == 4 || bit == 8;
                 Note nt = {t, stp.dur, q, HAND_LEFT, bass ? ROLE_BASS : ROLE_INNER, false};
                 out.push_back(nt);
             }
