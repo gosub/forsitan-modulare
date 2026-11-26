@@ -1,0 +1,289 @@
+// fides - a physically modelled piano.
+//
+// The engine is in src/fides/: 88 keys as string states that sleep when
+// silent, a hammer simulated per key and velocity when the instrument is
+// built, dampers, the pedal, sympathetic resonance, and the soundboard as a
+// convolution. This file is the Rack side: polyphonic V/oct, gate and
+// velocity in, the pedal, two outputs.
+//
+// Building an instrument takes a few seconds (the hammers of 88 keys at 24
+// velocities are simulated), so it happens on a worker thread, started with
+// the module and woken at every change of sample rate. The audio thread
+// only swaps pointers with it: it takes a finished instrument, hands the
+// old one back, and never allocates or frees.
+#include "forsitan.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+#include "fides/piano.hpp"
+
+struct Fides : Module {
+    enum ParamId {
+        DYNAMICS_PARAM,
+        NOISE_PARAM,
+        RELEASE_PARAM,
+        RESONANCE_PARAM,
+        LEVEL_PARAM,
+        PARAMS_LEN
+    };
+    enum InputId {
+        VOCT_INPUT,
+        GATE_INPUT,
+        VEL_INPUT,
+        SUSTAIN_INPUT,
+        INPUTS_LEN
+    };
+    enum OutputId {
+        L_OUTPUT,
+        R_OUTPUT,
+        OUTPUTS_LEN
+    };
+    enum LightId {
+        L_LIGHT,
+        R_LIGHT,
+        LIGHTS_LEN
+    };
+
+    // A forte note alone peaks near 1 in the engine's units and played music
+    // near 10, an eight-note fortissimo chord near 20. At LEVEL 100% one unit
+    // is this many volts: music peaks around 4 V and that chord stays under
+    // the 12 V the outputs are held to.
+    static constexpr float kVoltsPerUnit = 0.4f;
+
+    // audio thread
+    fides::Piano* piano = nullptr;
+    bool gateHigh[16] = {};
+    int keyOf[16] = {};
+    bool pedalDown = false;
+    int ctl = 0;
+    float levelGain = 1.f, dynamics = 1.f;
+    float lightL = 0.f, lightR = 0.f, wait = 0.f;
+
+    // shared with the worker
+    std::atomic<fides::Piano*> pending{nullptr};
+    std::atomic<fides::Piano*> trash{nullptr};
+    std::atomic<bool> stale{true};      // what the audio thread holds was built for another sample rate
+    std::thread worker;
+    std::mutex mutex;
+    std::condition_variable wake;
+    double wantRate = 0;
+    bool quit = false;
+    std::string dir;
+
+    Fides() {
+        config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
+        configParam(DYNAMICS_PARAM, 0.f, 2.f, 1.f, "Dynamics", "%", 0.f, 100.f);
+        configParam(NOISE_PARAM, 0.f, 2.f, 1.f, "Strike noise", "%", 0.f, 100.f);
+        configParam(RELEASE_PARAM, -2.f, 2.f, 0.f, "Damper strength", "x", 2.f, 1.f);
+        configParam(RESONANCE_PARAM, 0.f, 2.f, 1.f, "Sympathetic resonance", "%", 0.f, 100.f);
+        configParam(LEVEL_PARAM, 0.f, 2.f, 1.f, "Level", "%", 0.f, 100.f);
+        configInput(VOCT_INPUT, "V/oct (polyphonic)");
+        configInput(GATE_INPUT, "Gate (polyphonic)");
+        configInput(VEL_INPUT, "Velocity, 0 to 10 V (polyphonic)");
+        configInput(SUSTAIN_INPUT, "Sustain pedal gate");
+        configOutput(L_OUTPUT, "Left");
+        configOutput(R_OUTPUT, "Right");
+        // (the offline harness has no plugin: it runs beside the sources)
+        dir = pluginInstance ? asset::plugin(pluginInstance, "res/fides") : std::string("../res/fides");
+        worker = std::thread([this] { run(); });
+    }
+
+    ~Fides() {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            quit = true;
+        }
+        wake.notify_one();
+        if (worker.joinable()) worker.join();
+        delete piano;
+        delete pending.load();
+        delete trash.load();
+    }
+
+    // The worker: builds an instrument for each sample rate asked for, hands
+    // it over, and frees whatever the audio thread hands back.
+    void run() {
+        for (;;) {
+            double rate = 0;
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                wake.wait_for(lock, std::chrono::milliseconds(200), [this] { return quit || wantRate > 0; });
+                if (quit) return;
+                rate = wantRate;
+                wantRate = 0;
+            }
+            delete trash.exchange(nullptr);
+            if (rate <= 0) continue;
+            fides::Piano* p = new fides::Piano;
+            if (fides::loadPiano(*p, dir, "grand", rate))
+                delete pending.exchange(p);
+            else
+                delete p;
+        }
+    }
+
+    void onSampleRateChange(const SampleRateChangeEvent& e) override {
+        stale = true;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            wantRate = e.sampleRate;
+        }
+        wake.notify_one();
+    }
+
+    void onReset(const ResetEvent& e) override {
+        Module::onReset(e);
+        resetKeys = true;
+    }
+    std::atomic<bool> resetKeys{false};
+
+    void process(const ProcessArgs& args) override {
+        // a finished instrument, if the last one has been taken away
+        if (pending.load(std::memory_order_relaxed) && !trash.load(std::memory_order_relaxed)) {
+            if (fides::Piano* p = pending.exchange(nullptr)) {
+                trash.store(piano);
+                piano = p;
+                stale = false;
+                for (int c = 0; c < 16; c++) gateHigh[c] = false;
+                pedalDown = false;
+                ctl = 0;
+            }
+        }
+        if (!piano || stale) {
+            // being built: the two lights breathe
+            wait += args.sampleTime;
+            if (wait > 1.f) wait -= 1.f;
+            const float b = 0.5f - 0.5f * std::cos(2.f * float(M_PI) * wait);
+            lights[L_LIGHT].setBrightness(0.6f * b);
+            lights[R_LIGHT].setBrightness(0.6f * (1.f - b));
+            outputs[L_OUTPUT].setVoltage(0.f);
+            outputs[R_OUTPUT].setVoltage(0.f);
+            return;
+        }
+        fides::Piano& p = *piano;
+
+        if (resetKeys.exchange(false)) {
+            p.setPedal(false);
+            for (int k = fides::Piano::kLow; k < fides::Piano::kLow + fides::Piano::kKeys; k++) p.noteOff(k);
+            for (int c = 0; c < 16; c++) gateHigh[c] = false;
+            pedalDown = false;
+        }
+
+        if ((ctl++ & 31) == 0) {
+            dynamics = params[DYNAMICS_PARAM].getValue();
+            p.noiseGain = params[NOISE_PARAM].getValue();
+            p.damperScale = std::pow(2.0, (double)params[RELEASE_PARAM].getValue());
+            p.sympathy = params[RESONANCE_PARAM].getValue();
+            levelGain = params[LEVEL_PARAM].getValue() * kVoltsPerUnit;
+        }
+
+        // the pedal
+        {
+            const float v = inputs[SUSTAIN_INPUT].getVoltage();
+            const bool want = pedalDown ? v > 0.5f : v >= 1.f;
+            if (want != pedalDown) {
+                pedalDown = want;
+                p.setPedal(want);
+            }
+        }
+
+        // keys: a gate going high strikes the key nearest its V/oct, going low lets it go
+        const int channels = inputs[GATE_INPUT].getChannels();
+        for (int c = 0; c < 16; c++) {
+            const float g = c < channels ? inputs[GATE_INPUT].getVoltage(c) : 0.f;
+            const bool high = gateHigh[c] ? g > 0.5f : g >= 1.f;
+            if (high == gateHigh[c]) continue;
+            gateHigh[c] = high;
+            if (high) {
+                const int key = clamp((int)std::lround(60.f + 12.f * inputs[VOCT_INPUT].getPolyVoltage(c)),
+                                      fides::Piano::kLow, fides::Piano::kLow + fides::Piano::kKeys - 1);
+                // velocity: 0-10 V over the MIDI range, spread or narrowed about mezzo-forte by DYNAMICS
+                const float in = inputs[VEL_INPUT].isConnected() ? inputs[VEL_INPUT].getPolyVoltage(c) : 6.3f;
+                const float vel = clamp(80.f + (12.7f * clamp(in, 0.f, 10.f) - 80.f) * dynamics, 1.f, 127.f);
+                keyOf[c] = key;
+                p.noteOn(key, vel);
+            } else {
+                // let go, unless another channel still holds the same key
+                bool held = false;
+                for (int o = 0; o < 16; o++) held = held || (o != c && gateHigh[o] && keyOf[o] == keyOf[c]);
+                if (!held) p.noteOff(keyOf[c]);
+            }
+        }
+
+        float l = 0.f, r = 0.f;
+        p.process(l, r);
+        l *= levelGain; r *= levelGain;
+        if (!std::isfinite(l) || !std::isfinite(r)) l = r = 0.f;
+        outputs[L_OUTPUT].setVoltage(clamp(l, -12.f, 12.f));
+        outputs[R_OUTPUT].setVoltage(clamp(r, -12.f, 12.f));
+
+        lightL = std::max(std::fabs(l) * 0.2f, lightL * (1.f - 8.f * args.sampleTime));
+        lightR = std::max(std::fabs(r) * 0.2f, lightR * (1.f - 8.f * args.sampleTime));
+        lights[L_LIGHT].setBrightness(clamp(lightL, 0.f, 1.f));
+        lights[R_LIGHT].setBrightness(clamp(lightR, 0.f, 1.f));
+    }
+};
+
+struct FidesWidget : ModuleWidget {
+    FidesWidget(Fides* module) {
+        setModule(module);
+        setPanel(createPanel(asset::plugin(pluginInstance, "res/fides.svg")));
+
+// @layout:begin fides 60.96 128.5
+// @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_BR ScrewSilver 3.5 screw "" 0.0
+// @elem DYNAMICS_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem NOISE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem RELEASE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem RESONANCE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem LEVEL_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem VOCT_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem GATE_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem VEL_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem SUSTAIN_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem L_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem R_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem L_LIGHT SmallLight 1.0 light "" 0.0
+// @elem R_LIGHT SmallLight 1.0 light "" 0.0
+// @elem LABEL_DYNAMICS label 0.0 label "dynamics" 0.0 16.00 32.50
+// @elem LABEL_NOISE label 0.0 label "noise" 0.0 44.96 32.50
+// @elem LABEL_RELEASE label 0.0 label "damper" 0.0 16.00 51.50
+// @elem LABEL_RESONANCE label 0.0 label "resonance" 0.0 44.96 51.50
+// @elem LABEL_LEVEL label 0.0 label "level" 0.0 30.48 70.50
+// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 9.48 91.50
+// @elem LABEL_GATE label 0.0 label "gate" 0.0 23.48 91.50
+// @elem LABEL_VEL label 0.0 label "vel" 0.0 37.48 91.50
+// @elem LABEL_SUSTAIN label 0.0 label "ped" 0.0 51.48 91.50
+// @elem BOX_L panel_box 7.0 box "" 0.0 20.48 105.50
+// @elem BOX_R panel_box 7.0 box "" 0.0 40.48 105.50
+// @elem LABEL_L label 0.0 label "L" 0.0 20.48 111.00
+// @elem LABEL_R label 0.0 label "R" 0.0 40.48 111.00
+// @elem LOGO forsitan_logo 0.0 logo "" 0.0 30.48 122.50
+
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(53.34f, 0.00f)))); // SCREW_TR
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(53.34f, 123.42f)))); // SCREW_BR
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.00f, 24.00f)), module, Fides::DYNAMICS_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(44.96f, 24.00f)), module, Fides::NOISE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.00f, 43.00f)), module, Fides::RELEASE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(44.96f, 43.00f)), module, Fides::RESONANCE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(30.48f, 62.00f)), module, Fides::LEVEL_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.48f, 84.00f)), module, Fides::VOCT_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(23.48f, 84.00f)), module, Fides::GATE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(37.48f, 84.00f)), module, Fides::VEL_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(51.48f, 84.00f)), module, Fides::SUSTAIN_INPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(20.48f, 103.50f)), module, Fides::L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(40.48f, 103.50f)), module, Fides::R_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(25.48f, 100.50f)), module, Fides::L_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(45.48f, 100.50f)), module, Fides::R_LIGHT));
+        // @layout:end
+    }
+};
+
+Model* modelFides = createModel<Fides, FidesWidget>("fides");

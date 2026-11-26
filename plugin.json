@@ -500,6 +500,17 @@
         "Recording",
         "Effect"
       ]
+    },
+    {
+      "slug": "fides",
+      "name": "fides",
+      "description": "Physically modelled piano: 88 string states, hammer, dampers, pedal, sympathetic resonance.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/fides.md",
+      "tags": [
+        "Synth voice",
+        "Physical modeling",
+        "Polyphonic"
+      ]
     }
   ]
 }
