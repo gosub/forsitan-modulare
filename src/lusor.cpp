@@ -85,6 +85,7 @@ struct Block {
     double start;      // beats
     float length;
     int beatsPerBar;
+    int cadence;       // how the phrase ends (lusor::Cadence)
     bool pedalBefore;  // the pedal as the phrase found it
     int nNotes, nPedal;
     NoteEv notes[kMaxNotes];   // by time
@@ -181,6 +182,10 @@ struct Lusor : Module {
     // ---- menu state
     int ppqn = 1;
     int poly = 16;
+    // What RUN going off does: 0 stops at once, 1 lets the phrase end first.
+    // A phrase that ends on a half cadence is a question: its answer is
+    // played too, so the stop falls on a close, never more than one phrase on.
+    int runOff = 0;
 
     // ---- shared with the worker
     lusor::Block blocks[lusor::kBlocks];
@@ -222,6 +227,8 @@ struct Lusor : Module {
     double curEnd = 1e300;    // where the phrase under the playhead ends, once known
     bool pedal = false;
     bool running = true;
+    bool stopping = false;    // RUN is off and the phrase is being let end
+    bool answered = false;    // the one phrase more has been granted
     int lastSeed = -1;
     int64_t frame = 0;
     int division = 0;
@@ -370,6 +377,7 @@ struct Lusor : Module {
         k.start = ph.plan.start;
         k.length = (float)ph.plan.length();
         k.beatsPerBar = ph.plan.beatsPerBar;
+        k.cadence = ph.plan.cadence;
         k.pedalBefore = pedalBefore;
 
         order.resize(ph.played.size());
@@ -662,14 +670,24 @@ struct Lusor : Module {
         }
         bool run = inputs[RUN_INPUT].isConnected() ? inputs[RUN_INPUT].getVoltage() >= 1.f
                                                    : params[RUN_PARAM].getValue() > 0.5f;
-        if (!run && running) allOff();
-        running = run;
+        if (run) {
+            running = true;
+            stopping = false;
+        } else if (running && !stopping) {
+            if (runOff == 1 && curEnd < 1e299) {
+                stopping = true;
+                answered = false;
+            } else {
+                allOff();
+                running = false;
+            }
+        }
 
         if (++division >= 16) {
             division = 0;
             writeControls(args.sampleRate);
             if (lusor::inlineWorker) workerStep();
-            lights[RUN_LIGHT].setBrightness(running ? 1.f : 0.f);
+            lights[RUN_LIGHT].setBrightness(!running ? 0.f : stopping ? 0.3f : 1.f);
         }
 
         // ---- blocks from the worker
@@ -782,6 +800,21 @@ struct Lusor : Module {
             }
             if (pos >= curEnd) {
                 eopPulse.trigger(1e-3f);
+                if (stopping) {
+                    // the phrase has ended: stop here, unless it ended on a
+                    // question and the answer has not been played yet
+                    int cadence = lusor::CAD_AUTHENTIC;
+                    for (int i = 0; i < lusor::kSlots; ++i)
+                        if (slots[i].block >= 0 && blocks[slots[i].block].phrase == curPhrase)
+                            cadence = blocks[slots[i].block].cadence;
+                    if (cadence == lusor::CAD_HALF && !answered)
+                        answered = true;
+                    else {
+                        stopping = false;
+                        running = false;
+                        allOff();
+                    }
+                }
                 ++curPhrase;
                 curEnd = 1e300;
                 for (int i = 0; i < lusor::kSlots; ++i)
@@ -805,6 +838,7 @@ struct Lusor : Module {
     void onReset() override {
         ppqn = 1;
         poly = 16;
+        runOff = 0;
         started = false;
     }
 
@@ -812,6 +846,7 @@ struct Lusor : Module {
         json_t* root = json_object();
         json_object_set_new(root, "ppqn", json_integer(ppqn));
         json_object_set_new(root, "poly", json_integer(poly));
+        json_object_set_new(root, "runOff", json_integer(runOff));
         return root;
     }
 
@@ -823,6 +858,8 @@ struct Lusor : Module {
         }
         j = json_object_get(root, "poly");
         if (j) poly = clamp((int)json_integer_value(j), 1, kMaxPoly);
+        j = json_object_get(root, "runOff");
+        if (j) runOff = json_integer_value(j) == 1 ? 1 : 0;
     }
 };
 
@@ -1005,6 +1042,10 @@ struct LusorWidget : ModuleWidget {
                 return 3;
             },
             [m](int i) { m->poly = polys[i]; }));
+        menu->addChild(createIndexSubmenuItem("When run goes off",
+            {"Stop at once", "Finish the phrase"},
+            [m]() { return m->runOff; },
+            [m](int i) { m->runOff = i; }));
     }
 };
 

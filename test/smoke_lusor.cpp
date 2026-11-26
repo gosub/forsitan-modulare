@@ -476,5 +476,53 @@ static void testThread() {
 
 static void useInlineWorker() { lusor::inlineWorker = true; }
 
-SMOKE_MAIN(useInlineWorker, testPlaysAndReset, testClockStopsAndCable, testChangesMidPhrase, testKnobLatency,
+// RUN off with "Finish the phrase": the playing goes on to the end of the
+// phrase (and through the answer of a question), then stops by itself, with
+// no gate left high; RUN on again takes up the next phrase.
+static void testFinishPhrase() {
+    int stoppedAtEnd = 0, played = 0, tries = 0;
+    long longest = 0;
+    for (int seed = 1; seed <= 4; ++seed) {
+        Lusor* m = fresh(seed);
+        m->runOff = 1;
+        Watch w;
+        long frame = 0;
+        run(*m, w, frame, (long)(2.3 * 48000));          // somewhere inside a phrase
+        long ons = w.noteOns, eops = w.eops;
+        m->params[Lusor::RUN_PARAM].setValue(0.f);
+        run(*m, w, frame, 1);
+        // it must still be playing; then stop by itself within two phrases (16 bars at 120)
+        long waited = 0;
+        while (m->running && waited < 40L * 48000) { run(*m, w, frame, 480); waited += 480; }
+        ++tries;
+        if (w.noteOns > ons) ++played;
+        if (!m->running && w.eops > eops && w.eops - eops <= 2 && w.gatesHigh() == 0) ++stoppedAtEnd;
+        longest = std::max(longest, waited);
+        long after = w.noteOns;
+        run(*m, w, frame, 2 * 48000);
+        if (w.noteOns != after) --stoppedAtEnd;           // anything struck after the stop is a fault
+        m->params[Lusor::RUN_PARAM].setValue(1.f);
+        run(*m, w, frame, 3 * 48000);
+        if (w.noteOns - after < 3) --stoppedAtEnd;        // and it must take up again
+        delete m;
+    }
+    report(MOD, "finish_phrase_played_on", (double)played, played == tries);
+    report(MOD, "finish_phrase_stopped_at_a_phrase_end", (double)stoppedAtEnd, stoppedAtEnd == tries);
+    report(MOD, "finish_phrase_longest_wait_seconds", longest / 48000.0, longest < 40L * 48000);
+    // changing its mind: RUN on again before the end cancels the stop
+    Lusor* m = fresh(1);
+    m->runOff = 1;
+    Watch w;
+    long frame = 0;
+    run(*m, w, frame, (long)(2.3 * 48000));
+    m->params[Lusor::RUN_PARAM].setValue(0.f);
+    run(*m, w, frame, 4800);
+    m->params[Lusor::RUN_PARAM].setValue(1.f);
+    long ons = w.noteOns;
+    run(*m, w, frame, 30 * 48000);
+    report(MOD, "finish_phrase_cancelled_by_run", (double)(w.noteOns - ons), m->running && w.noteOns - ons > 40);
+    delete m;
+}
+
+SMOKE_MAIN(useInlineWorker, testFinishPhrase, testPlaysAndReset, testClockStopsAndCable, testChangesMidPhrase, testKnobLatency,
            testClockDrift, testSameSeed, testPolyphony, testThread)
