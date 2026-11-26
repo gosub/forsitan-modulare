@@ -342,6 +342,24 @@ int main(int argc, char** argv) {
 				}
 				std::printf("key %3d: half a second after release %.0f dB under the held note, %d keys awake\n", key, 10 * std::log10(ea / (eb + 1e-30)), b.awake());
 			}
+			// 6. tuning: a key struck so many cents off sounds that much off (the
+			// fundamental's frequency from the phase advance of its DFT bin)
+			for (double cents : {0.0, 37.0, -50.0, 100.0}) {
+				Piano q = pn;
+				q.sympathy = 0; q.noiseGain = 0;
+				q.noteOn(60, 80, cents);
+				std::vector<float> x(48000);
+				float r;
+				for (int i = 0; i < 48000; i++) q.process(x[i], r);
+				const double f0 = q.kp[60 - 21].partialHz(1);
+				double best = 0, bf = 0;
+				for (double f = f0 * 0.93; f < f0 * 1.08; f *= 1.0001) {
+					double a = 0, b = 0;
+					for (int i = 4800; i < 48000; i++) { double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i - 4800) / 43200.0); a += w * x[i] * std::cos(2 * M_PI * f * i / kFs); b += w * x[i] * std::sin(2 * M_PI * f * i / kFs); }
+					if (a * a + b * b > best) { best = a * a + b * b; bf = f; }
+				}
+				std::printf("key 60 struck %+.0f cents: sounds %+.1f cents\n", cents, 1200 * std::log2(bf / f0));
+			}
 			// 5. the instrument as the module loads it, against this one
 			{
 				Piano a = pn, b;

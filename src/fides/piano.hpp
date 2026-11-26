@@ -414,9 +414,12 @@ struct Piano {
 	// What the pedal leaves of the dampers: a half pedal already frees most.
 	float pedalDamper() const { return (1 - pedal) * (1 - pedal); }
 
-	void noteOn(int key, double vel127) {
+	// Strike a key. cents retunes its strings against the key's own pitch
+	// (see ModalKey::setTune); tune() does the same to a key already sounding.
+	void noteOn(int key, double vel127, double cents = 0) {
 		int i = key - kLow;
 		if (i < 0 || i >= kKeys) return;
+		keys[i].setTune(cents);
 		const double v = hammerVelocity(vel127);
 		double x = std::log(v / kHammerVmin) / std::log(kHammerVmax / kHammerVmin) * (kLayers - 1);
 		x = std::min(std::max(x, 0.0), (double)kLayers - 1);
@@ -452,6 +455,11 @@ struct Piano {
 			q.l = hiss.l.data(); q.r = hiss.r.data(); q.len = (int)hiss.l.size();
 			q.g = noiseGain * (float)(std::pow(10.0, kp[i].hissDb / 20) * vRef * std::pow(v / vRef, kHissExp));
 		}
+	}
+
+	void tune(int key, double cents) {
+		int i = key - kLow;
+		if (i >= 0 && i < kKeys) keys[i].setTune(cents);
 	}
 
 	// The key pressed so slowly that the hammer does not reach the strings:

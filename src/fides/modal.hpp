@@ -163,6 +163,7 @@ public:
 		hpA = k.thumpHz > 0 ? (float)std::exp(-2 * M_PI * k.thumpHz / fs) : 0.f;
 		hpXL = hpYL = hpXR = hpYR = 0;
 		buildLong(k, trim);
+		keepOpen();
 	}
 
 	// Longitudinal mode j (wavenumber j pi / L) is forced by the products of
@@ -354,29 +355,60 @@ public:
 	static double damperRise(int n) { return 1 + (n - 1) * 0.25; }
 	void setDamper(double extraSigma) {
 		if (extraSigma == damperSigma) return;
-		const bool down = extraSigma > 0;
-		if (open.empty()) {
-			open.resize(lanes.size());
-			for (size_t w = 0; w < lanes.size(); w++) { open[w].pr = lanes[w].pr; open[w].pi = lanes[w].pi; }
-			cvr0 = cvr; cvi0 = cvi;
-		}
+		damperSigma = extraSigma;
+		apply();
+	}
+
+	// The key's tuning against its own pitch, in cents: every partial turns
+	// a little faster or slower, stretch and all. For pitches between the
+	// keys and for bends; the strings' other numbers stay the key's.
+	double tuneCents = 0;
+	std::vector<v4> rotR, rotI;
+	void setTune(double cents) {
+		if (cents == tuneCents) return;
+		tuneCents = cents;
+		const double r = std::pow(2.0, cents / 1200.0) - 1;
+		for (int b = 0; b < B; b++)
+			for (int e = 0; e < 4; e++) {
+				const double d = angle[b][e] * r;
+				rotR[b][e] = (float)std::cos(d); rotI[b][e] = (float)std::sin(d);
+			}
+		apply();
+	}
+
+	// The poles and the coupling as they stand: the open ones, turned by the
+	// tuning, shrunk by the damper.
+	std::vector<v4> angle;   // each partial's turn per sample when open
+	void keepOpen() {
+		open.resize(lanes.size());
+		for (size_t w = 0; w < lanes.size(); w++) { open[w].pr = lanes[w].pr; open[w].pi = lanes[w].pi; }
+		cvr0 = cvr; cvi0 = cvi;
+		angle.assign(B, v4set(0));
+		rotR.assign(B, v4set(1)); rotI.assign(B, v4set(0));
+		for (int b = 0; b < B; b++)
+			for (int e = 0; e < 4; e++) angle[b][e] = std::atan2(open[0].pi[b][e], open[0].pr[b][e]);
+		damperSigma = 0; tuneCents = 0;
+	}
+	void apply() {
+		const bool down = damperSigma > 0;
 		for (int b = 0; b < B; b++) {
 			v4 r = v4set(1), c = v4set(0);
 			if (down)
 				for (int e = 0; e < 4; e++) {
-					const double x = extraSigma * damperRise(4 * b + e + 1) / fs;
+					const double x = damperSigma * damperRise(4 * b + e + 1) / fs;
 					r[e] = (float)std::exp(-x);
 					c[e] = (float)(kDamperCommon * x);
 				}
+			const v4 tr = rotR[b] * r, ti = rotI[b] * r;
 			for (size_t w = 0; w < lanes.size(); w++) {
-				lanes[w].pr[b] = open[w].pr[b] * r;
-				lanes[w].pi[b] = open[w].pi[b] * r;
+				lanes[w].pr[b] = open[w].pr[b] * tr - open[w].pi[b] * ti;
+				lanes[w].pi[b] = open[w].pr[b] * ti + open[w].pi[b] * tr;
 			}
-			// the common loss turns with the mode, as the bridge's does
-			cvr[b] = cvr0[b] + open[0].pr[b] * c;
-			cvi[b] = cvi0[b] + open[0].pi[b] * c;
+			// the bridge's pull and the damper's common loss turn with the mode
+			const v4 kr = cvr0[b] + open[0].pr[b] * c, ki = cvi0[b] + open[0].pi[b] * c;
+			cvr[b] = kr * rotR[b] - ki * rotI[b];
+			cvi[b] = kr * rotI[b] + ki * rotR[b];
 		}
-		damperSigma = extraSigma;
 	}
 
 	// A damper: multiply every pole's radius, rising loss with frequency.
