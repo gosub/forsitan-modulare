@@ -39,6 +39,11 @@ inline bool loadKnock(const char* path, BoardParams& b) {
 	if (b.curve.empty()) return false;
 	b.fLow = b.curve.front().first;
 	b.fHigh = b.curve.back().first;
+	// Past its last mode the response has nothing, and the shaping would lift
+	// that nothing to the curve's last level all the way up: a tick on every
+	// key that plays the knock whole. The curve falls away there instead.
+	b.curve.push_back(std::make_pair(1.5 * b.fHigh, b.curve.back().second - 40));
+	b.curve.push_back(std::make_pair(3 * b.fHigh, b.curve.back().second - 50));
 	b.seconds = 1.5;
 	b.modesPerHz = 0.2;
 	b.direct = 0;
