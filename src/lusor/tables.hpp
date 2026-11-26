@@ -675,6 +675,13 @@ struct Performer {
     float pedal;        // 0 = none
     float accent;       // metric accent
     float level;        // offset on the overall loudness, velocity units
+    // Zero in the first five styles.
+    float pushMs;       // every note this far ahead of the beat (negative: behind it)
+    float top;          // the melody brought out over what is under it, velocity units
+    float bass;         // the bass brought out
+    float rollMs;       // chords of three notes and more spread from the bottom up, this long a note
+    float agogicMs;     // a wait before the notes that matter
+    float ramp;         // loudness climbs through the phrase and drops away before its end
 };
 
 const Performer kPerformers[] = {
@@ -684,6 +691,19 @@ const Performer kPerformers[] = {
     {"romantic",      1,  1.3f, 1.2f, .8f, 1.2f, 1, .7f, 25,  .18f,  6,    3,   1,    .5f,   2},
     {"nervous",      .5f, 1,   .2f, 1.2f, .8f, .5f, 1,   8,   -.25f, 12,   6,   .2f,  1.3f,  4},
     {"contemplative", .8f, .6f, 1.5f, .4f, .6f, 1.2f, .4f, 20, .1f,  5,    2,   1,    .3f,   -8},
+    //             archT archD rit  durC chrg punct leap lead legato jitMs jitV pedal accent level  push top bass roll agog ramp
+    // The tune sits behind the beat, soft-edged.
+    {"laid back",    .3f, .8f, .5f, .5f, .8f, .8f,  .4f, -24, .1f,   5,    2,   .6f,  .4f,   -2,    -6, 0,  0,   0,   0,   0},
+    // Ahead of the beat, the beats marked, the tempo held.
+    {"driving",       0,  .6f, 0,   .8f, .6f, .3f,  .3f, 5,   -.05f, 2,    2,   .3f,  1.5f,  5,     10, 0,  2,   0,   0,   0},
+    // Quiet, short and dry, the top voice brought out.
+    {"light",        .3f, .6f, .3f, 1,   .6f, .6f,  .5f, 10,  -.18f, 3,    3,   0,    .4f,   -10,   0,  6,  -3,  0,   0,   0},
+    // Loud, the bass brought out, chords rolled from the bottom, the pedal down.
+    {"heavy",        .5f, 1,   1,   .3f, .8f, .5f,  .3f, 0,   .15f,  4,    2,   1,    1,     10,    -4, 0,  7,   22,  0,   0},
+    // A small wait before the notes that matter.
+    {"hesitant",     .7f, .7f, 1.2f, .5f, .8f, 1.3f, 1,  12,  .05f,  8,    3,   .7f,  .3f,   -3,    0,  0,  0,   0,   55,  0},
+    // A long climb to the phrase's peak, then suddenly soft.
+    {"dramatic",     .8f, .6f, 1.4f, .8f, 1.3f, .9f, .8f, 18, .12f,  5,    3,   .9f,  .8f,   3,     0,  3,  2,   0,   0,   1.1f},
 };
 const int kPerformerCount = (int)(sizeof(kPerformers) / sizeof(kPerformers[0]));
 

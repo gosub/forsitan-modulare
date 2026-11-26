@@ -39,7 +39,7 @@ is the key: root, scale and key mode.
 | control | what it does |
 |---|---|
 | **style** | The style of writing, nine of them (below). A new style begins with the next phrase. |
-| **play** | The performance style: *rigid* (on the grid, no pedal), *singing*, *romantic* (much rubato, much pedal), *nervous* (detached, uneven), *contemplative* (soft, slow into cadences). |
+| **play** | The performance style, eleven of them (below). |
 | **root** | The tonic, C to B. |
 | **scale** | Major (up) or minor (down). Which seven notes that means depends on the style: see the table. |
 | **key** | *Strict* (down): every note is in the scale. *Harmonic*: chords and passing notes from outside it, at the rate **chrom** sets. *Free* (up): more of them. |
@@ -55,6 +55,20 @@ is the key: root, scale and key mode.
 | modal | chords of fourths over a held bass note, one chord for a bar or more | mixolydian / dorian |
 | minimal | no tune: a short figure in each hand, repeated, shifting against the other | major / natural minor |
 | impression | ninth chords sliding in parallel under a five-note tune, pedal down | lydian / natural minor |
+
+| play | how it sounds |
+|---|---|
+| rigid | on the grid, one loudness a hand, no pedal |
+| singing | the tune a little ahead and above, phrases that rise and fall |
+| romantic | much rubato, much pedal, a long slowing into each close |
+| nervous | detached, uneven, the beats pushed |
+| contemplative | soft, slow into cadences, long breaths |
+| laid back | the tune sits behind the beat |
+| driving | everything slightly ahead of the beat, the beats marked, the tempo held |
+| light | quiet, short and dry, the top voice brought out |
+| heavy | loud, the bass brought out, chords rolled from the bottom up, the pedal down |
+| hesitant | a small wait before the notes that matter: the long ones, the high one, the one after a leap |
+| dramatic | a long climb to the phrase's peak, then suddenly soft |
 
 ### How it plays
 

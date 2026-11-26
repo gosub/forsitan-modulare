@@ -1161,6 +1161,117 @@ static void measureKeys() {
     check(pedalBad == 0 && pedals > 0, "the pedal alternates down and up in time order and is up at the end");
 }
 
+// ---- what tells the performance styles apart ------------------------------------
+
+struct PlayNumbers {
+    double melLate, accLate;  // ms after the time map, melody and the rest
+    double vel, melVel, bassVel, innerVel;
+    double rolled;            // ms between the lowest and highest note of a chord of three or more
+    double held;              // share of notes 30 ms or more after the time map
+    double climb, drop;       // mean velocity at 50-72% of a phrase, and at 75-95%
+    double pedal;             // pedal changes a phrase
+    double length;            // sounding share of a written length
+};
+
+static PlayNumbers playNumbers(int pf) {
+    PlayNumbers r;
+    Stats ml, al, v, mv, bv, iv, roll, climb, drop, len;
+    long late = 0, n = 0, ped = 0, phrases = 0;
+    for (int s = 1; s <= kSeeds; ++s) {
+        Params p;
+        p.performer = pf;
+        p.writing = writingByName("nocturne");
+        std::vector<Phrase> ph = render(p, (uint64_t)s, kBars);
+        const double ms = 60000.0 / p.bpm;
+        for (size_t i = 0; i < ph.size(); ++i) {
+            const PhrasePlan& pl = ph[i].plan;
+            ++phrases;
+            ped += (long)ph[i].pedal.size();
+            for (size_t k = 0; k < ph[i].played.size(); ++k) {
+                const Played& q = ph[i].played[k];
+                double d = (q.on - warpBeat(ph[i].map, q.nominal)) * ms;
+                (q.role == ROLE_MELODY ? ml : al).add(d);
+                ++n;
+                if (d >= 30.0) ++late;
+                v.add(q.vel);
+                if (q.role == ROLE_MELODY) mv.add(q.vel);
+                if (q.role == ROLE_BASS) bv.add(q.vel);
+                if (q.role == ROLE_INNER) iv.add(q.vel);
+                double u = (q.nominal - pl.start) / pl.length();
+                if (u >= 0.5 && u < 0.72) climb.add(q.vel);
+                if (u >= 0.75 && u < 0.95 && q.nominal < pl.cadenceBeat()) drop.add(q.vel);
+                len.add((q.off - q.on) / q.dur);
+                // the chord it is the lowest note of
+                double lo = q.on, hi = q.on;
+                int size = 0;
+                bool lowest = true;
+                for (size_t j = 0; j < ph[i].played.size(); ++j) {
+                    const Played& o = ph[i].played[j];
+                    if (std::fabs(o.nominal - q.nominal) > 1e-9) continue;
+                    ++size;
+                    if (o.pitch < q.pitch) lowest = false;
+                    if (o.on > hi) hi = o.on;
+                }
+                if (lowest && size >= 3) roll.add((hi - lo) * ms);
+            }
+        }
+    }
+    r.melLate = ml.mean();
+    r.accLate = al.mean();
+    r.vel = v.mean();
+    r.melVel = mv.mean();
+    r.bassVel = bv.mean();
+    r.innerVel = iv.mean();
+    r.rolled = roll.n ? roll.mean() : 0.0;
+    r.held = n ? (double)late / n : 0.0;
+    r.climb = climb.mean();
+    r.drop = drop.mean();
+    r.pedal = phrases ? (double)ped / phrases : 0.0;
+    r.length = len.mean();
+    return r;
+}
+
+static void measurePlay() {
+    printf("what tells the performance styles apart (nocturne, %d seeds of %d bars, 100 bpm)\n", kSeeds, kBars);
+    printf("  %-14s %7s %7s %5s %6s %6s %6s %6s %5s %6s %6s %5s %5s\n", "", "melody", "others", "mean", "melody",
+           "bass", "inner", "chord", "30 ms", "at the", "after", "pedal", "note");
+    printf("  %-14s %7s %7s %5s %6s %6s %6s %6s %5s %6s %6s %5s %5s\n", "", "ms late", "ms late", "vel", "vel",
+           "vel", "vel", "roll", "late", "peak", "it", "/phr", "len");
+    std::vector<PlayNumbers> n;
+    for (int pf = 0; pf < kPerformerCount; ++pf) {
+        PlayNumbers r = playNumbers(pf);
+        n.push_back(r);
+        printf("  %-14s %7.1f %7.1f %5.1f %6.1f %6.1f %6.1f %6.1f %4.0f%% %6.1f %6.1f %5.1f %5.2f\n",
+               kPerformers[pf].name, r.melLate, r.accLate, r.vel, r.melVel, r.bassVel, r.innerVel, r.rolled,
+               100 * r.held, r.climb, r.drop, r.pedal, r.length);
+    }
+    const int singing = performerByName("singing"), laid = performerByName("laid back"),
+              driving = performerByName("driving"), light = performerByName("light"),
+              heavy = performerByName("heavy"), hesitant = performerByName("hesitant"),
+              dramatic = performerByName("dramatic");
+    check(n[laid].melLate - n[laid].accLate >= 15.0 && n[singing].melLate - n[singing].accLate <= -8.0,
+          "laid back: the melody is 15 ms or more behind the other notes; in singing it leads them by 8 or more");
+    check(n[driving].melLate <= -8.0 && n[driving].accLate <= -8.0,
+          "driving: every voice is 8 ms or more ahead of the beat on average");
+    check(n[light].vel <= n[singing].vel - 6.0 && n[light].pedal == 0.0 && n[light].length <= n[singing].length - 0.1 &&
+          n[light].melVel - n[light].innerVel >= n[singing].melVel - n[singing].innerVel + 6.0,
+          "light: softer than singing by 6 or more, no pedal, shorter notes, the melody further over the inner notes");
+    check(n[heavy].vel >= n[singing].vel + 6.0 && n[heavy].bassVel - n[heavy].melVel >= n[singing].bassVel - n[singing].melVel + 5.0 &&
+          n[heavy].rolled >= 30.0,
+          "heavy: louder than singing by 6 or more, the bass brought out by 5 or more, chords rolled over 30 ms or more");
+    bool onlyHeavy = true, onlyHesitant = true;
+    for (int pf = 0; pf < kPerformerCount; ++pf) {
+        // Laid back counts in neither: its tune is behind on purpose.
+        if (pf != heavy && pf != laid && n[pf].rolled > 15.0) onlyHeavy = false;
+        if (pf != hesitant && pf != heavy && pf != laid && n[pf].held > 0.03) onlyHesitant = false;
+    }
+    check(onlyHeavy, "no style but heavy (and laid back, whose tune is late) spreads a chord over more than 15 ms");
+    check(n[hesitant].held >= 0.1 && onlyHesitant,
+          "hesitant: one note in ten or more comes 30 ms or more late; 3% or less in the styles that do not hold back");
+    check(n[dramatic].climb - n[dramatic].drop >= 10.0 && n[singing].climb - n[singing].drop <= 6.0,
+          "dramatic: the phrase drops by 10 or more after its peak; singing by 6 or less");
+}
+
 static void measureCpu() {
     printf("engine CPU\n");
     Engine e;
@@ -1198,6 +1309,7 @@ static int cmdMeasure() {
     measureMelody();
     measureStyles();
     measureKeys();
+    measurePlay();
     measureCpu();
     printf(failures ? "%d FAILED\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;

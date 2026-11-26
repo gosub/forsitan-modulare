@@ -285,8 +285,9 @@ struct Lusor : Module {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         configSwitch(WRITING_PARAM, 0.f, 8.f, 1.f, "Style of writing",
                      {"Chorale", "Sonatina", "Nocturne", "Waltz", "Ballad", "Swing", "Modal", "Minimal", "Impression"});
-        configSwitch(PERFORM_PARAM, 0.f, 4.f, 1.f, "Performance style",
-                     {"Rigid", "Singing", "Romantic", "Nervous", "Contemplative"});
+        configSwitch(PERFORM_PARAM, 0.f, 10.f, 1.f, "Performance style",
+                     {"Rigid", "Singing", "Romantic", "Nervous", "Contemplative", "Laid back", "Driving",
+                      "Light", "Heavy", "Hesitant", "Dramatic"});
         configSwitch(ROOT_PARAM, 0.f, 11.f, 0.f, "Root",
                      {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"});
         configSwitch(SCALE_PARAM, 0.f, 1.f, 1.f, "Scale", {"Minor", "Major"});

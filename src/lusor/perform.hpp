@@ -31,8 +31,11 @@
 
 namespace lusor {
 
-// No note is played earlier or later than this against the time map, beats.
+// No note is played earlier than this against the time map, beats: it is as
+// far as the scheduler has to look ahead.
 const double kMaxEarly = 0.06;
+// Nor later than this, however many rules hold it back.
+const double kMaxLate = 0.2;
 // A note ends this long before the next one on the same key, beats (the
 // module's scheduler turns it into the millisecond of section 7.4).
 const double kRepeatGap = 0.02;
@@ -184,6 +187,56 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
     std::vector<int> nextMel(ph.score.size(), -1);
     for (size_t k = 0; k + 1 < melody.size(); ++k) nextMel[(size_t)melody[k]] = melody[k + 1];
 
+    // Notes struck together, from the bottom up, both hands as one chord:
+    // `rank` is a note's place in its chord and `chordOf` the chord's size.
+    // And `wait`, for the styles that hold back before a note that matters:
+    // a melody note of two beats or more on a strong beat, one reached by a leap, the
+    // phrase's highest. Everything struck with it waits too.
+    std::vector<int> rank(ph.score.size(), 0), chordOf(ph.score.size(), 1);
+    std::vector<double> wait(ph.score.size(), 0.0);
+    if (st.rollMs > 0.f || st.agogicMs > 0.f) {
+        std::vector<int> byTime(ph.score.size());
+        for (size_t i = 0; i < byTime.size(); ++i) byTime[i] = (int)i;
+        std::stable_sort(byTime.begin(), byTime.end(), [&ph](int a, int b) {
+            const Note& x = ph.score[(size_t)a];
+            const Note& y = ph.score[(size_t)b];
+            return x.on < y.on - 1e-9 || (x.on < y.on + 1e-9 && x.pitch < y.pitch);
+        });
+        int highest = -1;
+        for (size_t k = 0; k < melody.size(); ++k)
+            if (highest < 0 || ph.score[(size_t)melody[k]].pitch > ph.score[(size_t)highest].pitch)
+                highest = melody[k];
+        std::vector<double> matter(ph.score.size(), 0.0);
+        for (size_t k = 0; k < melody.size(); ++k) {
+            const Note& n = ph.score[(size_t)melody[k]];
+            double pos = std::fmod(n.on - pl.start, (double)bpb);
+            bool strong = pos < 1e-6 || (bpb == 4 && std::fabs(pos - 2.0) < 1e-6);
+            int leap = k > 0 ? std::abs(n.pitch - ph.score[(size_t)melody[k - 1]].pitch) : 0;
+            double m = 0.0;
+            if (strong && n.dur >= 2.0) m = 0.7;
+            if (leap >= 5) m = 0.8;
+            if (melody[k] == highest) m = 1.0;
+            // Not the phrase's first note: there is nothing to wait after.
+            if (n.on < pl.start + 1e-6) m = 0.0;
+            matter[(size_t)melody[k]] = m;
+        }
+        for (size_t a = 0; a < byTime.size();) {
+            size_t b = a;
+            double m = 0.0;
+            while (b < byTime.size() &&
+                   ph.score[(size_t)byTime[b]].on < ph.score[(size_t)byTime[a]].on + 1e-9) {
+                if (matter[(size_t)byTime[b]] > m) m = matter[(size_t)byTime[b]];
+                ++b;
+            }
+            for (size_t k = a; k < b; ++k) {
+                rank[(size_t)byTime[k]] = (int)(k - a);
+                chordOf[(size_t)byTime[k]] = (int)(b - a);
+                wait[(size_t)byTime[k]] = m;
+            }
+            a = b;
+        }
+    }
+
     double lastOff = pl.start;
     for (size_t i = 0; i < ph.score.size(); ++i) {
         const Note& n = ph.score[i];
@@ -222,8 +275,14 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         double micro = st.jitterMs * beatsPerMs * jt * (mel ? 0.5 : 1.0);
         // melody lead: BALANCE towards the right hand brings it further out
         if (mel) micro -= st.leadMs * beatsPerMs * (0.5 + bal);
+        // ahead of the beat or behind it, all of it
+        micro -= st.pushMs * beatsPerMs;
+        // a rolled chord: each note a little after the one below it
+        if (chordOf[i] >= 3) micro += std::min(4, rank[i]) * st.rollMs * beatsPerMs;
+        // the wait before a note that matters
+        micro += wait[i] * st.agogicMs * beatsPerMs;
         if (micro < -kMaxEarly) micro = -kMaxEarly;
-        if (micro > kMaxEarly) micro = kMaxEarly;
+        if (micro > kMaxLate) micro = kMaxLate;
         q.micro = micro;
         q.on = playedOn(q, ph.map);
         q.off = playedOff(q, ph.map, touch, q.on);
@@ -235,6 +294,8 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         // phrase arch: louder into the middle, softer out of it
         double u = (n.on - pl.start) / pl.length();
         double shape = st.archDyn * (std::sin(3.141592653589793 * u) - 0.64);
+        // the long climb, and the drop after the peak
+        shape += st.ramp * (u < 0.72 ? 1.2 * u / 0.72 - 0.5 : -0.9);
         vb += 5.0 * shape;
         vs += 22.0 * shape;
         // the bar: its first beat, its other beats, the notes between
@@ -249,6 +310,7 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         // the hands: melody on top, the inner notes of the left hand at the bottom
         static const double roleLevel[4] = {8.0, -2.0, -5.0, -10.0};
         vb += roleLevel[n.role];
+        vb += mel ? st.top : (n.role == ROLE_BASS ? st.bass : -0.5 * st.top);
         if (mel) {
             // melodic charge: notes far from the chord carry more weight
             const Chord& ch = chordAt(ph.chords, n.on);
