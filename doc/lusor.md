@@ -123,13 +123,17 @@ voice with no pedal input will sound drier than the same notes on a piano.
 - **Clock input**: 1, 2, 4, 24 or 48 pulses a beat.
 - **Polyphony**: 4, 8, 12 or 16 channels. With fewer channels than notes,
   the oldest note is cut.
-- **When run goes off**: *Stop at once* (the default) silences everything
-  the moment **run** goes off. *Finish the phrase* plays on to the end of
-  the phrase first, and if that phrase ends on a question, through its
-  answer too, so the stop falls on a close; never more than one phrase
-  further. The run light is dim while it finishes. Turning **run** on again
-  before the end cancels the stop; turned on after it, the next phrase
-  begins.
+- **When run goes off**:
+  - *Stop at once* (the default) silences everything the moment **run**
+    goes off.
+  - *Finish the current phrase* plays on to the end of the phrase under way,
+    then stops.
+  - *Finish at the answering phrase* does the same, and when that phrase
+    ends on a question plays its answer too, so the stop falls on a close;
+    never more than one phrase further.
+
+  The run light is dim while it finishes. Turning **run** on again before
+  the end cancels the stop; turned on after it, the next phrase begins.
 
 ## Patch ideas
 

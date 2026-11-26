@@ -476,39 +476,55 @@ static void testThread() {
 
 static void useInlineWorker() { lusor::inlineWorker = true; }
 
-// RUN off with "Finish the phrase": the playing goes on to the end of the
-// phrase (and through the answer of a question), then stops by itself, with
-// no gate left high; RUN on again takes up the next phrase.
+// RUN off with the two finishing options. "Finish the current phrase": the
+// playing goes on to the end of the phrase under the playhead and stops there.
+// "Finish at the answering phrase": the same, and one phrase more when that
+// phrase ended on a half cadence. Either way it stops by itself with no gate
+// left high, and RUN on again takes up the next phrase.
 static void testFinishPhrase() {
-    int stoppedAtEnd = 0, played = 0, tries = 0;
-    long longest = 0;
-    for (int seed = 1; seed <= 4; ++seed) {
-        Lusor* m = fresh(seed);
-        m->runOff = 1;
-        Watch w;
-        long frame = 0;
-        run(*m, w, frame, (long)(2.3 * 48000));          // somewhere inside a phrase
-        long ons = w.noteOns, eops = w.eops;
-        m->params[Lusor::RUN_PARAM].setValue(0.f);
-        run(*m, w, frame, 1);
-        // it must still be playing; then stop by itself within two phrases (16 bars at 120)
-        long waited = 0;
-        while (m->running && waited < 40L * 48000) { run(*m, w, frame, 480); waited += 480; }
-        ++tries;
-        if (w.noteOns > ons) ++played;
-        if (!m->running && w.eops > eops && w.eops - eops <= 2 && w.gatesHigh() == 0) ++stoppedAtEnd;
-        longest = std::max(longest, waited);
-        long after = w.noteOns;
-        run(*m, w, frame, 2 * 48000);
-        if (w.noteOns != after) --stoppedAtEnd;           // anything struck after the stop is a fault
-        m->params[Lusor::RUN_PARAM].setValue(1.f);
-        run(*m, w, frame, 3 * 48000);
-        if (w.noteOns - after < 3) --stoppedAtEnd;        // and it must take up again
-        delete m;
+    for (int mode = 1; mode <= 2; ++mode) {
+        int good = 0, played = 0, tries = 0, onePhrase = 0, twoPhrases = 0;
+        long longest = 0;
+        for (int seed = 1; seed <= 8; ++seed) {
+            Lusor* m = fresh(seed);
+            m->runOff = mode;
+            Watch w;
+            long frame = 0;
+            run(*m, w, frame, (long)(2.3 * 48000));          // somewhere inside the first phrase
+            long ons = w.noteOns, eops = w.eops;
+            m->params[Lusor::RUN_PARAM].setValue(0.f);
+            run(*m, w, frame, 1);
+            long waited = 0;
+            while (m->running && waited < 40L * 48000) { run(*m, w, frame, 480); waited += 480; }
+            ++tries;
+            if (w.noteOns > ons) ++played;
+            const long ended = w.eops - eops;
+            if (ended == 1) ++onePhrase;
+            if (ended == 2) ++twoPhrases;
+            bool ok = !m->running && w.gatesHigh() == 0 && (mode == 1 ? ended == 1 : ended == 1 || ended == 2);
+            longest = std::max(longest, waited);
+            long after = w.noteOns;
+            run(*m, w, frame, 2 * 48000);
+            if (w.noteOns != after) ok = false;               // anything struck after the stop is a fault
+            m->params[Lusor::RUN_PARAM].setValue(1.f);
+            run(*m, w, frame, 3 * 48000);
+            if (w.noteOns - after < 3) ok = false;            // and it must take up again
+            if (ok) ++good;
+            delete m;
+        }
+        const char* tag = mode == 1 ? "current" : "answer";
+        char name[96];
+        snprintf(name, sizeof name, "finish_%s_played_on", tag);
+        report(MOD, name, (double)played, played == tries);
+        snprintf(name, sizeof name, "finish_%s_stopped_clean", tag);
+        report(MOD, name, (double)good, good == tries);
+        snprintf(name, sizeof name, "finish_%s_stops_two_phrases_on", tag);
+        // the first phrase of a piece is a question more often than not: the
+        // answering option must go on through some, the other through none
+        report(MOD, name, (double)twoPhrases, mode == 1 ? twoPhrases == 0 : twoPhrases >= 1);
+        snprintf(name, sizeof name, "finish_%s_longest_wait_seconds", tag);
+        report(MOD, name, longest / 48000.0, longest < 40L * 48000);
     }
-    report(MOD, "finish_phrase_played_on", (double)played, played == tries);
-    report(MOD, "finish_phrase_stopped_at_a_phrase_end", (double)stoppedAtEnd, stoppedAtEnd == tries);
-    report(MOD, "finish_phrase_longest_wait_seconds", longest / 48000.0, longest < 40L * 48000);
     // changing its mind: RUN on again before the end cancels the stop
     Lusor* m = fresh(1);
     m->runOff = 1;

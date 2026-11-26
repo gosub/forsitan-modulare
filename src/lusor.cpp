@@ -182,9 +182,10 @@ struct Lusor : Module {
     // ---- menu state
     int ppqn = 1;
     int poly = 16;
-    // What RUN going off does: 0 stops at once, 1 lets the phrase end first.
-    // A phrase that ends on a half cadence is a question: its answer is
-    // played too, so the stop falls on a close, never more than one phrase on.
+    // What RUN going off does: 0 stops at once; 1 lets the current phrase end
+    // first; 2 does that and, when the phrase ends on a half cadence (a
+    // question), plays its answer too, so the stop falls on a close, never
+    // more than one phrase on.
     int runOff = 0;
 
     // ---- shared with the worker
@@ -674,7 +675,7 @@ struct Lusor : Module {
             running = true;
             stopping = false;
         } else if (running && !stopping) {
-            if (runOff == 1 && curEnd < 1e299) {
+            if (runOff != 0 && curEnd < 1e299) {
                 stopping = true;
                 answered = false;
             } else {
@@ -807,7 +808,7 @@ struct Lusor : Module {
                     for (int i = 0; i < lusor::kSlots; ++i)
                         if (slots[i].block >= 0 && blocks[slots[i].block].phrase == curPhrase)
                             cadence = blocks[slots[i].block].cadence;
-                    if (cadence == lusor::CAD_HALF && !answered)
+                    if (runOff == 2 && cadence == lusor::CAD_HALF && !answered)
                         answered = true;
                     else {
                         stopping = false;
@@ -859,7 +860,7 @@ struct Lusor : Module {
         j = json_object_get(root, "poly");
         if (j) poly = clamp((int)json_integer_value(j), 1, kMaxPoly);
         j = json_object_get(root, "runOff");
-        if (j) runOff = json_integer_value(j) == 1 ? 1 : 0;
+        if (j) runOff = clamp((int)json_integer_value(j), 0, 2);
     }
 };
 
@@ -1043,7 +1044,7 @@ struct LusorWidget : ModuleWidget {
             },
             [m](int i) { m->poly = polys[i]; }));
         menu->addChild(createIndexSubmenuItem("When run goes off",
-            {"Stop at once", "Finish the phrase"},
+            {"Stop at once", "Finish the current phrase", "Finish at the answering phrase"},
             [m]() { return m->runOff; },
             [m](int i) { m->runOff = i; }));
     }
