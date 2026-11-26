@@ -1,0 +1,9 @@
+# fides bridge: the bridge loss against frequency, on top of each key's own law.
+# The recording's partials between 120 and 190 Hz lose their prompt sound two to
+# three times faster than their neighbours on every key that has one there. Hz dB
+60 0
+95 0
+122 9
+185 9
+230 0
+20000 0
