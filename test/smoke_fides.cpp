@@ -218,6 +218,22 @@ static void testAll() {
         report(MOD, "brightness_bright_db", tilt[2] - tilt[1], tilt[2] > tilt[1] + 2);
     }
 
+    // a pitch between two keys retunes the nearest; a bend on a held key
+    // retunes it and does not strike again
+    {
+        gate(m, 0, 10.f, 0.03f);                       // 36 cents over middle C
+        run(m, fr, 0.05);
+        double t0c = m.piano->keys[60 - 21].tuneCents;
+        report(MOD, "between_keys_cents", t0c, std::fabs(t0c - 36.0) < 1.0);
+        m.inputs[Fides::VOCT_INPUT].setVoltage(0.05f, 0);   // bend up to 60 cents: still the same key
+        run(m, fr, 0.05);
+        double t1c = m.piano->keys[60 - 21].tuneCents;
+        bool other = !m.piano->keys[61 - 21].asleep();
+        report(MOD, "bend_retunes_cents", t1c, std::fabs(t1c - 60.0) < 1.0 && !other);
+        gate(m, 0, 0.f, 0.05f);
+        run(m, fr, 3.0);
+    }
+
     // out of range pitches clamp to the keyboard and do not crash
     gate(m, 0, 10.f, 9.f); run(m, fr, 0.05); gate(m, 0, 0.f, 9.f); run(m, fr, 0.05);
     gate(m, 0, 10.f, -9.f); Lvl low = run(m, fr, 0.2); gate(m, 0, 0.f, -9.f);

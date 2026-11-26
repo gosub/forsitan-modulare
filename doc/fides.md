@@ -56,7 +56,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 
 | jack | |
 |---|---|
-| **v/oct** | Polyphonic pitch, read when a gate goes high. |
+| **v/oct** | Polyphonic pitch. 0 V is middle C. |
 | **gate** | Polyphonic gate. Up to 16 channels. |
 | **vel** | Polyphonic velocity, 0 to 10 V. Unpatched, every strike is mezzo-forte. |
 | **ped** | Sustain pedal. A gate works: from 5 V up the dampers are fully lifted. Between 0.5 and 5 V they are lifted part way, a half pedal: notes ring on but die sooner. The button holds it fully down whatever the jack says. |
@@ -79,8 +79,12 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 - **A released note does not stop at once.** Most of it is gone in a tenth
   of a second, and a thin ring of a few partials follows, as on the
   instrument.
-- **Pitch is per key.** V/oct picks a key; it does not bend the string.
-  Microtonal input lands on the nearest key.
+- **Pitch between the keys works.** V/oct picks the nearest key and
+  retunes its strings to the exact pitch, and a held key follows its pitch
+  within three quarters of a semitone, so bends, vibrato and other
+  tunings play as asked. The rest of the key's character (its
+  inharmonicity, its hammer, its losses) stays the nearest key's. Two
+  channels on one key share its strings, so the last tuning wins.
 
 ## What it does not do yet
 

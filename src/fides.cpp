@@ -61,6 +61,7 @@ struct Fides : Module {
     bool gateHigh[16] = {};
     int keyOf[16] = {};        // the key a channel holds down, -1 for none
     int pendingKey[16] = {};
+    float centsOf[16] = {};    // how far off its key's own pitch the channel plays it
     int settle[16] = {};
     static const int kSettle = 2;
     float pedalAmount = 0.f;
@@ -93,7 +94,7 @@ struct Fides : Module {
         configParam(LEVEL_PARAM, 0.f, 2.f, 1.f, "Level", "%", 0.f, 100.f);
         configParam(BRIGHT_PARAM, -1.f, 1.f, 0.f, "Brightness (hammer hardness)", "%", 0.f, 100.f);
         configSwitch(PEDAL_PARAM, 0.f, 1.f, 0.f, "Sustain pedal", {"Up", "Down"});
-        configInput(VOCT_INPUT, "V/oct (polyphonic)");
+        configInput(VOCT_INPUT, "V/oct (polyphonic; between the keys retunes the strings)");
         configInput(GATE_INPUT, "Gate (polyphonic)");
         configInput(VEL_INPUT, "Velocity, 0 to 10 V (polyphonic)");
         configInput(SUSTAIN_INPUT, "Sustain pedal (gate, or 0 to 5 V for a half pedal)");
@@ -269,8 +270,22 @@ struct Fides : Module {
                 continue;
             }
             if (!high) continue;
-            const int key = clamp((int)std::lround(60.f + 12.f * inputs[VOCT_INPUT].getPolyVoltage(c)),
-                                  fides::Piano::kLow, fides::Piano::kLow + fides::Piano::kKeys - 1);
+            const float pitch = 60.f + 12.f * inputs[VOCT_INPUT].getPolyVoltage(c);
+            int key = clamp((int)std::lround(pitch), fides::Piano::kLow, fides::Piano::kLow + fides::Piano::kKeys - 1);
+            // A held key follows its pitch within three quarters of a semitone
+            // (a bend, a vibrato, a pitch between the keys): its strings are
+            // retuned, at the rate the knobs are read. Further than that is
+            // another key.
+            if (settle[c] == 0 && keyOf[c] >= 0 && std::fabs(pitch - keyOf[c]) < 0.75f) {
+                if ((ctl & 31) == 1) {
+                    const float cents = 100.f * (pitch - keyOf[c]);
+                    if (std::fabs(cents - centsOf[c]) > 0.5f) {
+                        centsOf[c] = cents;
+                        p.tune(keyOf[c], cents);
+                    }
+                }
+                continue;
+            }
             if (settle[c] > 0) {
                 // waiting for the pitch to be where it is going
                 if (key != pendingKey[c]) { pendingKey[c] = key; if (keyOf[c] >= 0) settle[c] = kSettle; }
@@ -287,7 +302,8 @@ struct Fides : Module {
             const float in = inputs[VEL_INPUT].isConnected() ? inputs[VEL_INPUT].getPolyVoltage(c) : 6.3f;
             const float vel = clamp(80.f + (12.7f * clamp(in, 0.f, 10.f) - 80.f) * dynamics, 1.f, 127.f);
             keyOf[c] = key;
-            p.noteOn(key, vel);
+            centsOf[c] = clamp(100.f * (pitch - key), -75.f, 75.f);
+            p.noteOn(key, vel, centsOf[c]);
         }
 
         float l = 0.f, r = 0.f;
