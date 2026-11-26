@@ -211,6 +211,8 @@ int main(int argc, char** argv) {
 	gThump = std::atof(arg(argc, argv, "--thump", "-1"));
 	gPan = std::atof(arg(argc, argv, "--pan", "-1"));
 	gKnockOn = loadKnock(arg(argc, argv, "--knockfile", "../res/fides/grand_knock.txt"), gKnock);
+	kKnockRise = std::atof(arg(argc, argv, "--knockrise", "0.004"));
+	if (std::atof(arg(argc, argv, "--boardfade", "0")) > 0) gBoard.fadeIn = std::atof(arg(argc, argv, "--boardfade", "0"));
 	const char* bf = arg(argc, argv, "--boardfile", "../res/fides/grand_board.txt");
 	if (std::strcmp(bf, "none")) {
 		FILE* f = std::fopen(bf, "r");
@@ -222,10 +224,14 @@ int main(int argc, char** argv) {
 				gBoard.curve.push_back(std::make_pair(hz, db));
 		std::fclose(f);
 	}
+	const char* brf = arg(argc, argv, "--bridgefile", "../res/fides/grand_bridge.txt");
+	if (std::strcmp(brf, "none")) gProfile.loadBridge(brf);
 	if (std::strcmp(prof, "none") && !gProfile.load(prof)) {
 		std::fprintf(stderr, "cannot load profile %s\n", prof);
 		return 1;
 	}
+	const char* eqf = arg(argc, argv, "--eqfile", "../res/fides/grand_eq.txt");
+	if (std::strcmp(eqf, "none")) gProfile.loadEq(eqf);
 	if (cmd == "render") {
 		int key = std::atoi(arg(argc, argv, "--key", "60"));
 		double vel = std::atof(arg(argc, argv, "--vel", "90"));

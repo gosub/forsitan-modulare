@@ -120,7 +120,7 @@ public:
 			const int b = (n - 1) / 4, e = (n - 1) % 4;
 			double fn = k.partialHz(n);
 			double w = 2 * M_PI * fn;
-			double sig = k.b1 + k.b3 * w * w;
+			double sig = (k.b1 + k.b3 * w * w) * (n == 1 ? k.f1Loss : 1.0);
 			double proj = std::sin(n * M_PI * k.beta);
 			// modal mass rho L / 2; displacement = Im(z) / (m w)
 			double m = 0.5 * rho * k.L;
@@ -149,6 +149,7 @@ public:
 			// hammer's end, and the push of the hammer reaches the board whole.
 			double sign = (n & 1) ? -1.0 : 1.0;
 			gout[b][e] = (float)(trim * sign * T * n * M_PI / k.L / (m * w));
+			gout[b][e] *= (float)std::pow(10.0, k.eqDb(n) / 20);
 			// Where a partial sits between the two microphones is its own
 			// affair (the board's modes and the room's at that frequency):
 			// a level difference drawn per partial, about gaussian.

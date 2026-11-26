@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace fides {
@@ -51,6 +52,29 @@ struct KeyParams {
 	double beta = 0.12;    // strike point as a fraction of L
 	double gainDb = 0;     // level trim of the key's bridge force, from the profile
 	double maxHz = 1e9;    // partials above this are not built (0.45 fs at most)
+	// The string's loss at the fundamental is not the law's: a factor on
+	// b1 + b3 w^2 there.
+	double f1Loss = 1;
+	// What the board makes of a partial depends on where along the bridge
+	// the key's strings sit, which the one board curve cannot say. Each key
+	// has its own correction (dB) at the partials kEqN, between them linear
+	// in log n, fading out an octave past the last.
+	static constexpr int kEq = 15;
+	double eq[kEq] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	static int eqN(int i) {
+		static const int n[kEq] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48, 72};
+		return n[i];
+	}
+	double eqDb(int n) const {
+		if (n >= 2 * eqN(kEq - 1)) return 0;
+		if (n >= eqN(kEq - 1)) return eq[kEq - 1] * (1 - std::log2((double)n / eqN(kEq - 1)));
+		for (int i = 1; i < kEq; i++)
+			if (n <= eqN(i)) {
+				double t = std::log((double)n / eqN(i - 1)) / std::log((double)eqN(i) / eqN(i - 1));
+				return eq[i - 1] + t * (eq[i] - eq[i - 1]);
+			}
+		return 0;
+	}
 	// The strike's push on the bridge, below the fundamental, reaches the
 	// board through a high-pass at this frequency: a treble string sits at
 	// the stiff end of the bridge and moves the board's low modes little.
@@ -62,7 +86,27 @@ struct KeyParams {
 	double T() const { return (Ms / L) * (2 * L * f0) * (2 * L * f0); }
 	double c() const { return 2 * L * f0; }
 	double partialHz(int n) const { return n * f0 * std::sqrt(1 + B * n * n); }
-	double bridgeLoss(double f) const { return bridge * std::pow(f / 100.0, -bridgeExp); }
+	// The board's mobility at the bridge is not smooth: where it has a
+	// resonance the strings lose to it faster. A table shared by the keys
+	// (Hz, dB on the loss, linear in log frequency), owned by the profile.
+	const std::vector<std::pair<double, double>>* bridgeCurve = nullptr;
+	double bridgeLoss(double f) const {
+		double l = bridge * std::pow(f / 100.0, -bridgeExp);
+		if (bridgeCurve && !bridgeCurve->empty()) {
+			const auto& c = *bridgeCurve;
+			double db = c.back().second;
+			if (f <= c.front().first) db = c.front().second;
+			else
+				for (size_t i = 1; i < c.size(); i++)
+					if (f < c[i].first) {
+						double t = std::log(f / c[i - 1].first) / std::log(c[i].first / c[i - 1].first);
+						db = c[i - 1].second + t * (c[i].second - c[i - 1].second);
+						break;
+					}
+			l *= std::pow(10.0, db / 10);
+		}
+		return l;
+	}
 	// Longitudinal wave speed sqrt(EA / mu): steel's 5050 m/s for a plain
 	// string, slower for a wound one, whose winding adds mass but no
 	// stiffness (0.64 puts C2's first mode at the 850 Hz its recording shows).
@@ -164,21 +208,62 @@ inline void setFelt(KeyParams& k, double p, double kscale) {
 // then optionally kscale p (the felt, see setFelt), then optionally the
 // key's level trim in dB (the balance across the keyboard, which the felt
 // and the losses do not set), then optionally the longitudinal gain, then
-// optionally the unison's per-partial detuning in Hz.
+// optionally the unison's per-partial detuning in Hz, then the knock's level
+// (dB) and the high-pass on the strings' push (Hz), then how unevenly the
+// hammer meets the strings of the unison, then the fundamental's own loss
+// (factor).
 struct Profile {
 	std::vector<KeyParams> keys;  // 21..108 when loaded
+	std::vector<std::pair<double, double>> bridgeCurve;  // see KeyParams
+
+	// The keys' own corrections (see KeyParams::eq): a line per key, the key
+	// and kEq values in dB. Call after load().
+	bool loadEq(const char* path) {
+		FILE* f = std::fopen(path, "r");
+		if (!f || keys.size() != 88) { if (f) std::fclose(f); return false; }
+		char line[1024];
+		while (std::fgets(line, sizeof line, f)) {
+			if (line[0] == '#' || line[0] == '\n') continue;
+			int key, used = 0;
+			if (std::sscanf(line, "%d%n", &key, &used) != 1 || key < 21 || key > 108) continue;
+			const char* c = line + used;
+			for (int i = 0; i < KeyParams::kEq; i++) {
+				double v;
+				int u = 0;
+				if (std::sscanf(c, "%lf%n", &v, &u) != 1) break;
+				keys[key - 21].eq[i] = v;
+				c += u;
+			}
+		}
+		std::fclose(f);
+		return true;
+	}
+
+	// The bridge table (Hz dB per line); the keys handed out point at it.
+	bool loadBridge(const char* path) {
+		FILE* f = std::fopen(path, "r");
+		if (!f) return false;
+		char line[256];
+		double hz, db;
+		bridgeCurve.clear();
+		while (std::fgets(line, sizeof line, f))
+			if (line[0] != '#' && std::sscanf(line, "%lf %lf", &hz, &db) == 2)
+				bridgeCurve.push_back(std::make_pair(hz, db));
+		std::fclose(f);
+		return !bridgeCurve.empty();
+	}
 
 	bool load(const char* path) {
 		FILE* f = std::fopen(path, "r");
 		if (!f) return false;
-		char line[512];
+		char line[1024];
 		keys.clear();
 		while (std::fgets(line, sizeof line, f)) {
 			if (line[0] == '#' || line[0] == '\n') continue;
 			int key, strings;
-			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1, dh = -1, kn = -200, th = -1;
-			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
-			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg, &dh, &kn, &th);
+			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1, dh = -1, kn = -200, th = -1, sp = -1, f1l = 1;
+			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
+			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg, &dh, &kn, &th, &sp, &f1l);
 			if (got != 8 && got < 10)
 				continue;
 			KeyParams k = grandKey(key);
@@ -195,6 +280,8 @@ struct Profile {
 			if (dh >= 0) k.detuneHz = dh;
 			k.knockDb = kn;
 			if (th >= 0) k.thumpHz = th;
+			if (sp >= 0) k.strikeSpread = sp;
+			if (f1l > 0) k.f1Loss = f1l;
 			keys.push_back(k);
 		}
 		std::fclose(f);
@@ -202,10 +289,11 @@ struct Profile {
 	}
 
 	KeyParams key(int k) const {
-		if (keys.empty()) return grandKey(k);
 		if (k < 21) k = 21;
 		if (k > 108) k = 108;
-		return keys[k - 21];
+		KeyParams p = keys.empty() ? grandKey(k) : keys[k - 21];
+		if (!bridgeCurve.empty()) p.bridgeCurve = &bridgeCurve;
+		return p;
 	}
 };
 

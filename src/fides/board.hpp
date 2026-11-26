@@ -45,6 +45,10 @@ struct BoardParams {
 	// partial that lands where they differ most sits far to one side while
 	// the knock under it stays centred, and the two no longer sound as one.
 	double stereoCorr = 0.8;
+	// The response's rise, seconds (a raised cosine). Half a millisecond only
+	// removes the click a sum of sines at random phase starts with; longer is
+	// the build-up heard from a distance.
+	double fadeIn = 0.0005;
 	uint64_t seed = 3;
 };
 
@@ -135,10 +139,10 @@ inline BoardIR synthBoard(const BoardParams& b, double fs) {
 		}
 	}
 	// a short fade-in removes the click a sum of sines at random phase starts with
-	int fin = (int)(0.0005 * fs);
+	int fin = std::max(1, (int)(b.fadeIn * fs));
 	double peak = 0;
 	for (int i = 0; i < n; i++) {
-		double g = i < fin ? (double)i / fin : 1;
+		double g = i < fin ? (b.fadeIn > 0.001 ? 0.5 - 0.5 * std::cos(M_PI * i / fin) : (double)i / fin) : 1;
 		L[i] *= g; R[i] *= g;
 	}
 	double el = 0, er = 0;
