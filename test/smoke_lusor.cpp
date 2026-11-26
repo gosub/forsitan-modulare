@@ -283,14 +283,16 @@ static void testChangesMidPhrase() {
     Lusor* m = fresh(3);
     Watch w;
     long frame = 0;
-    static const int styles[8] = {3, 7, 5, 0, 6, 8, 4, 2};  // waltz, minimal, swing, chorale, ...
+    // Every style of writing and every performance style, in an order that
+    // puts unlike ones next to each other (waltz, minimal, blues, drift, ...).
+    static const int styles[16] = {3, 7, 14, 11, 5, 0, 12, 6, 13, 8, 10, 4, 15, 2, 9, 1};
     long fewest = 1 << 30;
-    for (int k = 0; k < 8; ++k) {
+    for (int k = 0; k < 16; ++k) {
         run(*m, w, frame, 3 * 48000 + 7001);  // never on a bar line
         m->params[Lusor::WRITING_PARAM].setValue((float)styles[k]);
         m->params[Lusor::DENSITY_PARAM].setValue(k % 2 ? 0.9f : 0.2f);
         m->params[Lusor::RUBATO_PARAM].setValue(k % 3 ? 1.f : 0.f);
-        m->params[Lusor::PERFORM_PARAM].setValue((float)(k % 5));
+        m->params[Lusor::PERFORM_PARAM].setValue((float)(k % lusor::kPerformerCount));
         m->params[Lusor::ROOT_PARAM].setValue((float)((k * 5) % 12));
         m->params[Lusor::SCALE_PARAM].setValue((float)(k % 2));
         m->params[Lusor::KEYMODE_PARAM].setValue((float)(k % 3));

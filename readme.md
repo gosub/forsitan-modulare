@@ -55,7 +55,7 @@ A collection of VCV Rack modules.
 | [libella](doc/libella.md) | pellicula's expander: a stereo mix with each voice's pan latched at the hit, spread like pavo when unpatched, plus a poly end-of-cycle trigger or gate and a poly decay envelope |
 | [medulla](doc/medulla.md) | Records or loads up to a minute of audio and splits it into its tonal part and its noisy and percussive part, then plays the two back stretched, reversed or transposed, each through the engine that suits it; in BEAT mode the hits of a loop stay intact on the new tempo's grid and only the tails between them stretch, or ring out at their own length, with a clock to set the tempo, and the loop can be played back slice by slice |
 | [fides](doc/fides.md) | Physically modelled piano: 88 keys as string states, a simulated hammer, dampers, the pedal with sympathetic resonance, a soundboard; no samples |
-| [lusor](doc/lusor.md) | A generative pianist: it writes phrases for two hands in nine styles, from chorale to swing, and plays them with timing, loudness and pedal as polyphonic pitch, gate and velocity for a piano or any other voice; you steer how it plays (density, energy, rubato, register, key), not which notes |
+| [lusor](doc/lusor.md) | A generative pianist: it writes phrases for two hands in sixteen styles, from chorale to blues and from toccata to ambient drift, and plays them in eleven manners with timing, loudness and pedal as polyphonic pitch, gate and velocity for a piano or any other voice; you steer how it plays (density, energy, rubato, register, key), not which notes |
 
 ## Tools
 

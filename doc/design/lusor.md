@@ -496,6 +496,10 @@ The tempo is not a reason to rewrite: the rules that read it (melody lead,
 jitter, the pedal change, all stated in milliseconds) take the tempo of the
 moment the phrase was last written.
 
+A third answer was added with the CV jacks (section 14.1): what is only a
+matter of how a written note is played is applied by the scheduler as it
+strikes the note, and is heard **at once**.
+
 ### 13.3 The clock
 
 The scheduler only keeps the position in beats; every time in a block is
@@ -524,12 +528,108 @@ channel whose gate was high within the last millisecond waits that long too.
 
 ### 13.5 The panel, and what is not on it
 
-Stepped knobs for the style of writing, the performance style and the root,
-with a display that names them; switches for scale and key mode; the nine
-behaviour knobs and TEMPO; SEED as a trimmer; RUN and RESET with jacks;
-CLOCK; ROOT in. CV jacks for DENSITY, ENERGY, VARIATION and REGISTER only.
+Sixteen HP since section 14.1. Three rows of six controls, each with its
+jack right under it: STYLE, PLAY, ROOT, SCALE, KEY, PHRASE; DENSITY, ENERGY,
+VARY, REG, BAL, TEMPO; RUBATO, ARTIC, CHROM, then SEED (a trimmer, over the
+CLOCK jack), RUN and RESET (buttons, over their jacks). A display names the
+style, the performance style and the key.
 
-Left off, to keep it at 14HP: CV for the other five behaviour controls, the
-separate outputs for each hand (six jacks), CHORD in and out, ACTIVITY, a
-SCALE input, and half pedalling (SUSTAIN is a gate). The engine side of
+Still left off: separate outputs for each hand (six jacks), CHORD in and
+out, ACTIVITY, and half pedalling (SUSTAIN is a gate). The engine side of
 CHORD in is not written either.
+
+## 14. The second set
+
+Added after the first build was heard: jacks for the controls worth moving
+from a patch, seven more styles of writing and six more performance styles.
+
+### 14.1 Controls heard at once
+
+An envelope follower on ENERGY that arrives a bar late is no use. So the
+performance layer no longer hands the scheduler finished notes. A played
+note carries what its time, length and loudness were worked out from: where
+it is written, its small offset on the time map, its written length with
+the two things a detached touch takes off it, and its velocity as a base
+and a slope on ENERGY. Three small functions (`playedOn`, `playedOff`,
+`playedVel` in `perform.hpp`) turn those into a time, a length and a
+velocity; `perform()` calls them with the controls of the moment the phrase
+was written, the scheduler with the controls of the moment the note is
+struck. One law, two callers.
+
+RUBATO works the same way through the time map, which now keeps its
+deviations at full RUBATO and their bounds; `setRubato()` can be called on
+a phrase that is playing, because the map's anchors do not depend on it.
+
+What these controls change in the *writing* (chord tones under the melody
+and the bass register for ENERGY, a resting hand for BALANCE, the pedal for
+ARTICULATION) still arrives at the next bar line. The worker follows them
+in steps of a twentieth, so a CV that never rests does not have the phrase
+written again every few milliseconds.
+
+### 14.2 Styles that are not figure and melody
+
+The first nine styles are all a left-hand figure under a right-hand melody
+(the minimal style swaps both for cells). Five of the new ones are not, and
+have generators of their own in `own.hpp`, over the same plan and chords:
+
+- **song** keeps the left-hand figures (octaves) and replaces the melody
+  with the bar's chord repeated in a rhythm DENSITY picks;
+- **drift**, **pointillist**, **toccata** and **invention** write both
+  hands at once.
+
+Where a style scatters notes (drift, pointillist), every place a note could
+go has its own draw, made whatever DENSITY says, and the note is there when
+the draw is under a threshold that only rises with DENSITY. So DENSITY
+never takes a note away, by construction and not on average.
+
+**Stride** and **blues** stay inside the old machinery: stride is two new
+figures and four syncopated rhythm cells that only a style asking for them
+draws; blues is a figure written by rule (boogie) under the ordinary
+melody.
+
+### 14.3 Forms other than the period
+
+Two styles do not group their phrases in periods of two aimed at cadences
+(`FormKind` in `tables.hpp`):
+
+- **song** loops four chords, one a bar. A piece has two loops, one for its
+  main idea and one for everything else. Nothing cadences until the piece
+  ends, so the left hand's figure runs through every phrase's last bar.
+- **blues** is choruses of twelve bars: three phrases of four, the first
+  said twice (same material) and then answered. The chords come from where
+  a phrase stands in its chorus, not from a walk. The last bar lands on the
+  tonic and its second half leads on, so the answer still closes.
+
+A cadence type is still planned for every phrase, because the module's
+"finish at the answering phrase" reads it.
+
+### 14.4 The motif
+
+The first set had no motif: phrases of one material shared their opening
+bars and nothing else. **Invention** has one: the rhythm of a bar and the
+scale steps between its notes, drawn from the phrase's material. It is
+stated by one hand, answered by the other a bar later, moved a step each
+time it returns to the same hand, sometimes turned upside down, and fitted
+to the chords it falls on (a note due on a beat moves a step to a chord
+tone; a note outside the chord is left by step). The other styles still do
+not have one; this is where to take it from.
+
+### 14.5 No tonal centre
+
+**Pointillist** needed STRICT to mean something. Two seven-note sets stand
+where the scale does (the whole-tone scale and one note more; seven notes
+of the octatonic), so the rule "every note is in the set" holds unchanged,
+and HARMONIC and FREE are how often a note ignores the set. Its chords are
+three-note stacks of fourths on the set's degrees: they are there for the
+pedal and the form, the notes are not built from them.
+
+### 14.6 Performance styles
+
+Six new weights on a performance style, zero in the first five: every note
+ahead of or behind the beat; the melody brought out; the bass brought out;
+chords of three notes and more rolled from the bottom up, both hands as one
+chord; a wait before the notes that matter (a long melody note on a strong
+beat, one reached by a leap, the phrase's highest), which everything struck
+with them shares; and a loudness that climbs through the phrase and drops
+after its peak. A note may now be up to a fifth of a beat late; the bound
+on how early it may be, which is the scheduler's lookahead, is unchanged.
