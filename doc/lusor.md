@@ -63,6 +63,7 @@ how often a note ignores the set, up to all twelve notes alike.
 | song | four chords round and round, one a bar: repeated chords in the right hand, the bass in octaves; it never cadences until it stops | major / natural minor |
 | drift | no pulse to speak of: a few long, soft notes far apart, a low note when the chord changes, empty bars, pedal down | major / natural minor |
 | pointillist | single notes far apart all over the keyboard, short ones and a few held, each at its own loudness; no tonal centre | whole-tone and one note more / octatonic |
+| toccata | one unbroken line of fast notes passed from hand to hand: arpeggios, runs, a moving note against a repeated one; a full chord where the phrase ends | major / harmonic minor |
 
 | play | how it sounds |
 |---|---|

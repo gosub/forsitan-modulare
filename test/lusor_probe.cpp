@@ -864,6 +864,8 @@ struct StyleNumbers {
     double wide;       // mean distance between one right-hand melody note and the next, semitones
     double rate;       // notes a beat
     double velSd;      // spread of the velocities
+    double lhShare;    // share of the notes that are the left hand's
+    double sixteenths; // share of quarter-beats with a note on each of their four sixteenths
     double octaves;    // share of the left hand's strokes that are a bare octave
     double leap;       // mean distance between the lowest notes of the left hand's successive strokes, semitones
     int pcs;           // pitch classes used
@@ -876,6 +878,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     double fourths = 0, gaps = 0, par = 0, moves = 0;
     double rep = 0, grams = 0, five = 0;
     double pedal = 0, bassT = 0, walk = 0, lhN = 0, leap = 0, strokes = 0, octs = 0, lhStrokes = 0;
+    double lhAll = 0, quarters = 0, full = 0;
     double rhLen = 0, rhN = 0, onGrid = 0, allN = 0, wide = 0, wideN = 0, beats = 0;
     bool pcs[12] = {false};
     Stats vels;
@@ -915,6 +918,22 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
                 }
             }
             beats += ph[i].plan.length();
+            {
+                const int nq = (int)(ph[i].plan.length() + 0.5);
+                std::vector<int> hit((size_t)nq, 0);
+                for (size_t k = 0; k < ph[i].score.size(); ++k) {
+                    const Note& n = ph[i].score[k];
+                    double g = (n.on - ph[i].plan.start) * 4.0;
+                    int gi = (int)std::floor(g + 0.5);
+                    if (std::fabs(g - gi) > 1e-6 || gi < 0 || gi / 4 >= nq) continue;
+                    hit[(size_t)(gi / 4)] |= 1 << (gi % 4);
+                    if (n.hand == HAND_LEFT) ++lhAll;
+                }
+                for (int q = 0; q < nq; ++q) {
+                    ++quarters;
+                    if (hit[(size_t)q] == 15) ++full;
+                }
+            }
             int lastMel = -1;
             for (size_t k = 0; k < ph[i].score.size(); ++k) {
                 const Note& n = ph[i].score[k];
@@ -1027,6 +1046,8 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     r.wide = wideN > 0 ? wide / wideN : 0;
     r.rate = beats > 0 ? allN / beats : 0;
     r.velSd = vels.sd();
+    r.lhShare = allN > 0 ? lhAll / allN : 0;
+    r.sixteenths = quarters > 0 ? full / quarters : 0;
     r.octaves = lhStrokes > 0 ? octs / lhStrokes : 0;
     r.pcs = 0;
     for (int i = 0; i < 12; ++i)
@@ -1077,6 +1098,13 @@ static void measureStyles() {
     for (int wi = 0; wi < kWritingCount; ++wi)
         printf("  %-11s %6.2f %6.2f %5.0f%% %6.1f %6.1f\n", kWritings[wi].name, n[wi].rate, n[wi].rhLen,
                100 * n[wi].grid, n[wi].wide, n[wi].velSd);
+    const int toccata = writingByName("toccata");
+    printf("  toccata: %.0f%% of beats are four sixteenths, %.0f%% of its notes are the left hand's\n",
+           100 * n[toccata].sixteenths, 100 * n[toccata].lhShare);
+    ok = n[toccata].sixteenths >= 0.75 && n[toccata].lhShare >= 0.25 && n[toccata].lhShare <= 0.75;
+    for (int wi = 0; wi < kWritingCount; ++wi)
+        if (wi != toccata && n[wi].sixteenths > 0.25) ok = false;
+    check(ok, "toccata: three beats in four are four sixteenths (one in four at most in any other style), a quarter to three quarters of them the left hand's");
     const int point = writingByName("pointillist");
     ok = n[point].wide >= 12.0 && n[point].velSd >= 14.0;
     for (int wi = 0; wi < kWritingCount; ++wi)

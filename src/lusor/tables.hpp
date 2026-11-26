@@ -610,7 +610,7 @@ const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 // Who writes the notes of a style. Most are a left-hand figure and a melody
 // (left.hpp, right.hpp); the others have a generator of their own (own.hpp),
 // for the right hand or for both.
-enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT, WG_POINT };
+enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT, WG_POINT, WG_TOCCATA };
 
 // How the phrases of a style are grouped and how its harmony is planned.
 //   FORM_PERIODS  periods of two phrases, each aimed at a cadence
@@ -788,6 +788,15 @@ const Writing kWritings[] = {
      {1, 0, 0, 0, .5f, .3f}, {.6f, 1, .5f},
      &kPointHarmony, {MODE_WHOLE, MODE_OCTATONIC}, VOICE_STACK, false, false, 0, 0, 0, 0, false, 0,
      WG_POINT, FORM_PERIODS, 0},
+    // One unbroken line of fast notes passed from hand to hand: arpeggios
+    // up and down the chord, runs, a moving note against a repeated one,
+    // the hands in alternation. A full chord where the phrase ends.
+    {"toccata", 4, 2, {0, 2, 0, 0}, .7f, .1f,
+     {0},
+     0, 0, 0, 1, 0, .15f,
+     {1, 0, 0, 0, 0, .5f}, {.3f, 1, .8f},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0,
+     WG_TOCCATA, FORM_PERIODS, 0},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 

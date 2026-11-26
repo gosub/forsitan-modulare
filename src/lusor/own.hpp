@@ -351,11 +351,163 @@ inline void generatePoint(const PhrasePlan& pl, const Params& p, const Writing& 
     }
 }
 
+// ---- toccata ----------------------------------------------------------------------
+//
+// One line, a note on every sixteenth (every eighth at the lowest DENSITY),
+// that belongs to whichever hand's side of the keyboard it is on. A bar has
+// one of four shapes: an arpeggio of the chord up and back, a run of the
+// scale up and back, a moving note against a repeated one, and the two
+// hands in alternation. The line carries on from where the last bar left
+// it. Higher DENSITY adds bass notes under it.
+
+inline int chordToneFrom(const Chord& c, int q, int dir, int root) {
+    for (int k = 1; k <= 12; ++k)
+        if (isChordTone(c, q + dir * k, root)) return q + dir * k;
+    return q;
+}
+
+inline int scaleToneFrom(const int* sc, int q, int dir, int root) {
+    for (int k = 1; k <= 4; ++k)
+        if (inScale(q + dir * k, sc, root)) return q + dir * k;
+    return q;
+}
+
+inline int chordToneNear(const Chord& c, int q, int root) {
+    for (int k = 0; k <= 6; ++k) {
+        if (isChordTone(c, q + k, root)) return q + k;
+        if (isChordTone(c, q - k, root)) return q - k;
+    }
+    return q;
+}
+
+inline void generateToccata(const PhrasePlan& pl, const Params& p, const Writing& w,
+                            const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
+    const int root = p.root;
+    const int bpb = pl.beatsPerBar;
+    const int split = handSplit(p);
+    const int* key = keyScale(w, p);
+    const double d = clamp01(p.density);
+    const bool left = p.balance <= 0.92f, right = p.balance >= 0.08f;
+    const double step = d < 0.2 ? 0.5 : 0.25;
+    const int per = (int)((double)bpb / step + 0.5);
+    const int lo = split - 17, hi = split + 24 > 100 ? 100 : split + 24;
+    const int bassEvery = d >= 0.85 ? 1 : (d >= 0.6 ? 2 : 0);
+
+    Rng mr = stream(seed, L_RIGHT, (uint64_t)pl.material, 7000);
+    int cur = lo + 5 + mr.range(0, 6);
+
+    struct Line {
+        std::vector<Note>& out;
+        int split;
+        bool left, right;
+        void at(double t, double dur, int q) {
+            const bool rh = q >= split;
+            if (rh ? !right : !left) return;
+            put(out, t, dur, q, rh ? HAND_RIGHT : HAND_LEFT, ROLE_MELODY);
+        }
+    } line = {out, split, left, right};
+
+    for (int b = 0; b < pl.bars && b < 8; ++b) {
+        const double barStart = pl.start + (double)(b * bpb);
+        Rng rng = barStream(seed, pl, b, 7100);
+        const double shapeDraw = rng.uniform(), dirDraw = rng.uniform();
+        const Chord& c0 = chordAt(chords, barStart);
+
+        if (b == pl.bars - 1) {
+            // The cadence: a chord in both hands.
+            const double dur = pl.closing ? (double)bpb : (double)bpb - 1.0;
+            int bass = nearestPitch(root + c0.semis[0], 36 + registerShift(p), 28, lo - 1);
+            if (left) {
+                put(out, barStart, dur, bass, HAND_LEFT, ROLE_BASS);
+                put(out, barStart, dur, bass + 12 < split ? bass + 12 : bass + 7, HAND_LEFT, ROLE_BASS);
+            }
+            if (right) {
+                int q = chordToneNear(c0, split + 14, root);
+                put(out, barStart, dur, q, HAND_RIGHT, ROLE_MELODY, 0, true);
+                for (int k = 0; k < 2; ++k) {
+                    q = chordToneFrom(c0, q, -1, root);
+                    if (q >= split) put(out, barStart, dur, q, HAND_RIGHT, ROLE_FILL);
+                }
+            }
+            continue;
+        }
+
+        if (left && bassEvery > 0)
+            for (int beat = 0; beat < bpb; beat += bassEvery) {
+                const Chord& c = chordAt(chords, barStart + beat);
+                put(out, barStart + beat, (double)bassEvery, nearestPitch(root + c.semis[0], 36 + registerShift(p), 28, lo - 1),
+                    HAND_LEFT, ROLE_BASS);
+            }
+
+        const int shape = (int)(shapeDraw * 4.0) % 4;
+        if (shape <= 1) {
+            // Up and back: on the chord's tones, or on the scale's.
+            int dir = cur < (lo + hi) / 2 ? 1 : -1;
+            if (dirDraw < 0.25) dir = -dir;
+            cur = chordToneNear(c0, cur, root);
+            for (int s = 0; s < per; ++s) {
+                const double t = barStart + s * step;
+                line.at(t, step, cur);
+                const Chord& c = chordAt(chords, t + step < pl.end() ? t + step : t);
+                if (s == per / 2 - 1) dir = -dir;
+                if (cur + 2 * dir > hi) dir = -1;
+                if (cur + 2 * dir < lo) dir = 1;
+                if (shape == 0) cur = chordToneFrom(c, cur, dir, root);
+                else {
+                    int ls[7];
+                    localScale(c, key, ls);
+                    cur = scaleToneFrom(ls, cur, dir, root);
+                }
+            }
+        } else if (shape == 2) {
+            // A moving note against a repeated one above it.
+            int held = chordToneNear(c0, std::max(cur, split + 5), root);
+            if (held > hi) held = chordToneFrom(c0, hi + 1, -1, root);
+            int mover = held, dir = -1;
+            for (int s = 0; s < per; ++s) {
+                const double t = barStart + s * step;
+                const Chord& c = chordAt(chords, t);
+                int ls[7];
+                localScale(c, key, ls);
+                if (s % 2 == 0) {
+                    if (s == per / 2) dir = 1;
+                    mover = scaleToneFrom(ls, mover, dir, root);
+                    if (mover >= held) mover = scaleToneFrom(ls, held, -1, root);
+                    if (mover < lo) mover = scaleToneFrom(ls, lo, 1, root);
+                    line.at(t, step, mover);
+                } else {
+                    if (!isChordTone(c, held, root)) held = chordToneNear(c, held, root);
+                    line.at(t, step, held);
+                }
+            }
+            cur = mover;
+        } else {
+            // The hands in alternation, each climbing its own chord.
+            int l = chordToneNear(c0, lo + 4, root), r = chordToneNear(c0, split + 6, root);
+            static const int turn[4] = {1, 1, -1, -1};
+            for (int s = 0; s < per; ++s) {
+                const double t = barStart + s * step;
+                const Chord& c = chordAt(chords, t);
+                int& q = (s % 2 == 0) ? l : r;
+                if (!isChordTone(c, q, root)) q = chordToneNear(c, q, root);
+                if (l >= split) l = chordToneFrom(c, split, -1, root);
+                if (r < split) r = chordToneFrom(c, split - 1, 1, root);
+                line.at(t, step, q);
+                q = chordToneFrom(c, q, turn[(s / 2) % 4], root);
+            }
+            cur = r;
+        }
+        if (cur < lo) cur = lo;
+        if (cur > hi) cur = hi;
+    }
+}
+
 // The styles written for both hands at once.
 inline void generateOwn(const PhrasePlan& pl, const Params& p, const Writing& w,
                         const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
     if (w.gen == WG_DRIFT) generateDrift(pl, p, w, chords, seed, out);
     if (w.gen == WG_POINT) generatePoint(pl, p, w, chords, seed, out);
+    if (w.gen == WG_TOCCATA) generateToccata(pl, p, w, chords, seed, out);
 }
 
 } // namespace lusor
