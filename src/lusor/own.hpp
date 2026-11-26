@@ -148,15 +148,137 @@ inline void generateSongRight(const PhrasePlan& pl, const Params& p, const Writi
     }
 }
 
+// A pitch drawn from weighted candidates with a draw made elsewhere.
+struct Pool {
+    int n;
+    int q[96];
+    double w[96];
+    Pool() : n(0) {}
+    void add(int pitch, double weight) {
+        if (n < 96 && weight > 0.0) {
+            q[n] = pitch;
+            w[n++] = weight;
+        }
+    }
+    int draw(double u, int fallback) const {
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i) sum += w[i];
+        if (!(sum > 0.0)) return fallback;
+        double acc = 0.0;
+        for (int i = 0; i < n; ++i) {
+            acc += w[i];
+            if (u * sum < acc) return q[i];
+        }
+        return q[n - 1];
+    }
+};
+
+// ---- drift ----------------------------------------------------------------------
+//
+// Twelve places a bar where a note of the right hand may fall (thirds of a
+// beat, each moved a little off its place, so no pulse is heard), few of
+// them taken. A note is long, a chord tone or one of five notes of the
+// mode, and far from the one before. The left hand marks each new chord
+// with a low note and now and then adds one above it. Some bars are empty.
+inline void generateDrift(const PhrasePlan& pl, const Params& p, const Writing& w,
+                          const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
+    const int root = p.root;
+    const int bpb = pl.beatsPerBar;
+    const int split = handSplit(p);
+    const int* key = keyScale(w, p);
+    const double d = clamp01(p.density);
+    const bool left = p.balance <= 0.92f, right = p.balance >= 0.08f;
+    const int pentA = key[2] == 4 ? 3 : 1, pentB = key[2] == 4 ? 6 : 5;
+    const int lo = split + 2, hi = split + 34 > 100 ? 100 : split + 34;
+    const int slots = 3 * bpb;
+
+    Rng mr = stream(seed, L_RIGHT, (uint64_t)pl.material, 5000);
+    int centre = split + 14 + mr.range(-4, 6);
+    int prev = centre;
+    const double pNote = (0.4 + 3.0 * d) / 12.0;
+
+    for (int b = 0; b < pl.bars && b < 8; ++b) {
+        const double barStart = pl.start + (double)(b * bpb);
+        const double room = pl.end() - barStart;
+        Rng rng = barStream(seed, pl, b, 5100);
+        const double uBar = rng.uniform(), uBass = rng.uniform(), uOver = rng.uniform();
+        const double jBass = rng.uniform(), jOver = rng.uniform(), overDraw = rng.uniform();
+        const Chord& c = chordAt(chords, barStart);
+        const bool lastBar = b == pl.bars - 1;
+
+        if (left) {
+            const bool fresh = b == 0 || c.on >= barStart - 1e-9;
+            int bass = nearestPitch(root + c.semis[0], 40 + registerShift(p), 28, split - 8);
+            if (fresh || lastBar || uBass < 0.3 + 0.5 * d) {
+                double dur = lastBar ? (double)bpb - (pl.closing ? 0.0 : 1.0) : std::min(room, 2.0 * bpb);
+                put(out, barStart + (lastBar ? 0.0 : 0.1 * jBass), dur, bass, HAND_LEFT, ROLE_BASS);
+            }
+            if (!lastBar && uOver < 0.15 + 0.7 * d) {
+                // The fifth above the bass, or the third an octave further up.
+                int over = bass + floorMod(root + c.semis[2] - bass, 12);
+                int tenth = bass + 12 + floorMod(root + c.semis[1] - bass, 12);
+                if (overDraw < 0.4 && tenth < split) over = tenth;
+                if (over >= split) over -= 12;
+                if (over != bass) put(out, barStart + 2.0 + 0.2 * jOver, 2.0, over, HAND_LEFT, ROLE_INNER);
+            }
+        }
+        if (!right) continue;
+
+        if (lastBar) {
+            // The phrase comes to rest on one note of its last chord.
+            Pool pool;
+            for (int q = lo; q <= centre + 5 && q <= hi; ++q)
+                if (isChordTone(c, q, root)) pool.add(q, 1.0 / (1.0 + std::abs(q - (centre - 3))));
+            int q = pool.draw(uBar, lo + 5);
+            put(out, barStart, pl.closing ? (double)bpb : (double)bpb - 1.0, q, HAND_RIGHT, ROLE_MELODY, 0, true);
+            continue;
+        }
+
+        for (int s = 0; s < slots; ++s) {
+            const double u = rng.uniform(), jit = rng.bipolar(), pitchDraw = rng.uniform();
+            const double durDraw = rng.uniform(), dyadDraw = rng.uniform();
+            // An empty bar: nothing of the right hand at all.
+            if (uBar < 0.3 * (1.0 - d)) continue;
+            if (u >= pNote) continue;
+            double t = barStart + (double)s / 3.0 + 0.1 * jit;
+            if (t < pl.start) t = pl.start;
+            const Chord& ch = chordAt(chords, t);
+            int ls[7];
+            localScale(ch, key, ls);
+            Pool pool;
+            for (int q = std::max(lo, centre - 12); q <= std::min(hi, centre + 12); ++q) {
+                double x = 0.0;
+                if (isChordTone(ch, q, root)) x = 3.0;
+                else
+                    for (int k = 0; k < 7; ++k)
+                        if (k != pentA && k != pentB && floorMod(q - root, 12) == ls[k]) x = 1.0;
+                int far = std::abs(q - prev);
+                x *= far == 0 ? 0.1 : (far >= 5 ? 2.0 : 0.5);
+                pool.add(q, x);
+            }
+            int q = pool.draw(pitchDraw, prev);
+            double dur = 2.0 + 4.0 * durDraw;
+            if (t + dur > pl.end()) dur = pl.end() - t;
+            if (dur < 0.5) dur = 0.5;
+            put(out, t, dur, q, HAND_RIGHT, ROLE_MELODY);
+            if (dyadDraw < 0.2) {
+                // A fifth above when the mode has it there, else the octave.
+                int q2 = inScale(q + 7, ls, root) ? q + 7 : q + 12;
+                if (q2 > hi) q2 = q - 12 >= lo ? q - 12 : q + 12;
+                put(out, t, dur, q2, HAND_RIGHT, ROLE_FILL);
+            }
+            prev = q;
+            centre += (int)((pitchDraw - 0.5) * 6.0);
+            if (centre < split + 9) centre = split + 9;
+            if (centre > split + 24) centre = split + 24;
+        }
+    }
+}
+
 // The styles written for both hands at once.
 inline void generateOwn(const PhrasePlan& pl, const Params& p, const Writing& w,
                         const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
-    (void)pl;
-    (void)p;
-    (void)w;
-    (void)chords;
-    (void)seed;
-    (void)out;
+    if (w.gen == WG_DRIFT) generateDrift(pl, p, w, chords, seed, out);
 }
 
 } // namespace lusor

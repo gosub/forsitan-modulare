@@ -859,6 +859,10 @@ struct StyleNumbers {
     double five;       // share of melody notes on five notes of the mode
     double pedal;      // share of left-hand bass time on the tonic
     double walk;       // share of left-hand notes that are lone quarter notes
+    double rhLen;      // mean written length of a right-hand note, beats
+    double grid;       // share of note onsets on a sixteenth of a beat
+    double wide;       // mean distance between one right-hand melody note and the next, semitones
+    double rate;       // notes a beat
     double octaves;    // share of the left hand's strokes that are a bare octave
     double leap;       // mean distance between the lowest notes of the left hand's successive strokes, semitones
     int pcs;           // pitch classes used
@@ -871,6 +875,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     double fourths = 0, gaps = 0, par = 0, moves = 0;
     double rep = 0, grams = 0, five = 0;
     double pedal = 0, bassT = 0, walk = 0, lhN = 0, leap = 0, strokes = 0, octs = 0, lhStrokes = 0;
+    double rhLen = 0, rhN = 0, onGrid = 0, allN = 0, wide = 0, wideN = 0, beats = 0;
     bool pcs[12] = {false};
     for (int s = 1; s <= kSeeds; ++s) {
         Params p;
@@ -904,6 +909,25 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
                     double g = q.on - std::floor(q.nominal);
                     sw += g / (1.0 - g);
                     ++swN;
+                }
+            }
+            beats += ph[i].plan.length();
+            int lastMel = -1;
+            for (size_t k = 0; k < ph[i].score.size(); ++k) {
+                const Note& n = ph[i].score[k];
+                ++allN;
+                double g = n.on * 4.0;
+                if (std::fabs(g - std::floor(g + 0.5)) < 1e-6) ++onGrid;
+                if (n.hand == HAND_RIGHT) {
+                    rhLen += n.dur;
+                    ++rhN;
+                }
+                if (n.hand == HAND_RIGHT && n.role == ROLE_MELODY) {
+                    if (lastMel >= 0) {
+                        wide += std::abs(n.pitch - lastMel);
+                        ++wideN;
+                    }
+                    lastMel = n.pitch;
                 }
             }
             // the left hand's chords, in time order
@@ -995,6 +1019,10 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     r.pedal = bassT > 0 ? pedal / bassT : 0;
     r.walk = lhN > 0 ? walk / lhN : 0;
     r.leap = strokes > 0 ? leap / strokes : 0;
+    r.rhLen = rhN > 0 ? rhLen / rhN : 0;
+    r.grid = allN > 0 ? onGrid / allN : 0;
+    r.wide = wideN > 0 ? wide / wideN : 0;
+    r.rate = beats > 0 ? allN / beats : 0;
     r.octaves = lhStrokes > 0 ? octs / lhStrokes : 0;
     r.pcs = 0;
     for (int i = 0; i < 12; ++i)
@@ -1040,6 +1068,16 @@ static void measureStyles() {
 
     // ---- the second set
     const int stride = writingByName("stride");
+    printf("  %-10s %6s %6s %6s %6s\n", "", "notes", "RH len", "on the", "RH");
+    printf("  %-10s %6s %6s %6s %6s\n", "", "a beat", "beats", "grid", "leap");
+    for (int wi = 0; wi < kWritingCount; ++wi)
+        printf("  %-10s %6.2f %6.2f %5.0f%% %6.1f\n", kWritings[wi].name, n[wi].rate, n[wi].rhLen,
+               100 * n[wi].grid, n[wi].wide);
+    const int drift = writingByName("drift");
+    ok = n[drift].rhLen >= 2.5 && n[drift].grid <= 0.3 && n[drift].rate <= 0.8;
+    for (int wi = 0; wi < kWritingCount; ++wi)
+        if (wi != drift && (n[wi].grid < 0.95 || n[wi].rate <= n[drift].rate)) ok = false;
+    check(ok, "drift: notes of 2.5 beats or more, 0.8 or fewer a beat (the fewest of any style), 30% or fewer on the grid where every other style has 95% or more");
     const int song = writingByName("song");
     ok = std::fabs(n[song].rhythm - 4.0) < 0.2 && n[song].octaves >= 0.5 && n[song].repeat >= 0.6;
     for (int wi = 0; wi < kWritingCount; ++wi)

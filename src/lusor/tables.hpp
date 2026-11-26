@@ -598,7 +598,7 @@ const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 // Who writes the notes of a style. Most are a left-hand figure and a melody
 // (left.hpp, right.hpp); the others have a generator of their own (own.hpp),
 // for the right hand or for both.
-enum WritingGen { WG_NONE = 0, WG_SONG };
+enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT };
 
 // How the phrases of a style are grouped and how its harmony is planned.
 //   FORM_PERIODS  periods of two phrases, each aimed at a cadence
@@ -757,6 +757,15 @@ const Writing kWritings[] = {
      {1, .4f, .6f, .4f, .2f, .6f}, {0, 1, 1},
      &kSongHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, true, 0, 0, 0, 0, false, 0,
      WG_SONG, FORM_LOOP, 0},
+    // No pulse to speak of: a few long notes far apart, a low note under
+    // them when the chord changes, bars of nothing, the pedal down. Soft.
+    // Minor is the natural minor.
+    {"drift", 4, 1, {0, 0, 0, 0}, 0, 0,
+     {0},
+     0, 0, 0, 1, 0, 1,
+     {1, 0, 0, 0, 1, 0}, {.2f, 1, 1},
+     &kPatternHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0,
+     WG_DRIFT, FORM_PERIODS, -8},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 
