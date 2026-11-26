@@ -455,3 +455,81 @@ heard, melody notes on five notes of the mode, a tonic pedal, a walking
 bass; and outside STRICT, the share of substitutes, altered dominants,
 out-of-mode chords and blue notes. Whether any of it sounds like the music
 it is named for is the audition's question.
+
+## 13. The module as built
+
+Steps 2 and most of 3 of the build order: `src/lusor.cpp`, 14HP. Where it
+departs from the sections above, this section is what was built.
+
+### 13.1 Worker, blocks, scheduler
+
+The worker thread is started in the module's constructor (not from
+`process()`, and not with `imber_worker::startDetached`, which exists for
+threads that must be started from the audio thread). It writes each phrase
+into one of twelve preallocated blocks: the notes as played, sorted by time,
+and the pedal changes. Two single-writer, single-reader queues carry block
+numbers to the scheduler and back. The audio thread never allocates, frees
+or locks; `test/smoke_lusor` counts its allocations.
+
+The worker keeps the phrase under the playhead and, from one bar before it
+ends, the next. Not earlier: the later a phrase is planned, the sooner a
+change of style or phrase length is heard.
+
+### 13.2 How soon a control is heard
+
+Section 3 has the engine a bar or two ahead; as built it works a phrase at
+a time (the cadence is planned first and the time map needs both ends), and
+a phrase can be eight bars. Waiting that long for a knob was not acceptable,
+and writing a bar at a time would have given up the planned cadence. So:
+
+- when a control moves, the worker writes the current phrase **again from
+  the same plan** (same length, cadence, texture and style of writing, the
+  chords drawn from the same streams) and the scheduler changes over at the
+  **next bar line**: notes written before it come from the old version, the
+  rest from the new. The pedal is set to where the new version has it;
+- what the plan fixes waits for the **next phrase**: the style of writing
+  (it can change the metre), PHRASE LENGTH, and the texture ENERGY leans
+  towards. A new style drops the period's pending second phrase, so it does
+  not wait for the period to end.
+
+The tempo is not a reason to rewrite: the rules that read it (melody lead,
+jitter, the pedal change, all stated in milliseconds) take the tempo of the
+moment the phrase was last written.
+
+### 13.3 The clock
+
+The scheduler only keeps the position in beats; every time in a block is
+already in beats, bent by the phrase's time map. With CLOCK patched each
+pulse sets the position to its place on the pulse grid, and between pulses
+the position runs at the mean of the last eight intervals but never as far
+as the next pulse. So phrase boundaries and cadence downbeats fall on their
+pulse to the sample (7.2), a faster clock makes the position jump forward at
+the pulse, and a slower one makes it wait. Section 7.3's retiming needs
+nothing more: nothing is scheduled in seconds.
+
+No pulse for two intervals and a twentieth of a second is a stopped clock:
+every gate and the pedal go low, and the pause is not counted as a tempo
+when the clock returns. A pulled cable hands over to TEMPO at the same
+position; a cable patched with no clock running is silence until its first
+pulse.
+
+### 13.4 Channels
+
+V/OCT, GATE and VEL always carry the menu's channel count (16 by default).
+A note's pitch and velocity are set one sample before its gate. A new note
+takes the free channel that has been silent longest; with none free, the
+note that has been down longest gives way. The same key struck again goes to
+the channel that holds it, after a millisecond with the gate low (7.4); any
+channel whose gate was high within the last millisecond waits that long too.
+
+### 13.5 The panel, and what is not on it
+
+Stepped knobs for the style of writing, the performance style and the root,
+with a display that names them; switches for scale and key mode; the nine
+behaviour knobs and TEMPO; SEED as a trimmer; RUN and RESET with jacks;
+CLOCK; ROOT in. CV jacks for DENSITY, ENERGY, VARIATION and REGISTER only.
+
+Left off, to keep it at 14HP: CV for the other five behaviour controls, the
+separate outputs for each hand (six jacks), CHORD in and out, ACTIVITY, a
+SCALE input, and half pedalling (SUSTAIN is a gate). The engine side of
+CHORD in is not written either.
