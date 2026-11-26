@@ -121,6 +121,7 @@ struct TimeMap {
     double ritard;
     double tail;     // slowing inside the cadence bar
     bool closing;    // the piece ends here: the last bar need not come back
+    double swing;    // where the off-beat eighth is played, as a fraction of the beat; 0 = as written
 };
 
 struct Phrase {

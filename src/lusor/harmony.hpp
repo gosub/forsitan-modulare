@@ -91,6 +91,15 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
             fixed[k] = true;
         }
     }
+    // A harmony that always prepares its dominant (ii before V) gets that
+    // chord in the place before it, when the phrase has the room.
+    if (h.predominant >= 0) {
+        int at = pl.cadence == CAD_HALF ? N - U - 1 : N - 2 * U + U / 2 - 1;
+        if (at >= 1 && !fixed[at]) {
+            ids[at] = h.predominant;
+            fixed[at] = true;
+        }
+    }
     // The turnaround: the phrase has landed, and the second half of its last
     // bar already leads into the next one. Not at the end of the piece, and
     // not after a half cadence, which is on the dominant as it is.
@@ -104,6 +113,11 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
         ids[0] = (pl.offTonic && o >= 0) ? h.offTonic[o] : h.tonic;
         fixed[0] = true;
     }
+
+    // One chord a bar and two bars: the opening would stand right before the
+    // chord the cadence lands on. If they are the same chord nothing would
+    // move at all, so the phrase opens on the chord that leads there.
+    if (N - U - 1 == 0 && ids[0] == last) ids[0] = h.fallback != last ? h.fallback : h.dominant;
 
     for (int k = 1; k < N; ++k) {
         if (fixed[k]) continue;

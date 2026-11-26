@@ -25,11 +25,84 @@
 #include "score.hpp"
 #include "tables.hpp"
 
+#include "left.hpp"
+
 #include <cmath>
 #include <cstdlib>
 #include <vector>
 
 namespace lusor {
+
+// The right hand of the pattern style: not a melody but a cell, a handful of
+// notes above the chord's root drawn once for the whole piece, repeated
+// without a break. The process is additive: the cell is played three notes
+// long, then four, five, six, five, four and round again, two bars at each
+// length, and starts over on the bar line whenever its length changes. At
+// three, five and six notes it does not fit the bar, so it shifts against
+// the beat and against the left hand's own cell. The cell does not follow
+// the chords: it stays on the same notes of the mode while the left hand
+// changes the harmony under it, which recolours it. One note of the cell may
+// be a rest (never one of the first three, so the shortest cell is whole).
+// The piece's last bar is one held tonic.
+inline void generateRightPattern(const PhrasePlan& pl, const Params& p, const Writing& w,
+                                 const std::vector<Chord>& chords, uint64_t seed,
+                                 std::vector<Note>& out) {
+    const int* key = keyScale(w, p);
+    const int root = p.root;
+    const int bpb = pl.beatsPerBar;
+    const int split = handSplit(p);
+    const int lo = split + 2, hi = split + 27;
+    const double step = patternStep(p, HAND_RIGHT);
+
+    // The cell: steps of the mode above the tonic. Thirds and fifths most,
+    // the notes between less.
+    Rng cr = stream(seed, L_RIGHT, 7777, 0);
+    static const int offs[7] = {2, 4, 7, 1, 3, 5, 6};
+    static const double offW[7] = {3, 3, 0.8, 1.5, 1, 0.8, 0.2};
+    int cell[6];
+    cell[0] = 0;
+    int restAt = cr.chance(0.5) ? cr.range(3, 5) : -1;
+    for (int i = 1; i < 6; ++i) {
+        double cw[7];
+        for (int k = 0; k < 7; ++k) cw[k] = offs[k] == cell[i - 1] ? 0.0 : offW[k];
+        int k = cr.pick(cw, 7, 1.0);
+        cell[i] = offs[k < 0 ? 0 : k];
+    }
+
+    static const int lengths[6] = {3, 4, 5, 6, 5, 4};
+    for (int b = 0; b < pl.bars; ++b) {
+        const double barStart = pl.start + (double)(b * bpb);
+        if (pl.closing && b == pl.bars - 1) {
+            int d = 35;
+            while (degreeToPitch(d, key, root) < split + 7) d += 7;
+            Note nt = {barStart, (double)bpb, degreeToPitch(d, key, root), HAND_RIGHT, ROLE_MELODY, true};
+            out.push_back(nt);
+            continue;
+        }
+        const long absBar = (long)(barStart / bpb + 0.5);
+        const long seg = absBar / 2;
+        const int len = lengths[seg % 6];
+        const long segStart = (long)((double)(seg * 2 * bpb) / step + 0.5);
+        const int count = (int)((double)bpb / step + 0.5);
+        for (int s = 0; s < count; ++s) {
+            const double t = barStart + s * step;
+            const long g = (long)(t / step + 0.5) - segStart;
+            const int at = (int)(g % len);
+            if (at == restAt) continue;
+            // Over a chord from outside the mode the cell takes that chord's
+            // altered notes, as a melody would.
+            const Chord& ch = chordAt(chords, t);
+            int ls[7];
+            localScale(ch, key, ls);
+            int d = 28;
+            while (degreeToPitch(d, key, root) < lo + 3) d += 7;
+            int q = degreeToPitch(d + cell[at], ls, root);
+            while (q > hi) q -= 12;
+            Note nt = {t, step, q, HAND_RIGHT, ROLE_MELODY, false};
+            out.push_back(nt);
+        }
+    }
+}
 
 struct BarRhythm {
     int n;
@@ -136,6 +209,8 @@ struct MelodyCtx {
     bool aim;           // the next note is the cadence note
     int aimDeg;
     bool repeats;       // a texture that likes a repeated note
+    double pent;        // how much the two degrees outside the pentatonic are thinned
+    int pentA, pentB;   // which two
 };
 
 // Can a note outside the chord be left by step onto a note of the chord the
@@ -163,6 +238,10 @@ inline double degreeWeight(const MelodyCtx& c, int d, double& taste) {
     if (ad > 7) return 0.0;
     taste = prior[ad];
     if (ad == 0 && c.repeats) taste *= 3.0;
+    if (c.pent > 0.0) {
+        int cls = floorMod(d, 7);
+        if (cls == c.pentA || cls == c.pentB) taste *= 1.0 - 0.9 * c.pent;
+    }
     double x = 1.0;
 
     // After a leap, a step back into the gap; not another leap the same way.
@@ -228,6 +307,10 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
                           std::vector<Note>& out) {
     // BALANCE all the way left: this hand rests.
     if (p.balance < 0.08f) return;
+    if (w.pattern) {
+        generateRightPattern(pl, p, w, chords, seed, out);
+        return;
+    }
 
     const int* key = keyScale(w, p);
     const int root = p.root;
@@ -279,10 +362,17 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
         for (int d = s0 - 5; d <= s0 + 4 && n < 12; ++d) {
             int cls = floorMod(d, 7);
             bool ok;
-            if (pl.cadence == CAD_HALF) ok = cls == 1 || cls == 4 || cls == 6;
+            int q = degreeToPitch(d, key, root);
+            if (w.harmony) {
+                // A style with its own harmony: a note of whatever chord its
+                // cadence lands on, the tonic when a period closes on one
+                // that has it.
+                const Chord& fin = chordAt(chords, pl.cadenceBeat());
+                ok = isChordTone(fin, q, root);
+                if (pl.cadence == CAD_AUTHENTIC && pl.lastOfPeriod && chordHasPc(fin, 0)) ok = cls == 0;
+            } else if (pl.cadence == CAD_HALF) ok = cls == 1 || cls == 4 || cls == 6;
             else if (pl.cadence == CAD_AUTHENTIC && pl.lastOfPeriod) ok = cls == 0;
             else ok = cls == 0 || cls == 2;
-            int q = degreeToPitch(d, key, root);
             if (!ok || q < lo || q > hi) continue;
             cd[n] = d;
             cw[n] = std::exp(-0.5 * std::abs((double)d - (double)(s0 - 1)));
@@ -322,6 +412,11 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
     c.lo = lo;
     c.hi = hi;
     c.repeats = pl.texture == TEX_REPETITION;
+    // Five notes of the mode: without its fourth and seventh when its third
+    // is major, without its second and sixth when it is minor.
+    c.pent = w.pent;
+    c.pentA = key[2] == 4 ? 3 : 1;
+    c.pentB = key[2] == 4 ? 6 : 5;
 
     const double total = pl.length();
     // The line has fallen to the cadence note by the cadence bar; in a
@@ -452,6 +547,43 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
                 }
             }
         }
+    }
+
+    // Anticipation: a note due on a beat comes an eighth early and is held
+    // over it, taking the eighth from the note before. The written layer's
+    // half of syncopation (the other half, swing, is in the time map). These
+    // draws are a stream of their own, so a style without anticipation
+    // draws the same melody as it always did.
+    Rng sync = stream(seed, L_RIGHT, own, 555);
+    for (size_t i = 1; i < mel.size(); ++i) {
+        double a = sync.uniform();
+        if (w.anticipate <= 0.f) continue;
+        Mel& m = mel[i];
+        Mel& before = mel[i - 1];
+        double pos = std::fmod(m.on - pl.start, (double)bpb);
+        bool onBeat = std::fabs(pos - std::floor(pos + 0.5)) < 1e-6;
+        if (!onBeat) continue;
+        bool strong = pos < 1e-6 || (bpb == 4 && std::fabs(pos - 2.0) < 1e-6);
+        bool joined = m.on - (before.on + before.dur) < 1e-6;
+        if (joined && before.dur < 1.0 - 1e-6) continue;
+        if (a >= w.anticipate * (strong ? 1.0 : 0.5)) continue;
+        m.on -= 0.5;
+        m.dur += 0.5;
+        if (joined) before.dur -= 0.5;
+    }
+
+    // Blue notes: a passing major third, fifth or major seventh of the key
+    // played a semitone flat. A colour, so not in STRICT.
+    double blueP = p.keyMode == KEY_STRICT ? 0.0
+                   : w.blue * (p.keyMode == KEY_HARMONIC ? 0.6 : 1.0) * (0.3 + 0.7 * clamp01(p.chromaticism));
+    for (size_t i = 0; i < mel.size(); ++i) {
+        double a = sync.uniform();
+        if (blueP <= 0.0 || a >= blueP) continue;
+        Mel& m = mel[i];
+        int pc = floorMod(m.pitch - root, 12);
+        if (pc != 4 && pc != 7 && pc != 11) continue;
+        if (m.dur > 1.0 || isChordTone(chordAt(chords, m.on), m.pitch, root)) continue;
+        if (m.pitch - 1 >= lo) m.pitch -= 1;
     }
 
     // Chromatic passing notes: between two notes a whole tone apart, the

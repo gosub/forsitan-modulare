@@ -131,6 +131,7 @@ struct Harmony {
     int extraCount;
     StackExtra extras[4];
     const char* prefix;       // H_STACK chord names: prefix and degree
+    int predominant;          // the chord always put before the dominant; -1 = whatever leads there
 };
 
 const Harmony kClassicalHarmony = {
@@ -139,7 +140,7 @@ const Harmony kClassicalHarmony = {
     {C_VI, C_IV, C_II}, 0.12f, 4,
     (1u << C_I) | (1u << C_II) | (1u << C_IV) | (1u << C_V),
     (1u << C_VII) | (1u << C_FLAT_II),
-    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, ""
+    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, "", -1
 };
 
 // Jazz: sevenths and ninths on every degree, the motion of falling fifths
@@ -198,7 +199,7 @@ const Harmony kJazzHarmony = {
     J_I, J_V, J_V, J_VI, J_V, J_II, true,
     {J_II, J_VI, J_IV}, 0.1f, 4,
     0, 0,
-    J_V, {J_SUB_V, J_V_ALT}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, ""
+    J_V, {J_SUB_V, J_V_ALT}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, "", J_II
 };
 
 // Minimal: a handful of chords that share notes with their neighbours, each
@@ -232,9 +233,9 @@ const float kPatternTrans[P_COUNT][P_COUNT] = {
 const Harmony kPatternHarmony = {
     H_TABLE, P_COUNT, kPatternChords, &kPatternTrans[0][0],
     P_I, P_V, P_V, P_VI, P_IV, P_IV, false,
-    {P_VI, P_IV, P_III}, 0.7f, 2,
+    {P_VI, P_III, P_II}, 0.7f, 2,
     0, 0,
-    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, ""
+    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, "", -1
 };
 
 // Modal: chords of stacked fourths on the degrees of one mode, moving by
@@ -244,24 +245,25 @@ const Harmony kPatternHarmony = {
 const Harmony kQuartalHarmony = {
     H_STACK, 9, 0, 0,
     0, 6, 6, 5, 3, 1, true,
-    {3, 4, 1}, 0.7f, 2,
+    {4, 2, 1}, 0.7f, 2,
     0, 0,
     -1, {-1, -1}, 0.65f, 3, 4, 2,
-    {{0, 1, 0, {0, 0, 0, 0, 0}}, {0, -1, 0, {0, 0, 0, 0, 0}}}, "Q"
+    {{0, 1, 0, {0, 0, 0, 0, 0}}, {0, -1, 0, {0, 0, 0, 0, 0}}}, "Q", -1
 };
 
 // Planing: ninth chords on the degrees of one mode, the same shape sliding
 // by step. Outside STRICT the tonic's shape also appears a tone below, a
 // minor third above and a major third below (exact parallels, out of the
-// mode), and so does a whole-tone chord.
+// mode), and so does a whole-tone chord. No pedal point here: the shape is
+// a tenth wide and would have to break to sit over a held bass.
 const Harmony kPlaningHarmony = {
     H_STACK, 11, 0, 0,
     0, 6, 6, 5, 4, 1, true,
     {3, 5, 1}, 0.25f, 2,
     0, 0,
-    -1, {-1, -1}, 0.2f, 2, 5, 4,
+    -1, {-1, -1}, 0, 2, 5, 4,
     {{0, -2, 0, {0, 0, 0, 0, 0}}, {0, 3, 0, {0, 0, 0, 0, 0}}, {0, -4, 0, {0, 0, 0, 0, 0}},
-     {0, 0, 5, {2, 6, 10, 0, 4}}}, "P"
+     {0, 0, 5, {2, 6, 10, 0, 4}}}, "P", -1
 };
 
 // The spelling of chord `id`, in the scale the style and SCALE put in force.
@@ -441,7 +443,7 @@ const Figure kFigures[F_COUNT] = {
     // ---- modal
     {"pedal and fourths", 4, 3,
      {{0, 4, FB}, {1, 1.5f, FM | FT | FX}, {2.5f, 1.5f, FM | FT | FX}},
-     {1, .4f, 1, .6f, .5f, .8f}, true, GEN_NONE, false},
+     {1, .4f, 1, .6f, .5f, .8f}, true, GEN_NONE, true},
     {"fourths arpeggio", 4, 8,
      {{0, .5f, FB}, {.5f, .5f, FM}, {1, .5f, FT}, {1.5f, .5f, FX},
       {2, .5f, FT}, {2.5f, .5f, FM}, {3, .5f, FT}, {3.5f, .5f, FX}},
@@ -458,7 +460,7 @@ const Figure kFigures[F_COUNT] = {
      {1, 1, 0, 0, 0, .6f}, true, GEN_NONE, true},
     {"parallel chords", 4, 2,
      {{0, 2, FB | FT | FX | FM8}, {2, 2, FB | FT | FX | FM8}},
-     {.6f, 0, 1, .3f, .5f, 1}, true, GEN_NONE, false},
+     {.6f, 0, 1, .3f, .5f, 1}, true, GEN_NONE, true},
     {"slow wash", 4, 4,
      {{0, 1, FB}, {1, 1, FV}, {2, 1, FX}, {3, 1, FM8}},
      {.8f, .8f, .2f, 0, 1, 0}, true, GEN_NONE, true},
@@ -554,6 +556,12 @@ struct Writing {
     int voicing;            // Voicing kind for the left hand
     bool parallel;          // upper tones in fixed order: the shape slides, nothing is led
     bool figureThroughCadence;  // the figure runs on through the cadence bar
+    float swing;            // where the off-beat eighth falls in the beat: 0 = straight
+                            // (the same as 0.5), 0.667 = triplet swing
+    float anticipate;       // chance a melody note due on a beat comes an eighth early
+    float blue;             // chance a passing third, fifth or seventh is flattened (not in STRICT)
+    float pent;             // how far the melody keeps to five notes of the mode
+    bool pattern;           // the right hand is a repeating cell, not a melody (pattern.hpp)
 };
 
 inline const Harmony& harmonyOf(const Writing& w) {
@@ -575,22 +583,74 @@ const Writing kWritings[] = {
     {"chorale", 4, 4, {0, 1, 2, 3}, .3f, .35f,
      {0, 0, 0, .3f, .2f, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0},
      .3f, 0, 0, .85f, 1, .4f,
-     {1, 0, 1, 0, .2f, .5f}, {.6f, 1, .3f}},
+     {1, 0, 1, 0, .2f, .5f}, {.6f, 1, .3f},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
     // A tune over a broken-chord bass, two chords a bar at most.
     {"sonatina", 4, 2, {0, 2, 0, 0}, .7f, .25f,
      {1, .3f, .6f, .3f, .15f, 0, 0, 0, .1f, .3f, .3f, .4f, 0, 0, 0, 0, 0},
      .8f, .7f, .6f, 1.25f, .1f, .3f,
-     {1, .4f, .3f, .5f, .3f, .6f}, {.5f, 1, .5f}},
+     {1, .4f, .3f, .5f, .3f, .6f}, {.5f, 1, .5f},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
     // A slow tune over wide rolled chords held by the pedal.
     {"nocturne", 4, 2, {0, 2, 0, 0}, .85f, .15f,
      {0, 0, 0, 0, .2f, .1f, 1, 1, .15f, 0, 0, .5f, 0, 0, 0, 0, 0},
      1, .3f, .4f, .9f, .15f, 1,
-     {1, 1, .2f, .1f, .4f, .5f}, {.2f, 1, 1}},
+     {1, 1, .2f, .1f, .4f, .5f}, {.2f, 1, 1},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
     // Three in a bar: a bass, then the chord twice.
     {"waltz", 3, 2, {0, 2, 0, 0}, .92f, .15f,
      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .6f, .4f, .2f},
      .8f, .2f, .3f, 1.1f, .2f, .8f,
-     {1, .5f, .3f, .2f, .3f, .6f}, {.3f, 1, .8f}},
+     {1, .5f, .3f, .2f, .3f, .6f}, {.3f, 1, .8f},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
+    // ---- with a harmony of their own
+    // figW, in the order of FigureId: the first seventeen are the figures of
+    // the styles above, then root and shell, shells, comping, root and
+    // comping, walking bass, two-feel, pedal and fourths, fourths arpeggio,
+    // slow fourths, open wash, parallel chords, slow wash, pattern.
+    //
+    // A slow jazz tune: ninth chords in falling fifths, root then shell in
+    // the left hand, a light swing, notes arriving early, the pedal down.
+    {"ballad", 4, 2, {0, 2, 0, 0}, .5f, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      1, .6f, 0, .2f, 0, .3f, 0, 0, 0, 0, 0, 0, 0},
+     1, .4f, .8f, .85f, .35f, .9f,
+     {1, .3f, .6f, 0, .4f, .4f}, {.2f, 1, .8f},
+     &kJazzHarmony, {MODE_DEFAULT, MODE_DEFAULT}, VOICE_SHELL, false, true, .56f, .3f, .5f, 0, false},
+    // Medium swing: the same harmony moving faster, a walking bass or
+    // rootless comping, triplet swing, more anticipation, no pedal.
+    {"swing", 4, 2, {0, 2, 0, 0}, .3f, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, .2f, .7f, .6f, 1, .4f, 0, 0, 0, 0, 0, 0, 0},
+     .6f, .5f, 1.2f, 1.35f, .25f, 0,
+     {1, 0, .5f, .4f, .2f, .6f}, {.3f, 1, .6f},
+     &kJazzHarmony, {MODE_DEFAULT, MODE_DEFAULT}, VOICE_SHELL, false, true, .645f, .65f, .7f, 0, false},
+    // One mode for bars at a time: chords of fourths sliding by step, often
+    // over a tonic pedal. Major is the mixolydian mode, minor the dorian.
+    {"modal", 4, 1, {0, 0, 0, 0}, 0, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 1, .6f, .5f, 0, 0, 0, 0},
+     .8f, .3f, .8f, .95f, .3f, .7f,
+     {1, .6f, .6f, .3f, .5f, .5f}, {.2f, 1, 1},
+     &kQuartalHarmony, {MODE_MIXOLYDIAN, MODE_DORIAN}, VOICE_STACK, true, false, 0, .15f, 0, .4f, false},
+    // A cell in each hand, repeated; the right one grows and shrinks by a
+    // note, the chords change every few bars and never cadence. Minor is the
+    // natural minor.
+    {"minimal", 4, 1, {0, 0, 0, 0}, 0, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+     0, 0, 0, 1, 0, .5f,
+     {1, 0, 0, 0, 0, 0}, {0, 1, 1},
+     &kPatternHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, true, 0, 0, 0, 0, true},
+    // Ninth chords sliding in parallel under a five-note tune, spread wide
+    // and held by the pedal. Major is the lydian mode, minor the natural
+    // minor.
+    {"impression", 4, 2, {0, 2, 0, 0}, .6f, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .7f, .5f, 0},
+     1, .3f, .6f, .85f, .4f, 1,
+     {1, 1, .7f, 0, .5f, .4f}, {.2f, 1, 1},
+     &kPlaningHarmony, {MODE_LYDIAN, MODE_AEOLIAN}, VOICE_SHELL, true, false, 0, .1f, 0, 1, false},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 

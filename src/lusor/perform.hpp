@@ -40,8 +40,19 @@ const double kRepeatGap = 0.02;
 // does, so nothing is still down when the next phrase strikes the same key.
 const double kPhraseGap = 0.07;
 
+// Swing: every beat is bent so that its midpoint, where the off-beat eighth
+// is written, is played later. The beats themselves do not move, so the
+// anchors of the time map (all on bar lines) are untouched and the phrase
+// still meets the clock where it must.
+inline double swingBeat(double t, double s) {
+    double whole = std::floor(t);
+    double f = t - whole;
+    return whole + (f < 0.5 ? f * (s / 0.5) : s + (f - 0.5) * ((1.0 - s) / 0.5));
+}
+
 inline double warpBeat(const TimeMap& m, double t) {
     const double twoPi = 6.283185307179586;
+    if (m.swing > 0.0) t = swingBeat(t, m.swing);
     if (t <= m.start) return t;
     if (t < m.cadence) {
         double L = m.cadence - m.start;
@@ -57,8 +68,10 @@ inline double warpBeat(const TimeMap& m, double t) {
     return t + m.tail * L * v * (1.0 - v);
 }
 
-inline TimeMap makeTimeMap(const PhrasePlan& pl, const Params& p, const Performer& st) {
+inline TimeMap makeTimeMap(const PhrasePlan& pl, const Params& p, const Writing& w,
+                           const Performer& st) {
     TimeMap m;
+    m.swing = w.swing;
     m.start = pl.start;
     m.cadence = pl.cadenceBeat();
     m.end = pl.end();
@@ -98,7 +111,7 @@ struct PerformState {
 inline void perform(Phrase& ph, const Params& p, const Writing& w, const Performer& st,
                     bool figurePedal, uint64_t seed, PerformState& state) {
     const PhrasePlan& pl = ph.plan;
-    ph.map = makeTimeMap(pl, p, st);
+    ph.map = makeTimeMap(pl, p, w, st);
     ph.played.clear();
     ph.pedal.clear();
 
@@ -187,6 +200,8 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         bool onBeat = std::fabs(pos - std::floor(pos + 0.5)) < 1e-6;
         bool strong = pos < 1e-6 || (bpb == 4 && std::fabs(pos - 2.0) < 1e-6);
         v += st.accent * (0.5 + e) * (strong ? 5.0 : (onBeat ? 1.0 : -3.0));
+        // Swung eighths lean on the off-beat instead of away from it.
+        if (ph.map.swing > 0.0 && !onBeat) v += st.accent * (0.5 + e) * 5.0;
         // the hands: melody on top, the inner notes of the left hand at the bottom
         static const double roleLevel[4] = {8.0, -2.0, -5.0, -10.0};
         v += roleLevel[n.role];

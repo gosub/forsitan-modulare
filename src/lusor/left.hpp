@@ -45,7 +45,7 @@ struct Voicing {
 };
 
 inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& prev,
-                          const Writing& w, const int* mode) {
+                          const Writing& w, const int* mode, int ceiling) {
     Voicing v;
     v.valid = true;
 
@@ -62,6 +62,10 @@ inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& p
         }
     }
     v.bass = best;
+    // A shape that slides in parallel reaches a tenth and more above its
+    // bass: the bass gives way an octave rather than fold the top under.
+    if (w.parallel && w.voicing == VOICE_SHELL)
+        while (v.bass + 17 > ceiling && v.bass - 12 >= 28) v.bass -= 12;
 
     // The fifth: of the pedal when there is one, else the chord's own (in a
     // stack, the tone above the root), so it is always a note of the mode.
@@ -121,12 +125,19 @@ inline Voicing voiceChord(const Chord& c, int root, int centre, const Voicing& p
 
     if (w.parallel || w.voicing == VOICE_STACK) {
         // In order, from a fixed place: the shape moves as a block.
-        int x = c.pedal >= 0 ? centre + 7 : v.bass + 3;
+        int x = c.pedal >= 0 ? centre + 4 : v.bass + 3;
         while (floorMod(x, 12) != pcs[0]) ++x;
         int y = x + 1;
         while (floorMod(y, 12) != pcs[1]) ++y;
         int z = y + 1;
         while (floorMod(z, 12) != pcs[2]) ++z;
+        // The whole shape comes down an octave rather than lose its top to
+        // the right hand's side of the keyboard.
+        while (z >= ceiling && x - 12 > v.bass) {
+            x -= 12;
+            y -= 12;
+            z -= 12;
+        }
         v.mid = x;
         v.top = y;
         v.ext = z;
@@ -305,7 +316,7 @@ inline PatternCell leftPatternCell(uint64_t seed) {
     c.slot[0] = 0;
     int last = 0;
     for (int i = 1; i < 6; ++i) {
-        int s = rng.range(1, 3);        // 1 = fifth, 2 = middle, 3 = top
+        int s = rng.range(1, 3);        // 1 = middle, 2 = top, 3 = the bass an octave up
         if (s == last) s = 1 + (s % 3);
         c.slot[i] = s;
         last = s;
@@ -314,10 +325,11 @@ inline PatternCell leftPatternCell(uint64_t seed) {
 }
 
 // How long one note of the pattern is: DENSITY picks quarters, eighths or
-// sixteenths.
-inline double patternStep(const Params& p) {
+// sixteenths, and moves the right hand to the faster value before the left.
+inline double patternStep(const Params& p, int hand) {
     float d = clamp01(p.density);
-    return d < 0.2f ? 1.0 : (d < 0.8f ? 0.5 : 0.25);
+    if (hand == HAND_RIGHT) return d < 0.15f ? 1.0 : (d < 0.65f ? 0.5 : 0.25);
+    return d < 0.35f ? 1.0 : (d < 0.9f ? 0.5 : 0.25);
 }
 
 inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w,
@@ -355,9 +367,12 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
             // The cadence chord, held. The closing chord of the piece gets
             // the whole bar and an octave in the bass.
             const Chord& c = chordAt(chords, barStart);
-            v = voiceChord(c, p.root, centre, v, w, mode);
+            v = voiceChord(c, p.root, centre, v, w, mode, split);
             double dur = pl.closing ? (double)bpb : (double)bpb - 1.0;
             int pitches[5] = {v.bass, v.mid, v.top, v.bass - 12, v.ext};
+            // A style whose chords slide in parallel holds the same open
+            // shape it slides: root, seventh, ninth, tenth.
+            if (w.parallel && w.voicing == VOICE_SHELL) pitches[1] = v.mid + 12;
             int n = (heavy || pl.closing) ? 4 : 3;
             int used[5], nu = 0;
             for (int i = 0; i < 5; ++i) {
@@ -384,18 +399,18 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
         }
         if (fig.gen == GEN_PATTERN) {
             const PatternCell cell = leftPatternCell(seed);
-            const double step = patternStep(p);
+            const double step = patternStep(p, HAND_LEFT);
             const int count = (int)((double)bpb / step + 0.5);
             for (int s = 0; s < count; ++s) {
                 double t = barStart + s * step;
                 const Chord& c = chordAt(chords, t);
                 if (&c != voiced) {
-                    v = voiceChord(c, p.root, centre, v, w, mode);
+                    v = voiceChord(c, p.root, centre, v, w, mode, split);
                     voiced = &c;
                 }
                 long g = (long)(t / step + 0.5);
                 int slot = cell.slot[g % cell.n];
-                int q = slot == 0 ? v.bass : (slot == 1 ? v.fifth : (slot == 2 ? v.mid : v.top));
+                int q = slot == 0 ? v.bass : (slot == 1 ? v.mid : (slot == 2 ? v.top : v.bass + 12));
                 while (q >= split) q -= 12;
                 if (q < 28) q += 12;
                 Note nt = {t, step, q, HAND_LEFT, slot == 0 ? ROLE_BASS : ROLE_INNER, false};
@@ -411,7 +426,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
             // it leans into.
             const Chord& c = chordAt(chords, (stp.mask & FANT) ? t + 0.5 : t);
             if (&c != voiced) {
-                v = voiceChord(c, p.root, centre, v, w, mode);
+                v = voiceChord(c, p.root, centre, v, w, mode, split);
                 voiced = &c;
             }
             int mask = stp.mask;
