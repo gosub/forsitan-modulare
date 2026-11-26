@@ -322,6 +322,7 @@ int main(int argc, char** argv) {
 					double vel = 127 * std::log(v / kHammerVmin) / std::log(kHammerVmax / kHammerVmin);
 					Note n = renderNote(key, vel, 3, 0);
 					Piano q = pn;
+					q.sympathy = 0;   // the single-note renderer has no other strings to answer
 					q.noteOn(key, vel);
 					int len = 2 * 48000;
 					std::vector<float> l(len), r(len);
@@ -340,6 +341,16 @@ int main(int argc, char** argv) {
 					b.process(l, r); if (i >= 48000 - 2400 && i < 48000 + 2400) eb += l * l;
 				}
 				std::printf("key %3d: half a second after release %.0f dB under the held note, %d keys awake\n", key, 10 * std::log10(ea / (eb + 1e-30)), b.awake());
+			}
+			// 5. the instrument as the module loads it, against this one
+			{
+				Piano a = pn, b;
+				if (!loadPiano(b, "../res/fides", "grand", kFs)) { std::printf("loadPiano failed\n"); return 1; }
+				a.noteOn(55, 80); b.noteOn(55, 80);
+				std::vector<float> la(48000), lb(48000);
+				float r;
+				for (int i = 0; i < 48000; i++) { a.process(la[i], r); b.process(lb[i], r); }
+				std::printf("loaded from files against built here: %.0f dB\n", dbdiff(la, lb, 48000));
 			}
 			// 4. sympathetic resonance: a key held silently, another struck and
 			// let go after 0.3 s; what is left 0.7 to 1.2 s on, against the struck

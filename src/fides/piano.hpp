@@ -10,6 +10,7 @@
 #include <cmath>
 #include <complex>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "board.hpp"
@@ -214,6 +215,13 @@ struct Sympathy {
 		}
 	}
 
+	// Out of idle: every free key is live again (idle had dropped them all).
+	void wake() {
+		if (!idle) return;
+		idle = false;
+		for (Key& q : keys) q.live = q.open && !q.busy;
+	}
+
 	// A key's damper: down, its modes die at the damper's rate and take no drive.
 	void setOpen(int i, bool open, double damperSigma, double fs) {
 		Key& q = keys[i];
@@ -225,7 +233,7 @@ struct Sympathy {
 				for (int e = 0; e < 4; e++) r[e] = (float)std::exp(-damperSigma * ModalKey::damperShare(4 * b + e + 1, 0.2, 0.03) / fs);
 			q.pr[b] = q.pr0[b] * r; q.pi[b] = q.pi0[b] * r;
 		}
-		if (open) { q.live = true; idle = false; }
+		if (open) { q.live = true; wake(); }
 	}
 
 	// A struck key sounds by itself: its free-string stand-in is silenced meanwhile.
@@ -234,7 +242,7 @@ struct Sympathy {
 		if (q.busy == busy) return;
 		q.busy = busy;
 		if (busy) for (int b = 0; b < q.nb; b++) q.zr[b] = q.zi[b] = v4set(0);
-		else if (q.open) { q.live = true; idle = false; }
+		else if (q.open) { q.live = true; wake(); }
 	}
 
 	// One sample: the sounding strings' bridge force in, the free strings' out.
@@ -243,8 +251,7 @@ struct Sympathy {
 		if (ax > peakIn) peakIn = ax;
 		if (idle) {
 			if (ax <= 1e-5f * peakIn) return 0;
-			idle = false;
-			for (Key& q : keys) q.live = q.open && !q.busy;
+			wake();
 		}
 		const v4 xv = v4set(x);
 		v4 acc = v4set(0);
@@ -313,6 +320,7 @@ struct Piano {
 	bool pedal = false;
 	Sympathy symp;
 	double sympathy = 1;   // strength of the sympathetic resonance (1 = the bridge's own coupling, 0 = off)
+	float noiseGain = 1;   // on the knock and the hiss of the strikes to come
 
 	// A one-shot player: the knock (through its low-pass, with its rise) or the hiss.
 	struct Shot {
@@ -341,13 +349,16 @@ struct Piano {
 		for (int i = 0; i < kKeys; i++) {
 			kp[i] = prof.key(kLow + i);
 			keys[i].build(kp[i], fs);
+			keys[i].active = 0;   // built awake; an instrument at rest has every string asleep
 			for (int v = 0; v < kLayers; v++) pulse[(size_t)i * kLayers + v] = strike(kp[i], layerV[v], fs).force;
 		}
 		strikes.assign(kKeys, Strike());
 		down.assign(kKeys, 0); damped.assign(kKeys, 0);
-		symp.init(kp, keys, fs, sympathy);
+		symp.init(kp, keys, fs, 1.0);
 		// the instrument at rest: dampers down (the keys past the last damper are always free)
 		for (int i = 0; i < kKeys; i++) symp.setOpen(i, kLow + i > kLastDamper, damperLoss(kLow + i), fs);
+		// (the profile that owns the bridge table may not outlive this)
+		for (KeyParams& k : kp) k.bridgeCurve = nullptr;
 		for (int i = 0; i < kKeys; i++) setDamper(i, true);
 	}
 
@@ -389,7 +400,7 @@ struct Piano {
 			Shot& q = shots[nextShot]; nextShot = (nextShot + 1) % kShots;
 			q = Shot();
 			q.l = knock.l.data(); q.r = knock.r.data(); q.len = (int)knock.l.size();
-			q.g = (float)knockGain(kp[i], v);
+			q.g = noiseGain * (float)knockGain(kp[i], v);
 			const double fc = knockLowpassHz(kp[i]);
 			q.lp = fc > 0;
 			q.a = (float)(fc > 0 ? 1 - std::exp(-2 * M_PI * fc / fs) : 1.0);
@@ -399,7 +410,7 @@ struct Piano {
 			Shot& q = shots[nextShot]; nextShot = (nextShot + 1) % kShots;
 			q = Shot();
 			q.l = hiss.l.data(); q.r = hiss.r.data(); q.len = (int)hiss.l.size();
-			q.g = (float)(std::pow(10.0, kp[i].hissDb / 20) * vRef * std::pow(v / vRef, kHissExp));
+			q.g = noiseGain * (float)(std::pow(10.0, kp[i].hissDb / 20) * vRef * std::pow(v / vRef, kHissExp));
 		}
 	}
 
@@ -449,7 +460,7 @@ struct Piano {
 			bl += keys[i].outL; br += keys[i].outR;
 		}
 		if (sympathy > 0) {
-			const float y = symp.process(0.5f * (bl + br));
+			const float y = (float)sympathy * symp.process(0.5f * (bl + br));
 			bl += y; br += y;
 		}
 		float l = (float)kGain * convL.process(bl), r = (float)kGain * convR.process(br);
@@ -469,5 +480,35 @@ struct Piano {
 		outL = l; outR = r;
 	}
 };
+
+// An instrument from its files: <dir>/<name>.txt (the profile) and beside it
+// <name>_board.txt, and where present _bridge, _eq, _knock, _hiss. Slow (the
+// hammers of 88 keys are simulated): not for the audio thread.
+inline bool loadPiano(Piano& p, const std::string& dir, const std::string& name, double fs) {
+	const std::string base = dir + "/" + name;
+	Profile prof;
+	prof.loadBridge((base + "_bridge.txt").c_str());
+	if (!prof.load((base + ".txt").c_str())) return false;
+	prof.loadEq((base + "_eq.txt").c_str());
+	BoardParams bp;
+	FILE* f = std::fopen((base + "_board.txt").c_str(), "r");
+	if (!f) return false;
+	char line[256];
+	double hz, db;
+	while (std::fgets(line, sizeof line, f))
+		if (line[0] != '#' && std::sscanf(line, "%lf %lf", &hz, &db) == 2) bp.curve.push_back(std::make_pair(hz, db));
+	std::fclose(f);
+	const BoardIR board = synthBoard(bp, fs);
+	BoardParams kn;
+	BoardIR knock, hiss;
+	const bool hasKnock = loadKnock((base + "_knock.txt").c_str(), kn);
+	if (hasKnock) knock = synthBoard(kn, fs);
+	const bool hasHiss = synthHiss((base + "_hiss.txt").c_str(), fs, hiss);
+	p.init(prof, board, hasKnock ? &knock : nullptr, hasHiss ? &hiss : nullptr, fs);
+	// the first samples touch every buffer: do that here, not in the first block heard
+	float l, r;
+	for (int i = 0; i < 4096; i++) p.process(l, r);
+	return true;
+}
 
 } // namespace fides
