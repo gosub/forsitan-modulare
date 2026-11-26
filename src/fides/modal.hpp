@@ -334,22 +334,35 @@ public:
 		}
 	}
 
-	// The key's damper, down or up: with it down every pole's radius shrinks by
-	// the same extra loss (1/s). The open poles are kept aside to come back to.
+	// The key's damper, down or up. A damper is felt lying on a stretch of the
+	// string: it takes from a partial in proportion to how much that partial
+	// moves there, sin^2(n pi x) averaged over the felt (centre xd, half
+	// length xw, as fractions of the string). A partial with a node under the
+	// felt is left ringing: the harmonics heard after a key is let go.
+	// extraSigma (1/s) is the loss where the string moves most. The open
+	// poles are kept aside to come back to.
 	std::vector<Lane> open;
 	bool damperDown = false;
-	void setDamper(bool down, double extraSigma) {
+	static double damperShare(int n, double xd, double xw) {
+		const double u = 2 * n * xw;
+		const double sinc = u < 1e-9 ? 1.0 : std::sin(M_PI * u) / (M_PI * u);
+		return 0.5 - 0.5 * std::cos(2 * M_PI * n * xd) * sinc;
+	}
+	void setDamper(bool down, double extraSigma, double xd = 0.2, double xw = 0.03) {
 		if (down == damperDown) return;
 		if (open.empty()) {
 			open.resize(lanes.size());
 			for (size_t w = 0; w < lanes.size(); w++) { open[w].pr = lanes[w].pr; open[w].pi = lanes[w].pi; }
 		}
-		const float r = down ? (float)std::exp(-extraSigma / fs) : 1.f;
-		for (size_t w = 0; w < lanes.size(); w++)
-			for (int b = 0; b < B; b++) {
-				lanes[w].pr[b] = open[w].pr[b] * v4set(r);
-				lanes[w].pi[b] = open[w].pi[b] * v4set(r);
+		for (int b = 0; b < B; b++) {
+			v4 r = v4set(1);
+			if (down)
+				for (int e = 0; e < 4; e++) r[e] = (float)std::exp(-extraSigma * damperShare(4 * b + e + 1, xd, xw) / fs);
+			for (size_t w = 0; w < lanes.size(); w++) {
+				lanes[w].pr[b] = open[w].pr[b] * r;
+				lanes[w].pi[b] = open[w].pi[b] * r;
 			}
+		}
 		damperDown = down;
 	}
 
