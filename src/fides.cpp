@@ -62,7 +62,8 @@ struct Fides : Module {
     int pendingKey[16] = {};
     int settle[16] = {};
     static const int kSettle = 2;
-    bool pedalDown = false, pedalGate = false, pedalButton = false;
+    float pedalAmount = 0.f;
+    bool pedalButton = false;
     int ctl = 0;
     float levelGain = 1.f, dynamics = 1.f;
     float lightL = 0.f, lightR = 0.f, wait = 0.f;
@@ -89,7 +90,7 @@ struct Fides : Module {
         configInput(VOCT_INPUT, "V/oct (polyphonic)");
         configInput(GATE_INPUT, "Gate (polyphonic)");
         configInput(VEL_INPUT, "Velocity, 0 to 10 V (polyphonic)");
-        configInput(SUSTAIN_INPUT, "Sustain pedal gate");
+        configInput(SUSTAIN_INPUT, "Sustain pedal (gate, or 0 to 5 V for a half pedal)");
         configOutput(L_OUTPUT, "Left");
         configOutput(R_OUTPUT, "Right");
         // (the offline harness has no plugin: it runs beside the sources)
@@ -164,7 +165,7 @@ struct Fides : Module {
                 piano = p;
                 stale = false;
                 for (int c = 0; c < 16; c++) { gateHigh[c] = false; keyOf[c] = -1; settle[c] = 0; }
-                pedalDown = false;
+                pedalAmount = 0.f;
                 ctl = 0;
             }
         }
@@ -185,28 +186,30 @@ struct Fides : Module {
             p.setPedal(false);
             for (int k = fides::Piano::kLow; k < fides::Piano::kLow + fides::Piano::kKeys; k++) p.noteOff(k);
             for (int c = 0; c < 16; c++) { gateHigh[c] = false; keyOf[c] = -1; settle[c] = 0; }
-            pedalDown = false;
+            pedalAmount = 0.f;
         }
 
         if ((ctl++ & 31) == 0) {
             dynamics = params[DYNAMICS_PARAM].getValue();
             pedalButton = params[PEDAL_PARAM].getValue() > 0.5f;
-            lights[PEDAL_LIGHT].setBrightness(pedalDown ? 1.f : 0.f);
+            lights[PEDAL_LIGHT].setBrightness(pedalAmount);
             p.noiseGain = params[NOISE_PARAM].getValue();
             p.damperScale = std::pow(2.0, (double)params[RELEASE_PARAM].getValue());
             p.sympathy = params[RESONANCE_PARAM].getValue();
             levelGain = params[LEVEL_PARAM].getValue() * kVoltsPerUnit;
         }
 
-        // the pedal
+        // The pedal: the button holds it fully down; the jack is read as a
+        // voltage, up below half a volt and fully down from 5 V, so a gate
+        // works and a slow voltage is a half pedal. In sixteen steps: each
+        // step moves every damper, which is not work to do every sample.
         {
-            // the button or the gate, whichever is down
             const float v = inputs[SUSTAIN_INPUT].getVoltage();
-            pedalGate = pedalGate ? v > 0.5f : v >= 1.f;
-            const bool want = pedalGate || pedalButton;
-            if (want != pedalDown) {
-                pedalDown = want;
-                p.setPedal(want);
+            float amount = pedalButton ? 1.f : clamp((v - 0.5f) / 4.5f, 0.f, 1.f);
+            amount = std::round(amount * 16.f) / 16.f;
+            if (amount != pedalAmount) {
+                pedalAmount = amount;
+                p.setPedal(amount);
             }
         }
 

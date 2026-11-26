@@ -110,6 +110,23 @@ static void testAll() {
     Lvl b2 = run(m, fr, 0.2);
     report(MOD, "pedal_button_up_silent", b2.rms, b2.rms < 1e-3);
 
+    // half pedal: a released note is left between damped and held
+    {
+        double lv[3];
+        const float volts[3] = {0.f, 2.75f, 10.f};
+        for (int i = 0; i < 3; i++) {
+            m.inputs[Fides::SUSTAIN_INPUT].setVoltage(volts[i]);
+            gate(m, 0, 10.f);
+            run(m, fr, 0.3);
+            gate(m, 0, 0.f);
+            run(m, fr, 0.3);
+            lv[i] = db(run(m, fr, 0.2).rms);
+            m.inputs[Fides::SUSTAIN_INPUT].setVoltage(0.f);
+            run(m, fr, 4.0);
+        }
+        report(MOD, "half_pedal_between_db", lv[1] - lv[0], lv[1] > lv[0] + 6 && lv[1] < lv[2] - 1);
+    }
+
     // velocity
     gate(m, 0, 10.f, 0.f, 2.f);
     Lvl soft = run(m, fr, 0.3);

@@ -349,11 +349,12 @@ public:
 	// whistle two octaves and a third over every released note.)
 	std::vector<Lane> open;
 	std::vector<v4> cvr0, cvi0;
-	bool damperDown = false;
+	double damperSigma = 0;   // 0 = the damper is up; less than its full loss = part way (half pedal)
 	static constexpr double kDamperCommon = 2.0;
 	static double damperRise(int n) { return 1 + (n - 1) * 0.25; }
-	void setDamper(bool down, double extraSigma) {
-		if (down == damperDown) return;
+	void setDamper(double extraSigma) {
+		if (extraSigma == damperSigma) return;
+		const bool down = extraSigma > 0;
 		if (open.empty()) {
 			open.resize(lanes.size());
 			for (size_t w = 0; w < lanes.size(); w++) { open[w].pr = lanes[w].pr; open[w].pi = lanes[w].pi; }
@@ -375,7 +376,7 @@ public:
 			cvr[b] = cvr0[b] + open[0].pr[b] * c;
 			cvi[b] = cvi0[b] + open[0].pi[b] * c;
 		}
-		damperDown = down;
+		damperSigma = extraSigma;
 	}
 
 	// A damper: multiply every pole's radius, rising loss with frequency.

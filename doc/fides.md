@@ -58,7 +58,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 | **v/oct** | Polyphonic pitch, read when a gate goes high. |
 | **gate** | Polyphonic gate. Up to 16 channels. |
 | **vel** | Polyphonic velocity, 0 to 10 V. Unpatched, every strike is mezzo-forte. |
-| **ped** | Sustain pedal gate: above 1 V the dampers are up. The button and the gate add: either holds the pedal down. |
+| **ped** | Sustain pedal. A gate works: from 5 V up the dampers are fully lifted. Between 0.5 and 5 V they are lifted part way, a half pedal: notes ring on but die sooner. The button holds it fully down whatever the jack says. |
 | **L, R** | Stereo output, as two microphones over the strings hear it. |
 
 ## What to expect
@@ -82,7 +82,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 
 - One profile, the grand. The tables are made to be swapped, the menu to
   choose them is not there yet.
-- No half pedal, sostenuto or una corda; no pedal or key-release noises.
+- No sostenuto or una corda; no pedal or key-release noises.
 - The free strings answer the struck ones but not each other.
 - The fitted numbers come from every third key of the recorded piano; the
   keys between are interpolated.

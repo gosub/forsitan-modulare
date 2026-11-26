@@ -321,8 +321,9 @@ struct Piano {
 
 	struct Strike { int a = 0, b = 0, pos = -1, len = 0; float wb = 0; };
 	std::vector<Strike> strikes;
-	std::vector<char> down, damped;
-	bool pedal = false;
+	std::vector<char> down;
+	std::vector<float> damper;   // each key's damper: 1 down, 0 up, between with the pedal part way
+	float pedal = 0;             // 0 up .. 1 down
 	Sympathy symp;
 	double sympathy = 1;   // strength of the sympathetic resonance (1 = the bridge's own coupling, 0 = off)
 	float noiseGain = 1;   // on the knock and the hiss of the strikes to come
@@ -358,13 +359,13 @@ struct Piano {
 			for (int v = 0; v < kLayers; v++) pulse[(size_t)i * kLayers + v] = strike(kp[i], layerV[v], fs).force;
 		}
 		strikes.assign(kKeys, Strike());
-		down.assign(kKeys, 0); damped.assign(kKeys, 0);
+		down.assign(kKeys, 0); damper.assign(kKeys, -1.f);
 		symp.init(kp, keys, fs, 1.0);
 		// the instrument at rest: dampers down (the keys past the last damper are always free)
 		for (int i = 0; i < kKeys; i++) symp.setOpen(i, kLow + i > kLastDamper, damperLoss(kLow + i), fs);
 		// (the profile that owns the bridge table may not outlive this)
 		for (KeyParams& k : kp) k.bridgeCurve = nullptr;
-		for (int i = 0; i < kKeys; i++) setDamper(i, true);
+		for (int i = 0; i < kKeys; i++) setDamper(i, 1.f);
 	}
 
 	// The damper's loss on each string alone, 1/s (see ModalKey::setDamper),
@@ -376,13 +377,19 @@ struct Piano {
 		return damperScale * (5.8 + (key - 21) * (3.5 - 5.8) / (kLastDamper - 21));
 	}
 
-	void setDamper(int i, bool on) {
-		if (kLow + i > kLastDamper) on = false;
-		if ((bool)damped[i] == on) return;
-		damped[i] = on;
-		keys[i].setDamper(on, damperLoss(kLow + i));
-		symp.setOpen(i, !on, damperLoss(kLow + i), fs);
+	// A key's damper: 1 on the strings, 0 lifted, between when the pedal is
+	// part way down (the felt still brushes them: a share of its loss).
+	void setDamper(int i, float amount) {
+		if (kLow + i > kLastDamper) amount = 0;
+		if (damper[i] == amount) return;
+		damper[i] = amount;
+		const double sigma = amount * damperLoss(kLow + i);
+		keys[i].setDamper(sigma);
+		symp.setOpen(i, amount < 0.3f, sigma, fs);
 	}
+
+	// What the pedal leaves of the dampers: a half pedal already frees most.
+	float pedalDamper() const { return (1 - pedal) * (1 - pedal); }
 
 	void noteOn(int key, double vel127) {
 		int i = key - kLow;
@@ -396,7 +403,7 @@ struct Piano {
 		s.pos = 0;
 		s.len = (int)std::max(pulse[(size_t)i * kLayers + s.a].size(), pulse[(size_t)i * kLayers + s.b].size());
 		down[i] = 1;
-		setDamper(i, false);
+		setDamper(i, 0.f);
 		if (hasKnock && kp[i].knockDb > -100) {
 			Shot& q = shots[nextShot]; nextShot = (nextShot + 1) % kShots;
 			q = Shot();
@@ -421,20 +428,23 @@ struct Piano {
 		int i = key - kLow;
 		if (i < 0 || i >= kKeys) return;
 		down[i] = 1;
-		setDamper(i, false);
+		setDamper(i, 0.f);
 	}
 
 	void noteOff(int key) {
 		int i = key - kLow;
 		if (i < 0 || i >= kKeys) return;
 		down[i] = 0;
-		if (!pedal) setDamper(i, true);
+		setDamper(i, pedalDamper());
 	}
 
-	void setPedal(bool on) {
-		pedal = on;
-		for (int i = 0; i < kKeys; i++) setDamper(i, !(on || down[i]));
+	// The pedal, 0 (up) to 1 (down); part way is a half pedal.
+	void setPedal(float amount) {
+		pedal = std::min(std::max(amount, 0.f), 1.f);
+		const float d = pedalDamper();
+		for (int i = 0; i < kKeys; i++) setDamper(i, down[i] ? 0.f : d);
 	}
+	void setPedal(bool on) { setPedal(on ? 1.f : 0.f); }
 
 	int awake() const {
 		int n = 0;
