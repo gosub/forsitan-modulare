@@ -266,6 +266,41 @@ const Harmony kPlaningHarmony = {
      {0, 0, 5, {2, 6, 10, 0, 4}}}, "P", -1
 };
 
+// Song: triads of the major scale or the natural minor, in loops of four.
+// The minor column is not the same degree: it is the chord that sits in the
+// same place in the loops below.
+enum SongChordId { S_I = 0, S_V, S_VI, S_IV, S_III, S_II, S_ALT_A, S_ALT_B, S_COUNT };
+
+const ChordDef kSongChords[S_COUNT] = {
+    {{"I", 3, {0, 4, 7, 0, 0}, 0},     {"i", 3, {0, 3, 7, 0, 0}, 0}},
+    {{"V", 3, {7, 11, 2, 0, 0}, 0},    {"v", 3, {7, 10, 2, 0, 0}, 0}},
+    {{"vi", 3, {9, 0, 4, 0, 0}, 0},    {"VI", 3, {8, 0, 3, 0, 0}, 0}},
+    {{"IV", 3, {5, 9, 0, 0, 0}, 0},    {"iv", 3, {5, 8, 0, 0, 0}, 0}},
+    {{"iii", 3, {4, 7, 11, 0, 0}, 0},  {"III", 3, {3, 7, 10, 0, 0}, 0}},
+    {{"ii", 3, {2, 5, 9, 0, 0}, 0},    {"VII", 3, {10, 2, 5, 0, 0}, 0}},
+    // What may stand in a loop outside STRICT: the flat seventh for the
+    // dominant and the minor subdominant in major, the major dominant and
+    // the major subdominant in minor.
+    {{"bVII", 3, {10, 2, 5, 0, 0}, 2}, {"V", 3, {7, 11, 2, 0, 0}, 2}},
+    {{"iv", 3, {5, 8, 0, 0, 0}, 2},    {"IV", 3, {5, 9, 0, 0, 0}, 2}},
+};
+
+const int kSongLoopCount = 6;
+const int kSongLoops[2][kSongLoopCount][4] = {
+    {{S_I, S_V, S_VI, S_IV}, {S_VI, S_IV, S_I, S_V}, {S_I, S_VI, S_IV, S_V},
+     {S_I, S_IV, S_VI, S_V}, {S_I, S_III, S_IV, S_V}, {S_IV, S_I, S_V, S_VI}},
+    {{S_I, S_VI, S_III, S_II}, {S_I, S_II, S_VI, S_II}, {S_I, S_IV, S_VI, S_V},
+     {S_I, S_III, S_II, S_IV}, {S_VI, S_II, S_I, S_I}, {S_I, S_VI, S_IV, S_V}},
+};
+
+const Harmony kSongHarmony = {
+    H_TABLE, S_COUNT, kSongChords, 0,
+    S_I, S_V, S_V, S_VI, S_V, S_IV, false,
+    {S_VI, S_IV, S_II}, 0, 2,
+    0, 0,
+    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, "", -1
+};
+
 // The spelling of chord `id`, in the scale the style and SCALE put in force.
 inline ChordSpelling harmonySpelling(const Harmony& h, int id, int scale, const int* mode) {
     if (h.kind == H_TABLE) return scale == SCALE_MINOR ? h.chords[id].minor : h.chords[id].major;
@@ -357,6 +392,7 @@ enum FigureId {
     F_PEDAL_FOURTHS, F_FOURTHS_ARP, F_FOURTHS_SLOW,
     F_WASH, F_PARALLEL, F_WASH_SLOW, F_PATTERN,
     F_STRIDE_FIFTH, F_STRIDE_SLOW,
+    F_OCT_HELD, F_OCT_332, F_OCT_PULSE, F_OCT_ARP,
     F_COUNT
 };
 
@@ -479,6 +515,21 @@ const Figure kFigures[F_COUNT] = {
     {"slow stride", 4, 2,
      {{0, 2, FLO}, {2, 2, FM | FT | FB8}},
      {.6f, .3f, .5f, 0, 1, 0}, false, GEN_NONE, false},
+    // ---- song: the bass in octaves
+    {"held octave", 4, 1,
+     {{0, 4, FLO | FB}},
+     {.6f, .5f, .6f, .2f, 1, .3f}, true, GEN_NONE, false},
+    // three, three and two eighths
+    {"octaves, 3+3+2", 4, 3,
+     {{0, 1.5f, FLO | FB}, {1.5f, 1.5f, FLO | FB}, {3, 1, FLO | FB}},
+     {1, .5f, .8f, .8f, .2f, 1}, true, GEN_NONE, false},
+    {"octave pulse", 4, 4,
+     {{0, 1, FLO | FB}, {1, 1, FLO | FB}, {2, 1, FLO | FB}, {3, 1, FLO | FB}},
+     {.6f, .2f, .8f, 1, 0, 1}, true, GEN_NONE, false},
+    {"root, fifth, octave", 4, 8,
+     {{0, .5f, FB}, {.5f, .5f, FV}, {1, .5f, FB8}, {1.5f, .5f, FV},
+      {2, .5f, FB}, {2.5f, .5f, FV}, {3, .5f, FB8}, {3.5f, .5f, FV}},
+     {1, 1, .3f, .3f, 0, .5f}, true, GEN_NONE, true},
 };
 
 // Notes a beat, for matching a figure to DENSITY.
@@ -544,6 +595,17 @@ const Cell kCells[] = {
 };
 const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 
+// Who writes the notes of a style. Most are a left-hand figure and a melody
+// (left.hpp, right.hpp); the others have a generator of their own (own.hpp),
+// for the right hand or for both.
+enum WritingGen { WG_NONE = 0, WG_SONG };
+
+// How the phrases of a style are grouped and how its harmony is planned.
+//   FORM_PERIODS  periods of two phrases, each aimed at a cadence
+//   FORM_LOOP     four chords, one a bar, round and round; nothing cadences
+//                 until the piece ends
+enum FormKind { FORM_PERIODS = 0, FORM_LOOP };
+
 // How the left hand voices a chord (left.hpp).
 enum VoicingKind { VOICE_CLOSE = 0, VOICE_SHELL, VOICE_STACK };
 
@@ -580,6 +642,9 @@ struct Writing {
     float pent;             // how far the melody keeps to five notes of the mode
     bool pattern;           // the right hand is a repeating cell, not a melody (pattern.hpp)
     float sync;             // weight on the syncopated rhythm cells: 0 = never
+    int gen;                // WritingGen: who writes the notes
+    int form;               // FormKind
+    float level;            // offset on the loudness, velocity units
 };
 
 inline const Harmony& harmonyOf(const Writing& w) {
@@ -680,6 +745,18 @@ const Writing kWritings[] = {
      .6f, .9f, .5f, 1.5f, .4f, .15f,
      {1, 0, .4f, .3f, .15f, .8f}, {.3f, 1, .6f},
      0, {0, 0}, VOICE_CLOSE, false, false, .6f, .3f, .3f, 0, false, 2.5f},
+    // figW goes on: held octave, octaves 3+3+2, octave pulse, root fifth octave.
+    //
+    // Four chords round and round, one a bar: repeated chords in the right
+    // hand, the bass in octaves. Nothing cadences until the piece ends.
+    // Minor is the natural minor.
+    {"song", 4, 1, {0, 0, 0, 0}, 0, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, .8f, .7f},
+     0, 0, 0, 1, 0, .8f,
+     {1, .4f, .6f, .4f, .2f, .6f}, {0, 1, 1},
+     &kSongHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, true, 0, 0, 0, 0, false, 0,
+     WG_SONG, FORM_LOOP, 0},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 

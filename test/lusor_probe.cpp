@@ -589,8 +589,10 @@ static void measurePhrases() {
                 const PhrasePlan& pl = ph[i].plan;
                 ++cad[pl.cadence];
                 ++tex[pl.texture];
-                ++total;
                 if (pl.texture == TEX_CLIMAX && pl.posInPeriod == 0) ++climaxFirst;
+                // A style that loops has no cadence to land on.
+                if (kWritings[wi].form == FORM_LOOP) continue;
+                ++total;
                 const Harmony& h = harmonyOf(kWritings[wi]);
                 int want = pl.cadence == CAD_HALF ? h.halfFinal : (pl.cadence == CAD_AUTHENTIC ? h.tonic : h.deceptive);
                 const Chord& lastc = chordAt(ph[i].chords, pl.cadenceBeat());
@@ -602,7 +604,7 @@ static void measurePhrases() {
     printf("  textures:");
     for (int t = 0; t < TEX_COUNT; ++t) printf(" %s %d", textureName(t), tex[t]);
     printf("\n");
-    check(lands == total, "every phrase lands on the chord its cadence was planned for, in root position, on the last bar line");
+    check(lands == total, "every phrase of every style that cadences lands on the chord its cadence was planned for, in root position, on the last bar line");
     check(climaxFirst == 0 && tex[TEX_CLIMAX] > 0, "the climax texture occurs, and only in the second phrase of a period");
 }
 
@@ -829,7 +831,7 @@ static void measureMelody() {
         // the beat they were chosen for, so the two chord checks are held to
         // the first four styles only; the other two to every melody.
         const bool classic = wi < 4;
-        if (kWritings[wi].pattern) continue;
+        if (kWritings[wi].pattern || kWritings[wi].gen != WG_NONE) continue;
         if (classic) {
             snprintf(buf, sizeof buf, "%s: 85%% or more chord tones on strong beats", kWritings[wi].name);
             check(100.0 * strongCt / strong >= 85.0, buf);
@@ -857,6 +859,7 @@ struct StyleNumbers {
     double five;       // share of melody notes on five notes of the mode
     double pedal;      // share of left-hand bass time on the tonic
     double walk;       // share of left-hand notes that are lone quarter notes
+    double octaves;    // share of the left hand's strokes that are a bare octave
     double leap;       // mean distance between the lowest notes of the left hand's successive strokes, semitones
     int pcs;           // pitch classes used
 };
@@ -867,7 +870,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     double sw = 0, swN = 0, early = 0, melN = 0;
     double fourths = 0, gaps = 0, par = 0, moves = 0;
     double rep = 0, grams = 0, five = 0;
-    double pedal = 0, bassT = 0, walk = 0, lhN = 0, leap = 0, strokes = 0;
+    double pedal = 0, bassT = 0, walk = 0, lhN = 0, leap = 0, strokes = 0, octs = 0, lhStrokes = 0;
     bool pcs[12] = {false};
     for (int s = 1; s <= kSeeds; ++s) {
         Params p;
@@ -930,6 +933,8 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
                 lastLow = lh[a].pitch;
                 while (b < lh.size() && lh[b].on == lh[a].on) chord.push_back(lh[b++].pitch);
                 lhN += (double)chord.size();
+                ++lhStrokes;
+                if (chord.size() == 2 && chord[1] - chord[0] == 12) ++octs;
                 if (chord.size() == 1 && lh[a].dur == 1.0) ++walk;
                 for (size_t k = 0; k + 1 < chord.size(); ++k) {
                     ++gaps;
@@ -990,6 +995,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     r.pedal = bassT > 0 ? pedal / bassT : 0;
     r.walk = lhN > 0 ? walk / lhN : 0;
     r.leap = strokes > 0 ? leap / strokes : 0;
+    r.octaves = lhStrokes > 0 ? octs / lhStrokes : 0;
     r.pcs = 0;
     for (int i = 0; i < 12; ++i)
         if (pcs[i]) ++r.pcs;
@@ -1034,6 +1040,12 @@ static void measureStyles() {
 
     // ---- the second set
     const int stride = writingByName("stride");
+    const int song = writingByName("song");
+    ok = std::fabs(n[song].rhythm - 4.0) < 0.2 && n[song].octaves >= 0.5 && n[song].repeat >= 0.6;
+    for (int wi = 0; wi < kWritingCount; ++wi)
+        if (wi != song && n[wi].octaves > 0.25) ok = false;
+    printf("  song: %.0f%% of left-hand strokes are bare octaves\n", 100 * n[song].octaves);
+    check(ok, "song: a chord a bar, half or more of the left hand's strokes bare octaves (a quarter or less in any other style), the top line repeating");
     ok = n[stride].leap >= 9.0 && n[stride].swing >= 1.3 && n[stride].swing <= 1.7;
     for (int wi = 0; wi < kWritingCount; ++wi)
         if (wi != stride && n[wi].leap >= n[stride].leap - 2.0) ok = false;
@@ -1059,8 +1071,8 @@ static void measureStyles() {
 
     ok = n[minimal].repeat >= 0.8;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (wi != minimal && n[wi].repeat > 0.5) ok = false;
-    check(ok, "80% or more of minimal's four-note figures were just heard, 50% or less of any other style's");
+        if (wi != minimal && kWritings[wi].gen == WG_NONE && n[wi].repeat > 0.5) ok = false;
+    check(ok, "80% or more of minimal's four-note figures were just heard, 50% or less of any other style with a melody");
 
     ok = n[impression].five >= 0.88;
     for (int wi = 0; wi < kWritingCount; ++wi)

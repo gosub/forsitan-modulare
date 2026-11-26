@@ -333,6 +333,7 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         // a cadence is arrived at, not struck
         if (n.on >= pl.cadenceBeat() - 1e-6 && pl.texture != TEX_CLIMAX) vb -= 5.0;
         vb += st.jitterVel * jv;
+        vb += w.level + n.accent;
         q.velBase = vb;
         q.velSlope = vs;
         q.vel = playedVel(q, p.energy, p.balance);

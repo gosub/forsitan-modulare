@@ -94,6 +94,7 @@ struct Note {
     int hand;         // Hand
     int role;         // Role
     bool groupEnd;    // the last note of a melodic group: a breath follows
+    int accent;       // its own offset on the loudness, velocity units
 };
 
 // One note as played. `nominal` is where the score had it, kept so the probe

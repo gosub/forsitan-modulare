@@ -56,6 +56,7 @@ is the key: root, scale and key mode.
 | minimal | no tune: a short figure in each hand, repeated, shifting against the other | major / natural minor |
 | impression | ninth chords sliding in parallel under a five-note tune, pedal down | lydian / natural minor |
 | stride | the left hand leaps between a low bass note and a chord on every beat, under a syncopated, lightly swung tune | major / harmonic minor |
+| song | four chords round and round, one a bar: repeated chords in the right hand, the bass in octaves; it never cadences until it stops | major / natural minor |
 
 | play | how it sounds |
 |---|---|

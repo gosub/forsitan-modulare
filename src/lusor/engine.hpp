@@ -6,6 +6,7 @@
 //   harmony.hpp   a chord per harmonic place, as degrees    (4.2)
 //   left.hpp      figures on the chord                      (4.3)
 //   right.hpp     melody and what goes under it             (4.4)
+//   own.hpp       the styles that are not figure and melody
 //   perform.hpp   time map, loudness, length, pedal         (5, 7.2)
 //   rng.hpp       one stream per layer                      (4.5)
 //   tables.hpp    everything hand-written                   (6.4)
@@ -30,6 +31,7 @@
 #include "form.hpp"
 #include "harmony.hpp"
 #include "left.hpp"
+#include "own.hpp"
 #include "perform.hpp"
 #include "right.hpp"
 #include "rng.hpp"
@@ -97,8 +99,14 @@ struct Engine {
         ph.plan = plan;
         planHarmony(ph.plan, params, w, seed_, ph.chords);
         ph.score.clear();
-        generateLeft(ph.plan, params, w, ph.chords, seed_, left_, ph.score);
-        generateRight(ph.plan, params, w, ph.chords, seed_, ph.score);
+        if (w.gen == WG_NONE || w.gen == WG_SONG) {
+            generateLeft(ph.plan, params, w, ph.chords, seed_, left_, ph.score);
+            if (w.gen == WG_SONG) generateSongRight(ph.plan, params, w, ph.chords, seed_, ph.score);
+            else generateRight(ph.plan, params, w, ph.chords, seed_, ph.score);
+        } else {
+            left_.figure = -1;
+            generateOwn(ph.plan, params, w, ph.chords, seed_, ph.score);
+        }
         bool figurePedal = left_.figure >= 0 && kFigures[left_.figure].pedal;
         perform(ph, params, w, st, figurePedal, seed_, perf_);
     }

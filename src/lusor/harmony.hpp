@@ -41,6 +41,55 @@ inline double classWeight(int cls, const Params& p) {
     return cls == CC_SECONDARY ? 0.4 + 1.6 * c : 0.4 + 1.4 * c;
 }
 
+// Units into chords with a start and a length.
+inline void emitChords(const PhrasePlan& pl, const Writing& w, const int* ids, const int* inv, int N,
+                       const ChordSpelling* sp, int pedal, std::vector<Chord>& out) {
+    const int U = w.units;
+    out.clear();
+    for (int k = 0; k < N; ++k) {
+        double on = pl.start + (double)((k / U) * pl.beatsPerBar) + w.unitOn[k % U];
+        if (!out.empty() && out.back().id == ids[k] && out.back().bass == inv[k]) continue;
+        Chord ch;
+        ch.id = ids[k];
+        ch.n = sp[ids[k]].n;
+        for (int i = 0; i < 5; ++i) ch.semis[i] = sp[ids[k]].semis[i];
+        ch.bass = inv[k];
+        ch.pedal = pedal;
+        ch.on = on;
+        ch.dur = 0.0;
+        if (!out.empty()) out.back().dur = on - out.back().on;
+        out.push_back(ch);
+    }
+    if (!out.empty()) out.back().dur = pl.end() - out.back().on;
+}
+
+// FORM_LOOP: four chords, one a bar, the same four for every phrase of one
+// material. A piece has two loops, one for its main idea and one for
+// everything else. Outside STRICT one chord of a loop may be exchanged for
+// its borrowed relative. Only the piece's last bar is moved: to the tonic.
+inline void planLoop(const PhrasePlan& pl, const Params& p, const Writing& w, uint64_t seed,
+                     const ChordSpelling* sp, int* ids) {
+    Rng rng = stream(seed, L_HARMONY, 4242, 0);
+    int a = rng.range(0, kSongLoopCount - 1);
+    int b = (a + 1 + rng.range(0, kSongLoopCount - 2)) % kSongLoopCount;
+    const int* loop = kSongLoops[p.scale == SCALE_MINOR ? 1 : 0][pl.material == 0 ? a : b];
+    Rng own = stream(seed, L_HARMONY, (uint64_t)pl.material, 4243);
+    double u = own.uniform();
+    int at = own.range(0, 3);
+    const int N = pl.bars * w.units;
+    for (int k = 0; k < N; ++k) ids[k] = loop[(k / w.units) % 4];
+    // The exchange: the dominant's place takes one, the subdominant's the other.
+    if (u < 0.5 * classWeight(CC_BORROWED, p)) {
+        for (int k = 0; k < N; ++k) {
+            if ((k / w.units) % 4 != at) continue;
+            if (ids[k] == S_V && sp[S_ALT_A].n > 0) ids[k] = S_ALT_A;
+            else if (ids[k] == S_IV && sp[S_ALT_B].n > 0) ids[k] = S_ALT_B;
+        }
+    }
+    if (pl.closing)
+        for (int k = N - w.units; k < N; ++k) ids[k] = harmonyOf(w).tonic;
+}
+
 inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
                         uint64_t seed, std::vector<Chord>& out) {
     const Harmony& h = harmonyOf(w);
@@ -57,6 +106,12 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
 
     ChordSpelling sp[24];
     for (int c = 0; c < h.count; ++c) sp[c] = harmonySpelling(h, c, p.scale, mode);
+
+    if (w.form == FORM_LOOP) {
+        planLoop(pl, p, w, seed, sp, ids);
+        emitChords(pl, w, ids, inv, N, sp, -1, out);
+        return;
+    }
 
     Rng head = stream(seed, L_HARMONY, (uint64_t)pl.material, 0);
     Rng tail = stream(seed, L_HARMONY, 0x100000ull + (uint64_t)pl.index, 1);
@@ -163,23 +218,7 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
     int pedal = -1;
     if (h.pedalProb > 0.f && head.chance(h.pedalProb)) pedal = 0;
 
-    // Units into chords with a start and a length.
-    out.clear();
-    for (int k = 0; k < N; ++k) {
-        double on = pl.start + (double)((k / U) * pl.beatsPerBar) + w.unitOn[k % U];
-        if (!out.empty() && out.back().id == ids[k] && out.back().bass == inv[k]) continue;
-        Chord ch;
-        ch.id = ids[k];
-        ch.n = sp[ids[k]].n;
-        for (int i = 0; i < 5; ++i) ch.semis[i] = sp[ids[k]].semis[i];
-        ch.bass = inv[k];
-        ch.pedal = pedal;
-        ch.on = on;
-        ch.dur = 0.0;
-        if (!out.empty()) out.back().dur = on - out.back().on;
-        out.push_back(ch);
-    }
-    if (!out.empty()) out.back().dur = pl.end() - out.back().on;
+    emitChords(pl, w, ids, inv, N, sp, pedal, out);
 }
 
 } // namespace lusor
