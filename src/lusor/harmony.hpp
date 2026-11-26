@@ -1,11 +1,14 @@
 // harmony.hpp - lusor's harmony layer: a chord for every place in the phrase
-// where the style of writing lets one change. doc/design/lusor.md 4.2.
+// where the style of writing lets one change. doc/design/lusor.md 4.2, 12.
 //
-// The chords are degrees, so the key is applied by whoever reads them. The
-// walk is a first-order chain over kTrans with three things on top:
+// The chords are degrees, so the key is applied by whoever reads them. Which
+// chords there are, how they follow each other and what a cadence is made of
+// come from the style's Harmony (tables.hpp); the walk is the same for all:
+// a first-order chain over the transition weights with three things on top:
 //   - the cadence is written first, from the end: the last bar is the chord
-//     the cadence lands on, the half bar before it the dominant, and the
-//     last free chord is weighted by how readily it leads there;
+//     the cadence lands on, the half bar before it the dominant (in a
+//     harmony that has one), and the last free chord is weighted by how
+//     readily it leads there;
 //   - going straight back to the chord before last is discouraged, which is
 //     the one piece of longer memory a hand-written table can carry (a
 //     trained table would be of variable order, as the design says);
@@ -14,6 +17,10 @@
 // The first bars are drawn from the phrase's material, the rest from the
 // phrase itself, so an antecedent and its consequent open with the same
 // chords and part ways towards their cadences.
+//
+// Two things only some harmonies have: a turnaround (the cadence bar's
+// second half is a dominant leading into the next phrase), and a tonic
+// pedal under a whole phrase.
 
 #pragma once
 
@@ -36,6 +43,8 @@ inline double classWeight(int cls, const Params& p) {
 
 inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
                         uint64_t seed, std::vector<Chord>& out) {
+    const Harmony& h = harmonyOf(w);
+    const int* mode = keyScale(w, p);
     const int U = w.units;
     const int N = pl.bars * U;
     int ids[64], inv[64];
@@ -46,33 +55,53 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
         fixed[i] = false;
     }
 
+    ChordSpelling sp[24];
+    for (int c = 0; c < h.count; ++c) sp[c] = harmonySpelling(h, c, p.scale, mode);
+
     Rng head = stream(seed, L_HARMONY, (uint64_t)pl.material, 0);
     Rng tail = stream(seed, L_HARMONY, 0x100000ull + (uint64_t)pl.index, 1);
     const double temp = temperatureOf(p.variation);
 
     // The cadence, from the end.
-    int last = pl.cadence == CAD_HALF ? C_V : (pl.cadence == CAD_DECEPTIVE ? C_VI : C_I);
+    int last = pl.cadence == CAD_HALF ? h.halfFinal : (pl.cadence == CAD_DECEPTIVE ? h.deceptive : h.tonic);
     for (int u = 0; u < U; ++u) {
         ids[N - U + u] = last;
         fixed[N - U + u] = true;
     }
     bool seventh = tail.chance(0.55);
-    if (pl.cadence != CAD_HALF) {
+    // Outside STRICT a harmony may put another chord where the dominant
+    // stands: the tritone substitute, the altered dominant.
+    int dom = h.dominant, dom7 = h.dominant7, turn = h.turnaround;
+    if (h.altDominant[0] >= 0) {
+        double a = tail.uniform(), b = tail.uniform();
+        for (int k = 0; k < 2; ++k) {
+            int alt = h.altDominant[k];
+            double share = 0.3 * classWeight(sp[alt].cls, p);
+            if (share > 0.4) share = 0.4;
+            if (a >= k * 0.4 && a < k * 0.4 + share) dom = dom7 = alt;
+            if (b >= k * 0.4 && b < k * 0.4 + share) turn = alt;
+        }
+    }
+    if (pl.cadence != CAD_HALF && h.functional) {
         int first = N - 2 * U + U / 2;
         for (int k = first; k < N - U; ++k) {
             // With a chord on every beat the seventh arrives on the last one.
             bool lastUnit = k == N - U - 1;
-            ids[k] = (seventh && (lastUnit || U <= 2)) ? C_V7 : C_V;
+            ids[k] = (seventh && (lastUnit || U <= 2)) ? dom7 : dom;
             fixed[k] = true;
         }
     }
+    // The turnaround: the phrase has landed, and the second half of its last
+    // bar already leads into the next one. Not at the end of the piece, and
+    // not after a half cadence, which is on the dominant as it is.
+    if (turn >= 0 && U >= 2 && !pl.closing && pl.cadence != CAD_HALF)
+        for (int k = N - U + U / 2; k < N; ++k) ids[k] = turn;
 
     // The opening chord.
     {
-        static const int offs[3] = {C_VI, C_IV, C_II};
         double ow[3] = {2, 2, 1};
         int o = head.pick(ow, 3, temp);
-        ids[0] = (pl.offTonic && o >= 0) ? offs[o] : C_I;
+        ids[0] = (pl.offTonic && o >= 0) ? h.offTonic[o] : h.tonic;
         fixed[0] = true;
     }
 
@@ -85,19 +114,18 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
 
         // Hold the chord, or move.
         bool barStart = (k % U) == 0;
-        double holdP = barStart ? (pl.bars >= 4 ? 0.12 : 0.0) : w.holdProb;
-        if (target >= 0 && (prev == target || kTrans[prev][target] <= 0.f)) holdP = 0.0;
+        double holdP = barStart ? (pl.bars >= h.barHoldMinBars ? h.barHold : 0.0) : w.holdProb;
+        if (target >= 0 && (prev == target || harmonyTrans(h, prev, target) <= 0.0)) holdP = 0.0;
         bool hold = rng.chance(holdP);
 
-        double cw[C_COUNT];
-        for (int c = 0; c < C_COUNT; ++c) {
-            const ChordSpelling& sp = spelling(c, p.scale);
-            double x = sp.n > 0 ? kTrans[prev][c] * classWeight(sp.cls, p) : 0.0;
+        double cw[24];
+        for (int c = 0; c < h.count; ++c) {
+            double x = sp[c].n > 0 ? harmonyTrans(h, prev, c) * classWeight(sp[c].cls, p) : 0.0;
             if (c == before) x *= 0.45;
-            if (target >= 0) x *= kTrans[c][target];
+            if (target >= 0) x *= harmonyTrans(h, c, target);
             cw[c] = x;
         }
-        int c = rng.pick(cw, C_COUNT, temp);
+        int c = rng.pick(cw, h.count, temp);
         bool invert = rng.chance(w.invProb);
 
         if (hold) {
@@ -105,27 +133,33 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
             inv[k] = inv[k - 1];
             continue;
         }
-        // Nothing leads from here to the cadence: the subdominant always does.
-        if (c < 0) c = (target >= 0 && kTrans[prev][target] > 0.f && prev != target) ? prev : C_IV;
+        // Nothing leads from here to the cadence: the harmony's fallback
+        // (the subdominant, in the common-practice table) always does.
+        if (c < 0)
+            c = (target >= 0 && harmonyTrans(h, prev, target) > 0.0 && prev != target) ? prev : h.fallback;
         ids[k] = c;
-        bool mayInvert = c == C_I || c == C_II || c == C_IV || c == C_V;
+        bool mayInvert = (h.invertMask >> c) & 1u;
         // The diminished triad and the flat second go in first inversion, as
         // they are written.
-        if (c == C_VII || c == C_FLAT_II) inv[k] = 1;
+        if ((h.firstInvMask >> c) & 1u) inv[k] = 1;
         else inv[k] = (invert && mayInvert) ? 1 : 0;
     }
+
+    // A pedal point: the whole phrase over the tonic in the bass.
+    int pedal = -1;
+    if (h.pedalProb > 0.f && head.chance(h.pedalProb)) pedal = 0;
 
     // Units into chords with a start and a length.
     out.clear();
     for (int k = 0; k < N; ++k) {
         double on = pl.start + (double)((k / U) * pl.beatsPerBar) + w.unitOn[k % U];
         if (!out.empty() && out.back().id == ids[k] && out.back().bass == inv[k]) continue;
-        const ChordSpelling& sp = spelling(ids[k], p.scale);
         Chord ch;
         ch.id = ids[k];
-        ch.n = sp.n;
-        for (int i = 0; i < 4; ++i) ch.semis[i] = sp.semis[i];
+        ch.n = sp[ids[k]].n;
+        for (int i = 0; i < 5; ++i) ch.semis[i] = sp[ids[k]].semis[i];
         ch.bass = inv[k];
+        ch.pedal = pedal;
         ch.on = on;
         ch.dur = 0.0;
         if (!out.empty()) out.back().dur = on - out.back().on;

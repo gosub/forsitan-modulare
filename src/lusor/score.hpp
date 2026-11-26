@@ -58,9 +58,10 @@ struct Params {
 // root first. `id` is the degree in the harmony table.
 struct Chord {
     int id;
-    int n;          // 3 or 4 tones
-    int semis[4];
+    int n;          // 3 to 5 tones: root, third, fifth, seventh, ninth, or a stack of fourths
+    int semis[5];
     int bass;       // which tone is in the bass (0 = root position)
+    int pedal;      // a pedal point: the bass stays on this pitch class whatever the chord; -1 = none
     double on, dur; // beats
 };
 
@@ -143,6 +144,28 @@ inline const int* scaleSteps(int scale) {
     static const int major[7] = {0, 2, 4, 5, 7, 9, 11};
     static const int minor[7] = {0, 2, 3, 5, 7, 8, 11};
     return scale == SCALE_MINOR ? minor : major;
+}
+
+// The other seven-note sets a style of writing may put in place of those two
+// (tables.hpp, Writing::modes). Whatever the set, it is what STRICT holds
+// every note to.
+enum ModeId {
+    MODE_DEFAULT = 0,     // major, or the harmonic minor
+    MODE_MAJOR, MODE_HARMONIC_MINOR, MODE_DORIAN, MODE_MIXOLYDIAN, MODE_LYDIAN, MODE_AEOLIAN,
+    MODE_COUNT
+};
+
+inline const int* modeSteps(int mode) {
+    static const int steps[MODE_COUNT][7] = {
+        {0, 2, 4, 5, 7, 9, 11},
+        {0, 2, 4, 5, 7, 9, 11},
+        {0, 2, 3, 5, 7, 8, 11},
+        {0, 2, 3, 5, 7, 9, 10},
+        {0, 2, 4, 5, 7, 9, 10},
+        {0, 2, 4, 6, 7, 9, 11},
+        {0, 2, 3, 5, 7, 8, 10},
+    };
+    return steps[mode < 0 || mode >= MODE_COUNT ? 0 : mode];
 }
 
 // A melody moves on degree indices, not semitones: index 35 is the tonic

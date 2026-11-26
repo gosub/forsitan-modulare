@@ -229,7 +229,7 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
     // BALANCE all the way left: this hand rests.
     if (p.balance < 0.08f) return;
 
-    const int* key = scaleSteps(p.scale);
+    const int* key = keyScale(w, p);
     const int root = p.root;
     const int bpb = pl.beatsPerBar;
     const int split = handSplit(p);

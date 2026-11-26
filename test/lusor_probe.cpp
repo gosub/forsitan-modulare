@@ -185,7 +185,7 @@ static bool writeMidi(const char* path, const std::vector<Phrase>& ph, const Par
         conductor.push_back(meta(tickOf(pl.start), 0x06, buf));
         for (size_t c = 0; c < ph[i].chords.size(); ++c) {
             const Chord& ch = ph[i].chords[c];
-            std::string name = spelling(ch.id, p.scale).name;
+            std::string name = chordSpelling(w, p, ch.id).name;
             if (ch.bass) name += "6";
             conductor.push_back(meta(tickOf(ch.on), 0x01, name));
         }
@@ -296,7 +296,8 @@ static int cmdGen(int argc, char** argv) {
                    (int)(pl.start / pl.beatsPerBar) + 1, pl.bars, cadenceName(pl.cadence),
                    textureName(pl.texture), pl.material);
             for (size_t c = 0; c < ph[i].chords.size(); ++c)
-                printf(" %s%s", spelling(ph[i].chords[c].id, p.scale).name, ph[i].chords[c].bass ? "6" : "");
+                printf(" %s%s", chordSpelling(kWritings[writingIndex(p)], p, ph[i].chords[c].id).name,
+                       ph[i].chords[c].bass ? "6" : "");
             printf("\n");
         }
         printf("%s: %zu notes, %.0f beats, %.1f s at %.0f bpm, %s / %s\n", out, notes, beats,
@@ -356,14 +357,14 @@ static void measureKey() {
                     p.chromaticism = 1.f;
                     p.variation = 1.f;
                     std::vector<Phrase> ph = render(p, (uint64_t)s, kBars);
-                    const int* steps = scaleSteps(sc);
+                    const int* steps = keyScale(kWritings[wi], p);
                     for (size_t i = 0; i < ph.size(); ++i) {
                         for (size_t k = 0; k < ph[i].played.size(); ++k) {
                             ++t;
                             if (!inScale(ph[i].played[k].pitch, steps, p.root)) ++o;
                         }
                         for (size_t c = 0; c < ph[i].chords.size(); ++c)
-                            if (spelling(ph[i].chords[c].id, sc).cls != CC_DIATONIC) ++chordsOut;
+                            if (chordSpelling(kWritings[wi], p, ph[i].chords[c].id).cls != CC_DIATONIC) ++chordsOut;
                     }
                 }
             }
@@ -387,11 +388,11 @@ static void measureKey() {
             for (size_t i = 0; i < ph.size(); ++i) {
                 for (size_t k = 0; k < ph[i].played.size(); ++k) {
                     ++t;
-                    if (!inScale(ph[i].played[k].pitch, scaleSteps(p.scale), p.root)) ++o;
+                    if (!inScale(ph[i].played[k].pitch, keyScale(kWritings[writingIndex(p)], p), p.root)) ++o;
                 }
                 for (size_t c = 0; c < ph[i].chords.size(); ++c) {
                     ++ch;
-                    if (spelling(ph[i].chords[c].id, p.scale).cls != CC_DIATONIC) ++cho;
+                    if (chordSpelling(kWritings[writingIndex(p)], p, ph[i].chords[c].id).cls != CC_DIATONIC) ++cho;
                 }
             }
         }

@@ -32,7 +32,7 @@ enum ChordClass { CC_DIATONIC = 0, CC_SECONDARY, CC_BORROWED };
 struct ChordSpelling {
     const char* name;
     int n;         // tones; 0 = this chord does not exist in this scale
-    int semis[4];  // from the tonic, root first
+    int semis[5];  // from the tonic, root first
     int cls;
 };
 
@@ -89,6 +89,224 @@ const float kTrans[C_COUNT][C_COUNT] = {
     /*bVII*/ {3,   0,   0,   1.5f, 1,  0,   0,   0,   0,   0,   0,   0,   0,   0,   .5f, 0,   0},
     /*bII */ {0,   0,   0,   0,   3,   0,   0,   3,   0,   0,   0,   0,   0,   0,   0,   0,   0},
 };
+
+// ---- harmony, per style ---------------------------------------------------------
+
+// The table above is the common-practice one. A style of writing may bring
+// its own instead: its chords, how they follow each other, and what a cadence
+// is made of. Two kinds:
+//   H_TABLE  the chords are spelled out, once per scale, as above
+//   H_STACK  the chords are built on the seven degrees of the mode in force
+//            by stacking every `stackStep`-th degree (2 = thirds, 3 =
+//            fourths), so they are in the mode by construction and move in
+//            parallel when the degree moves; a few more are the same shapes
+//            shifted by semitones, which is what leaves the mode
+enum HarmonyKind { H_TABLE = 0, H_STACK };
+
+struct StackExtra {
+    int deg;       // the diatonic chord it copies...
+    int shift;     // ...moved by this many semitones
+    int n;         // or, when not zero, these tones as they stand
+    int semis[5];
+};
+
+struct Harmony {
+    int kind;
+    int count;
+    const ChordDef* chords;   // H_TABLE
+    const float* trans;       // count x count; H_STACK works its weights out
+    // The cadence: where an authentic one lands, what stands before it, where
+    // a half and a deceptive one land, and the chord that always leads on.
+    int tonic, dominant, dominant7, deceptive, halfFinal, fallback;
+    bool functional;          // false = no dominant before the last chord
+    int offTonic[3];          // where a contrasting phrase may open
+    float barHold;            // chance a chord carries over a bar line...
+    int barHoldMinBars;       // ...in phrases at least this long
+    unsigned invertMask;      // chords that may stand in first inversion
+    unsigned firstInvMask;    // chords that always do
+    int turnaround;           // the chord closing a cadence bar that leads on; -1 = none
+    int altDominant[2];       // what may stand for the dominant outside STRICT; -1 = none
+    float pedalProb;          // chance a phrase sits on a tonic pedal
+    int stackStep, stackN;    // H_STACK
+    int extraCount;
+    StackExtra extras[4];
+    const char* prefix;       // H_STACK chord names: prefix and degree
+};
+
+const Harmony kClassicalHarmony = {
+    H_TABLE, C_COUNT, kChords, &kTrans[0][0],
+    C_I, C_V, C_V7, C_VI, C_V, C_IV, true,
+    {C_VI, C_IV, C_II}, 0.12f, 4,
+    (1u << C_I) | (1u << C_II) | (1u << C_IV) | (1u << C_V),
+    (1u << C_VII) | (1u << C_FLAT_II),
+    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, ""
+};
+
+// Jazz: sevenths and ninths on every degree, the motion of falling fifths
+// (ii-V-I, iii-vi-ii-V), secondary dominants, and outside STRICT the tritone
+// substitute and the altered dominant. The ninths are the ones the scale
+// holds; the minor column is the harmonic minor, whose dominant carries the
+// flat ninth by itself.
+enum JazzChordId {
+    J_I = 0, J_II, J_III, J_IV, J_V, J_VI, J_VII,
+    J_VI7, J_II7, J_I7, J_III7, J_SUB_V, J_V_ALT, J_MIX_IV, J_FLAT_VII7,
+    J_COUNT
+};
+
+const ChordDef kJazzChords[J_COUNT] = {
+    {{"Imaj9", 5, {0, 4, 7, 11, 2}, 0},    {"im(maj9)", 5, {0, 3, 7, 11, 2}, 0}},
+    {{"ii9", 5, {2, 5, 9, 0, 4}, 0},       {"iim7b5", 4, {2, 5, 8, 0, 0}, 0}},
+    {{"iii7", 4, {4, 7, 11, 2, 0}, 0},     {"-", 0, {0, 0, 0, 0, 0}, 0}},
+    {{"IVmaj9", 5, {5, 9, 0, 4, 7}, 0},    {"iv9", 5, {5, 8, 0, 3, 7}, 0}},
+    {{"V9", 5, {7, 11, 2, 5, 9}, 0},       {"V7b9", 5, {7, 11, 2, 5, 8}, 0}},
+    {{"vi9", 5, {9, 0, 4, 7, 11}, 0},      {"VImaj7", 4, {8, 0, 3, 7, 0}, 0}},
+    {{"viim7b5", 4, {11, 2, 5, 9, 0}, 0},  {"viio7", 4, {11, 2, 5, 8, 0}, 0}},
+    {{"VI7b9", 5, {9, 1, 4, 7, 10}, 1},    {"-", 0, {0, 0, 0, 0, 0}, 1}},
+    {{"II9", 5, {2, 6, 9, 0, 4}, 1},       {"II7", 4, {2, 6, 9, 0, 0}, 1}},
+    {{"I9", 5, {0, 4, 7, 10, 2}, 1},       {"I7b9", 5, {0, 4, 7, 10, 1}, 1}},
+    {{"III7b9", 5, {4, 8, 11, 2, 5}, 1},   {"-", 0, {0, 0, 0, 0, 0}, 1}},
+    // The tritone substitute: the dominant's third and seventh, on a root a
+    // tritone away, falling a semitone to the tonic.
+    {{"bII9", 5, {1, 5, 8, 11, 3}, 2},     {"bII9", 5, {1, 5, 8, 11, 3}, 2}},
+    // The altered dominant: raised fifth, flat ninth.
+    {{"V7alt", 5, {7, 11, 3, 5, 8}, 2},    {"V7alt", 5, {7, 11, 3, 5, 8}, 2}},
+    {{"iv9", 5, {5, 8, 0, 3, 7}, 2},       {"-", 0, {0, 0, 0, 0, 0}, 2}},
+    {{"bVII9", 5, {10, 2, 5, 8, 0}, 2},    {"bVII9", 5, {10, 2, 5, 8, 0}, 2}},
+};
+
+const float kJazzTrans[J_COUNT][J_COUNT] = {
+    //         I    ii   iii  IV   V    vi   vii  VI7  II7  I7   III7 subV Valt iv   bVII7
+    /*I    */ {0,   3,   1.5f, 2,  1,   3,   .3f, 1.5f, .6f, 1,  .4f, 0,   0,   .5f, .5f},
+    /*ii   */ {0,   0,   .3f, 0,   6,   0,   0,   0,   .3f, 0,   0,   2,   2,   0,   0},
+    /*iii  */ {0,   .5f, 0,   .8f, 0,   4,   0,   2.5f, 0,  0,   0,   0,   0,   0,   0},
+    /*IV   */ {1.5f, 1,  2,   0,   2,   0,   1,   0,   0,   0,   0,   0,   0,   1.5f, 1.5f},
+    /*V    */ {6,   0,   1,   0,   0,   1.5f, 0,  0,   0,   .7f, 0,   0,   0,   0,   0},
+    /*vi   */ {0,   5,   0,   1,   .5f, 0,   0,   0,   2,   0,   0,   0,   0,   0,   0},
+    /*vii  */ {1,   0,   2,   0,   0,   .5f, 0,   0,   0,   0,   4,   0,   0,   0,   0},
+    /*VI7  */ {0,   6,   0,   0,   0,   0,   0,   0,   1.5f, 0,  0,   0,   0,   0,   0},
+    /*II7  */ {0,   1.5f, 0,  0,   6,   0,   0,   0,   0,   0,   0,   1,   1,   0,   0},
+    /*I7   */ {0,   0,   0,   6,   0,   0,   0,   0,   0,   0,   0,   0,   0,   1,   0},
+    /*III7 */ {0,   0,   0,   0,   0,   6,   0,   1,   0,   0,   0,   0,   0,   0,   0},
+    /*subV */ {6,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0},
+    /*Valt */ {6,   0,   0,   0,   0,   1,   0,   0,   0,   0,   0,   0,   0,   0,   0},
+    /*iv   */ {3,   0,   0,   0,   1,   0,   0,   0,   0,   0,   0,   0,   0,   0,   3},
+    /*bVII7*/ {6,   0,   .5f, 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0},
+};
+
+const Harmony kJazzHarmony = {
+    H_TABLE, J_COUNT, kJazzChords, &kJazzTrans[0][0],
+    J_I, J_V, J_V, J_VI, J_V, J_II, true,
+    {J_II, J_VI, J_IV}, 0.1f, 4,
+    0, 0,
+    J_V, {J_SUB_V, J_V_ALT}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, ""
+};
+
+// Minimal: a handful of chords that share notes with their neighbours, each
+// held for bars, and no dominant before the last chord of a phrase: the
+// harmony drifts, it does not close.
+enum PatternChordId { P_I = 0, P_VI, P_IV, P_III, P_II, P_V, P_FLAT_VI, P_FLAT_VII, P_COUNT };
+
+const ChordDef kPatternChords[P_COUNT] = {
+    {{"I", 3, {0, 4, 7, 0, 0}, 0},        {"i", 3, {0, 3, 7, 0, 0}, 0}},
+    {{"vi7", 4, {9, 0, 4, 7, 0}, 0},      {"VImaj7", 4, {8, 0, 3, 7, 0}, 0}},
+    {{"IVmaj7", 4, {5, 9, 0, 4, 0}, 0},   {"iv7", 4, {5, 8, 0, 3, 0}, 0}},
+    {{"iii7", 4, {4, 7, 11, 2, 0}, 0},    {"IIImaj7", 4, {3, 7, 10, 2, 0}, 0}},
+    {{"ii7", 4, {2, 5, 9, 0, 0}, 0},      {"VII", 3, {10, 2, 5, 0, 0}, 0}},
+    {{"V", 3, {7, 11, 2, 0, 0}, 0},       {"v7", 4, {7, 10, 2, 5, 0}, 0}},
+    {{"bVImaj7", 4, {8, 0, 3, 7, 0}, 2},  {"IV", 3, {5, 9, 0, 0, 0}, 2}},
+    {{"bVII", 3, {10, 2, 5, 0, 0}, 2},    {"-", 0, {0, 0, 0, 0, 0}, 2}},
+};
+
+const float kPatternTrans[P_COUNT][P_COUNT] = {
+    //        I    vi   IV   iii  ii   V    bVI  bVII
+    /*I   */ {0,   3,   2,   2,   1,   1,   .6f, .6f},
+    /*vi  */ {1.5f, 0,  3,   1,   1,   .5f, 0,   0},
+    /*IV  */ {2,   1.5f, 0,  .5f, 2,   1,   0,   .5f},
+    /*iii */ {.5f, 2,   2,   0,   .5f, 0,   0,   0},
+    /*ii  */ {1,   .5f, 2,   .5f, 0,   1.5f, 0,  0},
+    /*V   */ {1.5f, 2,  1,   .5f, 0,   0,   0,   0},
+    /*bVI */ {2,   0,   0,   0,   0,   0,   0,   2},
+    /*bVII*/ {3,   0,   1,   0,   0,   0,   0,   0},
+};
+
+const Harmony kPatternHarmony = {
+    H_TABLE, P_COUNT, kPatternChords, &kPatternTrans[0][0],
+    P_I, P_V, P_V, P_VI, P_IV, P_IV, false,
+    {P_VI, P_IV, P_III}, 0.7f, 2,
+    0, 0,
+    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, ""
+};
+
+// Modal: chords of stacked fourths on the degrees of one mode, moving by
+// step, often over a tonic pedal; outside STRICT the tonic chord may slip a
+// semitone up or down and back. The cadence is the chord below the tonic
+// rising to it.
+const Harmony kQuartalHarmony = {
+    H_STACK, 9, 0, 0,
+    0, 6, 6, 5, 3, 1, true,
+    {3, 4, 1}, 0.7f, 2,
+    0, 0,
+    -1, {-1, -1}, 0.65f, 3, 4, 2,
+    {{0, 1, 0, {0, 0, 0, 0, 0}}, {0, -1, 0, {0, 0, 0, 0, 0}}}, "Q"
+};
+
+// Planing: ninth chords on the degrees of one mode, the same shape sliding
+// by step. Outside STRICT the tonic's shape also appears a tone below, a
+// minor third above and a major third below (exact parallels, out of the
+// mode), and so does a whole-tone chord.
+const Harmony kPlaningHarmony = {
+    H_STACK, 11, 0, 0,
+    0, 6, 6, 5, 4, 1, true,
+    {3, 5, 1}, 0.25f, 2,
+    0, 0,
+    -1, {-1, -1}, 0.2f, 2, 5, 4,
+    {{0, -2, 0, {0, 0, 0, 0, 0}}, {0, 3, 0, {0, 0, 0, 0, 0}}, {0, -4, 0, {0, 0, 0, 0, 0}},
+     {0, 0, 5, {2, 6, 10, 0, 4}}}, "P"
+};
+
+// The spelling of chord `id`, in the scale the style and SCALE put in force.
+inline ChordSpelling harmonySpelling(const Harmony& h, int id, int scale, const int* mode) {
+    if (h.kind == H_TABLE) return scale == SCALE_MINOR ? h.chords[id].minor : h.chords[id].major;
+    static const char* names[2][11] = {
+        {"Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q1 up", "Q1 down", "Qx", "Qy"},
+        {"P1", "P2", "P3", "P4", "P5", "P6", "P7", "P1 -2", "P1 +3", "P1 -4", "Pwt"},
+    };
+    ChordSpelling sp;
+    sp.name = names[h.prefix[0] == 'P' ? 1 : 0][id < 11 ? id : 10];
+    sp.n = h.stackN;
+    sp.cls = CC_DIATONIC;
+    for (int j = 0; j < 5; ++j) sp.semis[j] = 0;
+    int deg = id, shift = 0;
+    if (id >= 7) {
+        const StackExtra& e = h.extras[id - 7];
+        sp.cls = CC_BORROWED;
+        if (e.n > 0) {
+            sp.n = e.n;
+            for (int j = 0; j < e.n; ++j) sp.semis[j] = e.semis[j];
+            return sp;
+        }
+        deg = e.deg;
+        shift = e.shift;
+    }
+    for (int j = 0; j < h.stackN; ++j)
+        sp.semis[j] = floorMod(mode[(deg + j * h.stackStep) % 7] + shift, 12);
+    return sp;
+}
+
+// How readily chord b follows chord a.
+inline double harmonyTrans(const Harmony& h, int a, int b) {
+    if (h.kind == H_TABLE) return h.trans[a * h.count + b];
+    if (a == b) return 0.0;
+    if (a < 7 && b < 7) {
+        // Diatonic stacks move by step, less by third, and lean home.
+        int d = floorMod(b - a, 7);
+        if (d > 3) d = 7 - d;
+        double x = d == 1 ? 3.0 : (d == 2 ? 1.2 : 0.5);
+        return b == h.tonic ? 1.5 * x : x;
+    }
+    if (b >= 7) return a >= 7 ? 1.5 : (a == h.tonic ? 1.0 : 0.6);
+    return b == h.tonic ? 3.0 : 0.8;
+}
 
 // ---- left-hand figures -----------------------------------------------------
 
@@ -264,7 +482,25 @@ struct Writing {
     float pedal;           // 0 = dry, 1 = pedalled throughout
     float texW[TEX_COUNT];
     float lenW[3];         // 2, 4 and 8 bars
+    // Everything below is zero in the first four styles, which is how they
+    // stay as they were.
+    const Harmony* harmony; // its own harmony; null = the common-practice table
+    int modes[2];           // ModeId for SCALE major and minor
 };
+
+inline const Harmony& harmonyOf(const Writing& w) {
+    return w.harmony ? *w.harmony : kClassicalHarmony;
+}
+
+// The seven notes STRICT holds a style to: its mode for the SCALE setting.
+inline const int* keyScale(const Writing& w, const Params& p) {
+    int m = w.modes[p.scale == SCALE_MINOR ? 1 : 0];
+    return m == MODE_DEFAULT ? scaleSteps(p.scale) : modeSteps(m);
+}
+
+inline ChordSpelling chordSpelling(const Writing& w, const Params& p, int id) {
+    return harmonySpelling(harmonyOf(w), id, p.scale, keyScale(w, p));
+}
 
 const Writing kWritings[] = {
     // Four parts in even notes, a chord on every beat.
