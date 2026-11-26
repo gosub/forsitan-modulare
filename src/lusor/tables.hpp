@@ -266,6 +266,18 @@ const Harmony kPlaningHarmony = {
      {0, 0, 5, {2, 6, 10, 0, 4}}}, "P", -1
 };
 
+// Pointillist: three-note stacks of fourths on the degrees of a set that has
+// no tonic to lean on. They are there for the pedal and the form to hang
+// on; the notes are scattered over them, not built from them.
+const Harmony kPointHarmony = {
+    H_STACK, 7, 0, 0,
+    0, 6, 6, 5, 3, 1, false,
+    {4, 2, 1}, 0.5f, 2,
+    0, 0,
+    -1, {-1, -1}, 0, 3, 3, 0,
+    {{0, 0, 0, {0, 0, 0, 0, 0}}}, "Q", -1
+};
+
 // Song: triads of the major scale or the natural minor, in loops of four.
 // The minor column is not the same degree: it is the chord that sits in the
 // same place in the loops below.
@@ -598,7 +610,7 @@ const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 // Who writes the notes of a style. Most are a left-hand figure and a melody
 // (left.hpp, right.hpp); the others have a generator of their own (own.hpp),
 // for the right hand or for both.
-enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT };
+enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT, WG_POINT };
 
 // How the phrases of a style are grouped and how its harmony is planned.
 //   FORM_PERIODS  periods of two phrases, each aimed at a cadence
@@ -766,6 +778,16 @@ const Writing kWritings[] = {
      {1, 0, 0, 0, 1, 0}, {.2f, 1, 1},
      &kPatternHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0,
      WG_DRIFT, FORM_PERIODS, -8},
+    // Single notes far apart all over the keyboard, short ones and a few
+    // held, each at its own loudness, with no tonal centre: SCALE picks one
+    // of two sets (whole-tone and one note more, or octatonic) and KEY how
+    // often a note leaves it.
+    {"pointillist", 4, 1, {0, 0, 0, 0}, 0, 0,
+     {0},
+     0, 0, 0, 1, 0, .35f,
+     {1, 0, 0, 0, .5f, .3f}, {.6f, 1, .5f},
+     &kPointHarmony, {MODE_WHOLE, MODE_OCTATONIC}, VOICE_STACK, false, false, 0, 0, 0, 0, false, 0,
+     WG_POINT, FORM_PERIODS, 0},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 

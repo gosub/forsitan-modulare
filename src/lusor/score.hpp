@@ -171,6 +171,9 @@ inline const int* scaleSteps(int scale) {
 enum ModeId {
     MODE_DEFAULT = 0,     // major, or the harmonic minor
     MODE_MAJOR, MODE_HARMONIC_MINOR, MODE_DORIAN, MODE_MIXOLYDIAN, MODE_LYDIAN, MODE_AEOLIAN,
+    // Two sets with no tonic to lean on: the whole-tone scale and one note
+    // more, and seven notes of the scale of alternating semitones and tones.
+    MODE_WHOLE, MODE_OCTATONIC,
     MODE_COUNT
 };
 
@@ -183,6 +186,8 @@ inline const int* modeSteps(int mode) {
         {0, 2, 4, 5, 7, 9, 10},
         {0, 2, 4, 6, 7, 9, 11},
         {0, 2, 3, 5, 7, 8, 10},
+        {0, 2, 4, 6, 8, 10, 11},
+        {0, 1, 3, 4, 6, 7, 9},
     };
     return steps[mode < 0 || mode >= MODE_COUNT ? 0 : mode];
 }

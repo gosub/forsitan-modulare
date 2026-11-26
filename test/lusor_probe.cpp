@@ -863,6 +863,7 @@ struct StyleNumbers {
     double grid;       // share of note onsets on a sixteenth of a beat
     double wide;       // mean distance between one right-hand melody note and the next, semitones
     double rate;       // notes a beat
+    double velSd;      // spread of the velocities
     double octaves;    // share of the left hand's strokes that are a bare octave
     double leap;       // mean distance between the lowest notes of the left hand's successive strokes, semitones
     int pcs;           // pitch classes used
@@ -877,6 +878,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     double pedal = 0, bassT = 0, walk = 0, lhN = 0, leap = 0, strokes = 0, octs = 0, lhStrokes = 0;
     double rhLen = 0, rhN = 0, onGrid = 0, allN = 0, wide = 0, wideN = 0, beats = 0;
     bool pcs[12] = {false};
+    Stats vels;
     for (int s = 1; s <= kSeeds; ++s) {
         Params p;
         p.writing = wi;
@@ -904,6 +906,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
             for (size_t k = 0; k < ph[i].played.size(); ++k) {
                 const Played& q = ph[i].played[k];
                 pcs[((q.pitch - p.root) % 12 + 12) % 12] = true;
+                vels.add(q.vel);
                 double f = q.nominal - std::floor(q.nominal);
                 if (std::fabs(f - 0.5) < 1e-6) {
                     double g = q.on - std::floor(q.nominal);
@@ -1023,6 +1026,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     r.grid = allN > 0 ? onGrid / allN : 0;
     r.wide = wideN > 0 ? wide / wideN : 0;
     r.rate = beats > 0 ? allN / beats : 0;
+    r.velSd = vels.sd();
     r.octaves = lhStrokes > 0 ? octs / lhStrokes : 0;
     r.pcs = 0;
     for (int i = 0; i < 12; ++i)
@@ -1068,11 +1072,16 @@ static void measureStyles() {
 
     // ---- the second set
     const int stride = writingByName("stride");
-    printf("  %-10s %6s %6s %6s %6s\n", "", "notes", "RH len", "on the", "RH");
-    printf("  %-10s %6s %6s %6s %6s\n", "", "a beat", "beats", "grid", "leap");
+    printf("  %-11s %6s %6s %6s %6s %6s\n", "", "notes", "RH len", "on the", "RH", "vel");
+    printf("  %-11s %6s %6s %6s %6s %6s\n", "", "a beat", "beats", "grid", "leap", "sd");
     for (int wi = 0; wi < kWritingCount; ++wi)
-        printf("  %-10s %6.2f %6.2f %5.0f%% %6.1f\n", kWritings[wi].name, n[wi].rate, n[wi].rhLen,
-               100 * n[wi].grid, n[wi].wide);
+        printf("  %-11s %6.2f %6.2f %5.0f%% %6.1f %6.1f\n", kWritings[wi].name, n[wi].rate, n[wi].rhLen,
+               100 * n[wi].grid, n[wi].wide, n[wi].velSd);
+    const int point = writingByName("pointillist");
+    ok = n[point].wide >= 12.0 && n[point].velSd >= 14.0;
+    for (int wi = 0; wi < kWritingCount; ++wi)
+        if (wi != point && (n[wi].wide > 0.8 * n[point].wide || n[wi].velSd > 0.75 * n[point].velSd)) ok = false;
+    check(ok, "pointillist: an octave or more from one right-hand note to the next and a velocity spread of 14 or more, both well beyond any other style");
     const int drift = writingByName("drift");
     ok = n[drift].rhLen >= 2.5 && n[drift].grid <= 0.3 && n[drift].rate <= 0.8;
     for (int wi = 0; wi < kWritingCount; ++wi)
@@ -1086,8 +1095,8 @@ static void measureStyles() {
     check(ok, "song: a chord a bar, half or more of the left hand's strokes bare octaves (a quarter or less in any other style), the top line repeating");
     ok = n[stride].leap >= 9.0 && n[stride].swing >= 1.3 && n[stride].swing <= 1.7;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (wi != stride && n[wi].leap >= n[stride].leap - 2.0) ok = false;
-    check(ok, "stride: the left hand leaps 9 semitones or more from stroke to stroke, 2 more than any other style, swung 1.3 to 1.7 to 1");
+        if (wi != stride && kWritings[wi].gen == WG_NONE && n[wi].leap >= n[stride].leap - 2.0) ok = false;
+    check(ok, "stride: the left hand leaps 9 semitones or more from stroke to stroke, 2 more than any other style with a left-hand figure, swung 1.3 to 1.7 to 1");
 
     ok = n[swing].early >= 0.10 && n[ballad].early >= 0.06;
     for (int wi = 0; wi < kWritingCount; ++wi)
@@ -1171,8 +1180,8 @@ static void measureStyles() {
             snprintf(buf, sizeof buf, "%s: tritone substitutes, altered dominants and blue notes all occur", kWritings[wi].name);
             check(subs > 0 && alts > 0 && blue > 0, buf);
         } else {
-            snprintf(buf, sizeof buf, "%s: chords from outside the mode occur", kWritings[wi].name);
-            check(borrowed > 0, buf);
+            snprintf(buf, sizeof buf, "%s: chords or notes from outside the mode occur", kWritings[wi].name);
+            check(borrowed > 0 || outside > 0, buf);
         }
     }
 }

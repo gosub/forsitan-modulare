@@ -275,10 +275,87 @@ inline void generateDrift(const PhrasePlan& pl, const Params& p, const Writing& 
     }
 }
 
+// ---- pointillist ------------------------------------------------------------------
+//
+// Sixteen places a bar, few taken, each by one hand or the other. A note is
+// anywhere in its hand's half of the keyboard but far from that hand's last
+// one, short more often than not, and has a loudness of its own. One in
+// four has a second note a seventh or a ninth away. The notes are those of
+// the set SCALE picks; outside STRICT a note may ignore the set, as often
+// as KEY and CHROM say.
+inline void generatePoint(const PhrasePlan& pl, const Params& p, const Writing& w,
+                          const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
+    const int root = p.root;
+    const int bpb = pl.beatsPerBar;
+    const int split = handSplit(p);
+    const int* key = keyScale(w, p);
+    const double d = clamp01(p.density);
+    const bool left = p.balance <= 0.92f, right = p.balance >= 0.08f;
+    const double any = p.keyMode == KEY_STRICT ? 0.0
+                       : (p.keyMode == KEY_HARMONIC ? 0.5 * clamp01(p.chromaticism)
+                                                    : 0.4 + 0.6 * clamp01(p.chromaticism));
+    const double pEv = (0.8 + 7.0 * d) / 16.0;
+    const int rhHi = split + 36 > 100 ? 100 : split + 36;
+    int prevL = split - 14, prevR = split + 14;
+
+    for (int b = 0; b < pl.bars && b < 8; ++b) {
+        const double barStart = pl.start + (double)(b * bpb);
+        Rng rng = barStream(seed, pl, b, 6100);
+        if (b == pl.bars - 1) {
+            // The phrase ends on two held notes at the edges: the root of
+            // its last chord low, a note of it high.
+            const Chord& c = chordAt(chords, barStart);
+            const double dur = pl.closing ? (double)bpb : (double)bpb - 1.0;
+            if (left) put(out, barStart, dur, nearestPitch(root + c.semis[0], 34 + registerShift(p), 28, split - 1),
+                          HAND_LEFT, ROLE_BASS, -8);
+            if (right) put(out, barStart, dur, nearestPitch(root + c.semis[c.n - 1], split + 26, split, rhHi),
+                           HAND_RIGHT, ROLE_MELODY, -8, true);
+            continue;
+        }
+        for (int s = 0; s < 4 * bpb; ++s) {
+            const double u = rng.uniform(), handDraw = rng.uniform(), pitchDraw = rng.uniform();
+            const double anyDraw = rng.uniform(), durDraw = rng.uniform(), accDraw = rng.uniform();
+            const double dyadDraw = rng.uniform(), dyadPitch = rng.uniform();
+            if (u >= pEv) continue;
+            const bool rh = handDraw < 0.5;
+            if (rh ? !right : !left) continue;
+            const int lo = rh ? split : 28, hi = rh ? rhHi : split - 1;
+            int& prev = rh ? prevR : prevL;
+            const bool free = anyDraw < any;
+            Pool pool;
+            for (int q = lo; q <= hi; ++q) {
+                if (!free && !inScale(q, key, root)) continue;
+                int far = std::abs(q - prev);
+                pool.add(q, far >= 9 ? 4.0 : (far >= 5 ? 1.0 : 0.15));
+            }
+            const int q = pool.draw(pitchDraw, prev);
+            const double t = barStart + 0.25 * s;
+            double dur = durDraw < 0.65 ? 0.25 : (durDraw < 0.88 ? 1.0 : 2.0 + 2.0 * (durDraw - 0.88) / 0.12);
+            if (t + dur > pl.end()) dur = pl.end() - t;
+            static const int accents[5] = {-22, -12, 0, 12, 24};
+            const int accent = accents[(int)(accDraw * 5.0) % 5];
+            put(out, t, dur, q, rh ? HAND_RIGHT : HAND_LEFT, rh ? ROLE_MELODY : ROLE_BASS, accent);
+            if (dyadDraw < 0.25) {
+                // A seventh or a ninth above, or under when there is no room.
+                int q2 = q + 9 + (int)(dyadPitch * 6.0);
+                while (q2 <= hi && !free && !inScale(q2, key, root)) ++q2;
+                if (q2 > hi) {
+                    q2 = q - 9 - (int)(dyadPitch * 6.0);
+                    while (q2 >= lo && !free && !inScale(q2, key, root)) --q2;
+                }
+                if (q2 >= lo && q2 <= hi)
+                    put(out, t, dur, q2, rh ? HAND_RIGHT : HAND_LEFT, rh ? ROLE_FILL : ROLE_INNER, accent);
+            }
+            prev = q;
+        }
+    }
+}
+
 // The styles written for both hands at once.
 inline void generateOwn(const PhrasePlan& pl, const Params& p, const Writing& w,
                         const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
     if (w.gen == WG_DRIFT) generateDrift(pl, p, w, chords, seed, out);
+    if (w.gen == WG_POINT) generatePoint(pl, p, w, chords, seed, out);
 }
 
 } // namespace lusor

@@ -154,7 +154,8 @@ struct Channel {
 };
 
 inline const char* modeName(int mode, int scale) {
-    static const char* names[MODE_COUNT] = {"", "major", "minor", "dorian", "mixolydian", "lydian", "nat minor"};
+    static const char* names[MODE_COUNT] = {"", "major", "minor", "dorian", "mixolydian", "lydian", "nat minor",
+                                             "whole-tone", "octatonic"};
     if (mode == MODE_DEFAULT) return scale == SCALE_MINOR ? "minor" : "major";
     return names[mode];
 }
@@ -283,9 +284,9 @@ struct Lusor : Module {
 
     Lusor() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-        configSwitch(WRITING_PARAM, 0.f, 11.f, 1.f, "Style of writing",
+        configSwitch(WRITING_PARAM, 0.f, 12.f, 1.f, "Style of writing",
                      {"Chorale", "Sonatina", "Nocturne", "Waltz", "Ballad", "Swing", "Modal", "Minimal", "Impression",
-                      "Stride", "Song", "Drift"});
+                      "Stride", "Song", "Drift", "Pointillist"});
         configSwitch(PERFORM_PARAM, 0.f, 10.f, 1.f, "Performance style",
                      {"Rigid", "Singing", "Romantic", "Nervous", "Contemplative", "Laid back", "Driving",
                       "Light", "Heavy", "Hesitant", "Dramatic"});
