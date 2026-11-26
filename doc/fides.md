@@ -46,9 +46,10 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 |---|---|
 | **dynamics** | How much the VEL input matters. At 100% the 0 to 10 V range is the whole range of the hammer; at 0% every strike is the same mezzo-forte; above 100% the range is stretched. A harder strike is not only louder: the felt stiffens and the tone brightens. |
 | **noise** | Level of what a strike sounds like apart from its strings: the knock of the action under the note and the short hiss between its partials. |
-| **damper** | Strength of the dampers, from a quarter to four times the fitted one. Low values let released notes ring on; high values stop them dead. |
+| **damp** | Strength of the dampers, from a quarter to four times the fitted one. Low values let released notes ring on; high values stop them dead. |
 | **resonance** | How much the strings that are free (pedal down, or keys held) answer the ones that are struck. 100% is the coupling the bridge itself gives. |
 | **level** | Output level. At 100% played music peaks around 4 V. |
+| **pedal** | The sustain pedal as a button: press it and the dampers stay up until it is pressed again. It lights whenever the pedal is down, by the button or by the jack. |
 
 ## Jacks
 
@@ -57,7 +58,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 | **v/oct** | Polyphonic pitch, read when a gate goes high. |
 | **gate** | Polyphonic gate. Up to 16 channels. |
 | **vel** | Polyphonic velocity, 0 to 10 V. Unpatched, every strike is mezzo-forte. |
-| **ped** | Sustain pedal: above 1 V the dampers are up. |
+| **ped** | Sustain pedal gate: above 1 V the dampers are up. The button and the gate add: either holds the pedal down. |
 | **L, R** | Stereo output, as two microphones over the strings hear it. |
 
 ## What to expect

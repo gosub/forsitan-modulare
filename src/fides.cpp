@@ -27,6 +27,7 @@ struct Fides : Module {
         RELEASE_PARAM,
         RESONANCE_PARAM,
         LEVEL_PARAM,
+        PEDAL_PARAM,
         PARAMS_LEN
     };
     enum InputId {
@@ -44,6 +45,7 @@ struct Fides : Module {
     enum LightId {
         L_LIGHT,
         R_LIGHT,
+        PEDAL_LIGHT,
         LIGHTS_LEN
     };
 
@@ -60,7 +62,7 @@ struct Fides : Module {
     int pendingKey[16] = {};
     int settle[16] = {};
     static const int kSettle = 2;
-    bool pedalDown = false;
+    bool pedalDown = false, pedalGate = false, pedalButton = false;
     int ctl = 0;
     float levelGain = 1.f, dynamics = 1.f;
     float lightL = 0.f, lightR = 0.f, wait = 0.f;
@@ -83,6 +85,7 @@ struct Fides : Module {
         configParam(RELEASE_PARAM, -2.f, 2.f, 0.f, "Damper strength", "x", 2.f, 1.f);
         configParam(RESONANCE_PARAM, 0.f, 2.f, 1.f, "Sympathetic resonance", "%", 0.f, 100.f);
         configParam(LEVEL_PARAM, 0.f, 2.f, 1.f, "Level", "%", 0.f, 100.f);
+        configSwitch(PEDAL_PARAM, 0.f, 1.f, 0.f, "Sustain pedal", {"Up", "Down"});
         configInput(VOCT_INPUT, "V/oct (polyphonic)");
         configInput(GATE_INPUT, "Gate (polyphonic)");
         configInput(VEL_INPUT, "Velocity, 0 to 10 V (polyphonic)");
@@ -187,6 +190,8 @@ struct Fides : Module {
 
         if ((ctl++ & 31) == 0) {
             dynamics = params[DYNAMICS_PARAM].getValue();
+            pedalButton = params[PEDAL_PARAM].getValue() > 0.5f;
+            lights[PEDAL_LIGHT].setBrightness(pedalDown ? 1.f : 0.f);
             p.noiseGain = params[NOISE_PARAM].getValue();
             p.damperScale = std::pow(2.0, (double)params[RELEASE_PARAM].getValue());
             p.sympathy = params[RESONANCE_PARAM].getValue();
@@ -195,8 +200,10 @@ struct Fides : Module {
 
         // the pedal
         {
+            // the button or the gate, whichever is down
             const float v = inputs[SUSTAIN_INPUT].getVoltage();
-            const bool want = pedalDown ? v > 0.5f : v >= 1.f;
+            pedalGate = pedalGate ? v > 0.5f : v >= 1.f;
+            const bool want = pedalGate || pedalButton;
             if (want != pedalDown) {
                 pedalDown = want;
                 p.setPedal(want);
@@ -269,7 +276,7 @@ struct FidesWidget : ModuleWidget {
         setModule(module);
         setPanel(createPanel(asset::plugin(pluginInstance, "res/fides.svg")));
 
-// @layout:begin fides 60.96 128.5
+// @layout:begin fides 40.64 128.5
 // @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
@@ -279,6 +286,7 @@ struct FidesWidget : ModuleWidget {
 // @elem RELEASE_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem RESONANCE_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LEVEL_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem PEDAL_PARAM VCVLightLatch 3.05 param "" 0.0 light=PEDAL_LIGHT
 // @elem VOCT_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem GATE_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem VEL_INPUT PJ301MPort 4.01 input "" 0.0
@@ -287,38 +295,40 @@ struct FidesWidget : ModuleWidget {
 // @elem R_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem L_LIGHT SmallLight 1.0 light "" 0.0
 // @elem R_LIGHT SmallLight 1.0 light "" 0.0
-// @elem LABEL_DYNAMICS label 0.0 label "dynamics" 0.0 16.00 32.50
-// @elem LABEL_NOISE label 0.0 label "noise" 0.0 44.96 32.50
-// @elem LABEL_RELEASE label 0.0 label "damper" 0.0 16.00 51.50
-// @elem LABEL_RESONANCE label 0.0 label "resonance" 0.0 44.96 51.50
-// @elem LABEL_LEVEL label 0.0 label "level" 0.0 30.48 70.50
-// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 9.48 91.50
-// @elem LABEL_GATE label 0.0 label "gate" 0.0 23.48 91.50
-// @elem LABEL_VEL label 0.0 label "vel" 0.0 37.48 91.50
-// @elem LABEL_SUSTAIN label 0.0 label "ped" 0.0 51.48 91.50
-// @elem BOX_L panel_box 7.0 box "" 0.0 20.48 105.50
-// @elem BOX_R panel_box 7.0 box "" 0.0 40.48 105.50
-// @elem LABEL_L label 0.0 label "L" 0.0 20.48 111.00
-// @elem LABEL_R label 0.0 label "R" 0.0 40.48 111.00
-// @elem LOGO forsitan_logo 0.0 logo "" 0.0 30.48 122.50
+// @elem LABEL_DYNAMICS label 0.0 label "dynamics" 0.0 11.50 29.50
+// @elem LABEL_NOISE label 0.0 label "noise" 0.0 29.14 29.50
+// @elem LABEL_RELEASE label 0.0 label "damp" 0.0 11.50 46.50
+// @elem LABEL_RESONANCE label 0.0 label "resonance" 0.0 29.14 46.50
+// @elem LABEL_LEVEL label 0.0 label "level" 0.0 11.50 63.50
+// @elem LABEL_PEDAL label 0.0 label "pedal" 0.0 29.14 63.50
+// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 11.50 79.00
+// @elem LABEL_GATE label 0.0 label "gate" 0.0 29.14 79.00
+// @elem LABEL_VEL label 0.0 label "vel" 0.0 11.50 93.50
+// @elem LABEL_SUSTAIN label 0.0 label "ped" 0.0 29.14 93.50
+// @elem BOX_L panel_box 7.0 box "" 0.0 11.50 106.00
+// @elem BOX_R panel_box 7.0 box "" 0.0 29.14 106.00
+// @elem LABEL_L label 0.0 label "L" 0.0 11.50 111.50
+// @elem LABEL_R label 0.0 label "R" 0.0 29.14 111.50
+// @elem LOGO forsitan_logo 0.0 logo "" 0.0 20.32 122.50
 
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
-        addChild(createWidget<ScrewSilver>(mm2px(Vec(53.34f, 0.00f)))); // SCREW_TR
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(33.02f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
-        addChild(createWidget<ScrewSilver>(mm2px(Vec(53.34f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.00f, 24.00f)), module, Fides::DYNAMICS_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(44.96f, 24.00f)), module, Fides::NOISE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.00f, 43.00f)), module, Fides::RELEASE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(44.96f, 43.00f)), module, Fides::RESONANCE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(30.48f, 62.00f)), module, Fides::LEVEL_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.48f, 84.00f)), module, Fides::VOCT_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(23.48f, 84.00f)), module, Fides::GATE_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(37.48f, 84.00f)), module, Fides::VEL_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(51.48f, 84.00f)), module, Fides::SUSTAIN_INPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(20.48f, 103.50f)), module, Fides::L_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(40.48f, 103.50f)), module, Fides::R_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(25.48f, 100.50f)), module, Fides::L_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(45.48f, 100.50f)), module, Fides::R_LIGHT));
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(33.02f, 123.42f)))); // SCREW_BR
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 21.00f)), module, Fides::DYNAMICS_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 21.00f)), module, Fides::NOISE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 38.00f)), module, Fides::RELEASE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 38.00f)), module, Fides::RESONANCE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 55.00f)), module, Fides::LEVEL_PARAM));
+        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(29.14f, 55.00f)), module, Fides::PEDAL_PARAM, Fides::PEDAL_LIGHT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.50f, 71.50f)), module, Fides::VOCT_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.14f, 71.50f)), module, Fides::GATE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.50f, 86.00f)), module, Fides::VEL_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.14f, 86.00f)), module, Fides::SUSTAIN_INPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(11.50f, 104.00f)), module, Fides::L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(29.14f, 104.00f)), module, Fides::R_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(16.50f, 101.00f)), module, Fides::L_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(34.14f, 101.00f)), module, Fides::R_LIGHT));
         // @layout:end
     }
 };

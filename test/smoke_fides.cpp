@@ -96,6 +96,20 @@ static void testAll() {
     Lvl q = run(m, fr, 0.2);
     report(MOD, "pedal_up_silent", q.rms, q.rms < 1e-3);
 
+    // the pedal button holds a key as the gate does
+    m.params[Fides::PEDAL_PARAM].setValue(1.f);
+    run(m, fr, 0.01);
+    gate(m, 0, 10.f);
+    Lvl b0 = run(m, fr, 0.3);
+    gate(m, 0, 0.f);
+    run(m, fr, 0.7);
+    Lvl b1 = run(m, fr, 0.2);
+    report(MOD, "pedal_button_holds_db", db(b1.rms) - db(b0.rms), db(b1.rms) - db(b0.rms) > -20);
+    m.params[Fides::PEDAL_PARAM].setValue(0.f);
+    run(m, fr, 4.0);
+    Lvl b2 = run(m, fr, 0.2);
+    report(MOD, "pedal_button_up_silent", b2.rms, b2.rms < 1e-3);
+
     // velocity
     gate(m, 0, 10.f, 0.f, 2.f);
     Lvl soft = run(m, fr, 0.3);
