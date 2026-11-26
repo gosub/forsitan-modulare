@@ -590,8 +590,8 @@ static void measurePhrases() {
                 ++cad[pl.cadence];
                 ++tex[pl.texture];
                 if (pl.texture == TEX_CLIMAX && pl.posInPeriod == 0) ++climaxFirst;
-                // A style that loops has no cadence to land on.
-                if (kWritings[wi].form == FORM_LOOP) continue;
+                // A style that loops, or goes round twelve bars, has no cadence to land on.
+                if (kWritings[wi].form != FORM_PERIODS) continue;
                 ++total;
                 const Harmony& h = harmonyOf(kWritings[wi]);
                 int want = pl.cadence == CAD_HALF ? h.halfFinal : (pl.cadence == CAD_AUTHENTIC ? h.tonic : h.deceptive);
@@ -1098,6 +1098,36 @@ static void measureStyles() {
     for (int wi = 0; wi < kWritingCount; ++wi)
         printf("  %-11s %6.2f %6.2f %5.0f%% %6.1f %6.1f\n", kWritings[wi].name, n[wi].rate, n[wi].rhLen,
                100 * n[wi].grid, n[wi].wide, n[wi].velSd);
+    {
+        // Twelve bars: which chord each bar of a chorus begins on, in STRICT.
+        const int blues = writingByName("blues");
+        static const int want[12] = {B_I, -1, B_I, B_I, B_IV, B_IV, B_I, B_I, B_V, B_IV, B_I, B_I};
+        long choruses = 0, right = 0, phrasesOf4 = 0, phrases = 0;
+        for (int s = 1; s <= kSeeds; ++s) {
+            Params p;
+            p.writing = blues;
+            std::vector<Phrase> ph = render(p, (uint64_t)s, 96);
+            for (size_t i = 0; i < ph.size(); ++i) {
+                ++phrases;
+                if (ph[i].plan.bars == 4) ++phrasesOf4;
+            }
+            for (size_t i = 0; i + 2 < ph.size(); i += 3) {
+                ++choruses;
+                bool good = ph[i].plan.posInPeriod == 0 && ph[i + 2].plan.lastOfPeriod &&
+                            ph[i].plan.material == ph[i + 1].plan.material;
+                for (int b = 0; b < 12 && good; ++b) {
+                    const Phrase& x = ph[i + (size_t)(b / 4)];
+                    int id = chordAt(x.chords, x.plan.start + 4.0 * (b % 4)).id;
+                    if (want[b] >= 0 && id != want[b]) good = false;
+                    if (want[b] < 0 && id != B_I && id != B_IV) good = false;
+                }
+                if (good) ++right;
+            }
+        }
+        printf("  blues: %ld of %ld choruses are I I I I, IV IV I I, V IV I I, the first phrase said twice\n", right, choruses);
+        check(choruses > 0 && right == choruses && phrasesOf4 == phrases && n[blues].swing >= 1.8 && n[blues].swing <= 2.1,
+              "blues: every chorus is three phrases of four bars on the twelve-bar chords, swung 1.8 to 2.1 to 1");
+    }
     const int toccata = writingByName("toccata");
     printf("  toccata: %.0f%% of beats are four sixteenths, %.0f%% of its notes are the left hand's\n",
            100 * n[toccata].sixteenths, 100 * n[toccata].lhShare);

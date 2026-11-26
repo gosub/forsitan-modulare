@@ -299,6 +299,54 @@ inline void walkBar(const PhrasePlan& pl, const Params& p, const Writing& w,
     }
 }
 
+// One bar of boogie. Four patterns, by DENSITY: root and fifth then root and
+// sixth as two long strokes; a line of quarters up the chord to its sixth;
+// the same line in eighths, on to the seventh and back; and the shuffle,
+// root and fifth then root and sixth in pairs of eighths. The sixth and the
+// seventh are the ones the mode has there when the key is STRICT.
+inline void boogieBar(const PhrasePlan& pl, const Params& p, const Writing& w,
+                      const std::vector<Chord>& chords, double barStart, int centre,
+                      std::vector<Note>& out) {
+    const int* key = keyScale(w, p);
+    const int split = handSplit(p);
+    const float d = clamp01(p.density);
+    const int variant = d < 0.2f ? 0 : (d < 0.45f ? 1 : (d < 0.7f ? 2 : 3));
+    const bool strict = p.keyMode == KEY_STRICT;
+    const int steps = variant == 0 ? 2 : (variant == 1 ? pl.beatsPerBar : 2 * pl.beatsPerBar);
+    const double len = variant == 0 ? 2.0 : (variant == 1 ? 1.0 : 0.5);
+    for (int s = 0; s < steps; ++s) {
+        const double t = barStart + s * len;
+        const Chord& c = chordAt(chords, t);
+        const int r = nearestPitch(p.root + c.semis[0], centre, 28, split - 13);
+        const int third = r + floorMod(c.semis[1] - c.semis[0], 12);
+        const int fifth = r + floorMod(c.semis[2] - c.semis[0], 12);
+        int six = r + 9, sev = r + 10;
+        if (strict && !inScale(six, key, p.root)) six = inScale(r + 10, key, p.root) ? r + 10 : (inScale(r + 8, key, p.root) ? r + 8 : fifth);
+        if (strict && !inScale(sev, key, p.root)) sev = r + 12;
+        if (variant == 0) {
+            Note a = {t, len, r, HAND_LEFT, ROLE_BASS, false, 0};
+            Note b = {t, len, s == 0 ? fifth : six, HAND_LEFT, ROLE_INNER, false, 0};
+            out.push_back(a);
+            out.push_back(b);
+        } else if (variant == 3) {
+            static const int upper[8] = {0, 0, 1, 1, 2, 2, 1, 1};
+            int k = upper[s % 8];
+            int top = k == 0 ? fifth : (k == 1 ? six : (p.energy > 0.6f ? sev : fifth));
+            Note a = {t, len, r, HAND_LEFT, ROLE_BASS, false, 0};
+            Note b = {t, len, top, HAND_LEFT, ROLE_INNER, false, 0};
+            out.push_back(a);
+            out.push_back(b);
+        } else {
+            static const int quarters[4] = {0, 1, 2, 3};
+            static const int eighths[8] = {0, 1, 2, 3, 4, 3, 2, 1};
+            int k = variant == 1 ? quarters[s % 4] : eighths[s % 8];
+            int q = k == 0 ? r : (k == 1 ? third : (k == 2 ? fifth : (k == 3 ? six : sev)));
+            Note a = {t, len, q, HAND_LEFT, ROLE_BASS, false, 0};
+            out.push_back(a);
+        }
+    }
+}
+
 // The left hand's cell in the pattern style: a few of the voiced chord's
 // notes in a fixed order, drawn once for the whole piece, cycled without
 // regard for the bar line. Its length is 3, 5 or 6 notes, so against a bar
@@ -395,6 +443,10 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
         const Figure& fig = kFigures[f];
         if (fig.gen == GEN_WALK) {
             walkBar(pl, p, w, chords, rng, barStart, centre, st, out);
+            continue;
+        }
+        if (fig.gen == GEN_BOOGIE) {
+            boogieBar(pl, p, w, chords, barStart, centre, out);
             continue;
         }
         if (fig.gen == GEN_PATTERN) {

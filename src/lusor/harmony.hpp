@@ -90,6 +90,42 @@ inline void planLoop(const PhrasePlan& pl, const Params& p, const Writing& w, ui
         for (int k = N - w.units; k < N; ++k) ids[k] = harmonyOf(w).tonic;
 }
 
+// FORM_BLUES: the twelve bars. Where this phrase stands in its chorus says
+// which four it gets:
+//   I  I  I  I     (the second bar on IV, half the time)
+//   IV IV I  I
+//   V  IV I  I-V   (the second half of the last bar leads into the next chorus)
+// Outside STRICT the subdominant and the dominant are real dominant
+// sevenths as often as KEY and CHROM allow, a diminished chord may lead
+// from the subdominant home, and in minor the answer may open on the flat
+// sixth.
+inline void planBlues(const PhrasePlan& pl, const Params& p, const Writing& w, uint64_t seed,
+                      const ChordSpelling* sp, int* ids) {
+    Rng rng = stream(seed, L_HARMONY, 0x200000ull + (uint64_t)pl.period, 4300);
+    const bool quick = rng.chance(0.5);
+    const double dimDraw = rng.uniform(), sixDraw = rng.uniform();
+    double draws[12];
+    for (int i = 0; i < 12; ++i) draws[i] = rng.uniform();
+    double real = 1.2 * classWeight(CC_BORROWED, p);
+    if (real > 1.0) real = 1.0;
+    static const int plain[3][4] = {{B_I, B_I, B_I, B_I}, {B_IV, B_IV, B_I, B_I}, {B_V, B_IV, B_I, B_I}};
+    const int pos = pl.posInPeriod < 0 ? 0 : (pl.posInPeriod > 2 ? 2 : pl.posInPeriod);
+    const int U = w.units;
+    for (int k = 0; k < pl.bars * U; ++k) {
+        const int b = (k / U) % 4;
+        int id = plain[pos][b];
+        if (pos == 0 && b == 1 && quick) id = B_IV;
+        if (pos == 2 && b == 3 && !pl.closing && k % U >= (U + 1) / 2 && U > 1) id = B_V;
+        const bool r = draws[4 * pos + b] < real;
+        if (pos == 1 && b == 1 && dimDraw < 0.4 * real) id = B_DIM;
+        else if (pos == 2 && b == 0 && sp[B_VI7].n > 0 && sixDraw < 0.5 * real) id = B_VI7;
+        else if (pos == 2 && b == 1 && sp[B_VI7].n > 0 && sixDraw < 0.5 * real) id = B_V7;
+        else if (id == B_IV && r) id = B_IV7;
+        else if (id == B_V && r) id = B_V7;
+        ids[k] = id;
+    }
+}
+
 inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
                         uint64_t seed, std::vector<Chord>& out) {
     const Harmony& h = harmonyOf(w);
@@ -107,6 +143,11 @@ inline void planHarmony(const PhrasePlan& pl, const Params& p, const Writing& w,
     ChordSpelling sp[24];
     for (int c = 0; c < h.count; ++c) sp[c] = harmonySpelling(h, c, p.scale, mode);
 
+    if (w.form == FORM_BLUES) {
+        planBlues(pl, p, w, seed, sp, ids);
+        emitChords(pl, w, ids, inv, N, sp, -1, out);
+        return;
+    }
     if (w.form == FORM_LOOP) {
         planLoop(pl, p, w, seed, sp, ids);
         emitChords(pl, w, ids, inv, N, sp, -1, out);

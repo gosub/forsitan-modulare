@@ -32,8 +32,9 @@ struct Form {
     int phrase;       // next phrase number
     double beat;      // where the next phrase starts
     int barsLeft;     // bars still to fill, or -1 for a piece without an end
-    PhrasePlan pending[2];
+    PhrasePlan pending[3];
     int pendingCount, pendingPos;
+    int groupBars;    // the shortest group of phrases the style in force plans at once
 
     Form() { reset(1); }
 
@@ -44,12 +45,13 @@ struct Form {
         beat = 0.0;
         barsLeft = -1;
         pendingCount = pendingPos = 0;
+        groupBars = 4;
     }
 
     // The piece is over when a length was asked for and no period fits in
     // what is left of it.
     bool finished() const {
-        return pendingPos >= pendingCount && barsLeft >= 0 && barsLeft < 4;
+        return pendingPos >= pendingCount && barsLeft >= 0 && barsLeft < groupBars;
     }
 
     // Forget the second phrase of the period if it has not been handed out:
@@ -87,7 +89,49 @@ private:
         return t < 0 ? TEX_MELODY : t;
     }
 
+    // FORM_BLUES: a chorus of twelve bars. Three phrases of four: a
+    // statement, the statement again (the chords under it are what change),
+    // and an answer that closes.
+    void planChorus(const Params& p, const Writing& w, int writing) {
+        Rng rng = stream(seed, L_FORM, (uint64_t)period, 0);
+        double temp = temperatureOf(p.variation);
+        groupBars = 12;
+        bool closing = barsLeft >= 0 && barsLeft - 12 < 12;
+        bool reuseMain = rng.chance(0.35);
+        int texA = pickTexture(rng, p, w, false, temp);
+        bool keepTex = rng.chance(0.5);
+        int texB = pickTexture(rng, p, w, true, temp);
+        if (keepTex) texB = texA;
+        if (closing && (texB == TEX_REST || texB == TEX_REPETITION)) texB = TEX_MELODY;
+        int mat = (period == 0 || closing || reuseMain) ? 0 : period + 1;
+        for (int i = 0; i < 3; ++i) {
+            PhrasePlan& q = pending[i];
+            q.index = phrase++;
+            q.period = period;
+            q.posInPeriod = i;
+            q.bars = 4;
+            q.beatsPerBar = w.beatsPerBar;
+            q.writing = writing;
+            q.start = 0.0;
+            q.cadence = i == 2 ? CAD_AUTHENTIC : CAD_HALF;
+            q.texture = i == 2 ? texB : texA;
+            q.material = i == 2 ? 100000 + period : mat;
+            q.headBars = 2;
+            q.offTonic = false;
+            q.lastOfPeriod = i == 2;
+            q.closing = closing && i == 2;
+        }
+        pendingCount = 3;
+        pendingPos = 0;
+        ++period;
+    }
+
     void planPeriod(const Params& p, const Writing& w, int writing) {
+        if (w.form == FORM_BLUES) {
+            planChorus(p, w, writing);
+            return;
+        }
+        groupBars = 4;
         Rng rng = stream(seed, L_FORM, (uint64_t)period, 0);
         double temp = temperatureOf(p.variation);
 

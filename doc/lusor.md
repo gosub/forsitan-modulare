@@ -44,6 +44,10 @@ is the key: root, scale and key mode.
 | **scale** | Major (up) or minor (down). Which seven notes that means depends on the style: see the table. |
 | **key** | *Strict* (down): every note is in the scale. *Harmonic*: chords and passing notes from outside it, at the rate **chrom** sets. *Free* (up): more of them. |
 
+*Blues* in *strict* is held to its mode, which takes the major third from
+its dominant chord; turn **key** to *free* and **chrom** up for the real
+dominant sevenths and the blue notes.
+
 In *pointillist* there is no key to be in or out of: **scale** picks one of
 two sets of notes with no tonic to lean on, and **key** and **chrom** say
 how often a note ignores the set, up to all twelve notes alike.
@@ -64,6 +68,7 @@ how often a note ignores the set, up to all twelve notes alike.
 | drift | no pulse to speak of: a few long, soft notes far apart, a low note when the chord changes, empty bars, pedal down | major / natural minor |
 | pointillist | single notes far apart all over the keyboard, short ones and a few held, each at its own loudness; no tonal centre | whole-tone and one note more / octatonic |
 | toccata | one unbroken line of fast notes passed from hand to hand: arpeggios, runs, a moving note against a repeated one; a full chord where the phrase ends | major / harmonic minor |
+| blues | twelve bars round and round: a phrase, the same again, an answer; a boogie figure in the left hand, swung, a tune on five notes with gaps in it | mixolydian / natural minor |
 
 | play | how it sounds |
 |---|---|
@@ -91,7 +96,7 @@ how often a note ignores the set, up to all twelve notes alike.
 | **rubato** | How much the tempo bends inside a phrase. At zero every note is on the beat grid. |
 | **artic** | Short and detached at zero, as written in the middle, overlapping at full. |
 | **chrom** | How much comes from outside the scale. Does nothing while **key** is strict. |
-| **phrase** | Phrase length: two-bar phrases at zero, eight-bar ones at full. |
+| **phrase** | Phrase length: two-bar phrases at zero, eight-bar ones at full. *Blues* is always in phrases of four bars, *song* of four or eight. |
 
 ### The jacks under the controls
 

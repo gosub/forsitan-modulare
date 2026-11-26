@@ -278,6 +278,31 @@ const Harmony kPointHarmony = {
     {{0, 0, 0, {0, 0, 0, 0, 0}}}, "Q", -1
 };
 
+// Blues: seventh chords on the first, fourth and fifth degrees. STRICT holds
+// them to the mode (mixolydian for major, the natural minor), which costs
+// the subdominant its seventh and the dominant its major third; outside
+// STRICT the real ones come back, with the diminished chord that leads from
+// the subdominant home and, in minor, the seventh chord on the flat sixth.
+enum BluesChordId { B_I = 0, B_IV, B_V, B_IV7, B_V7, B_DIM, B_VI7, B_COUNT };
+
+const ChordDef kBluesChords[B_COUNT] = {
+    {{"I7", 4, {0, 4, 7, 10, 0}, 0},     {"i7", 4, {0, 3, 7, 10, 0}, 0}},
+    {{"IV6", 4, {5, 9, 0, 2, 0}, 0},     {"iv7", 4, {5, 8, 0, 3, 0}, 0}},
+    {{"v7", 4, {7, 10, 2, 5, 0}, 0},     {"v7", 4, {7, 10, 2, 5, 0}, 0}},
+    {{"IV7", 4, {5, 9, 0, 3, 0}, 2},     {"IV7", 4, {5, 9, 0, 3, 0}, 2}},
+    {{"V7", 4, {7, 11, 2, 5, 0}, 2},     {"V7", 4, {7, 11, 2, 5, 0}, 2}},
+    {{"#IVo7", 4, {6, 9, 0, 3, 0}, 2},   {"#IVo7", 4, {6, 9, 0, 3, 0}, 2}},
+    {{"-", 0, {0, 0, 0, 0, 0}, 2},       {"bVI7", 4, {8, 0, 3, 6, 0}, 2}},
+};
+
+const Harmony kBluesHarmony = {
+    H_TABLE, B_COUNT, kBluesChords, 0,
+    B_I, B_V, B_V, B_IV, B_I, B_IV, false,
+    {B_IV, B_IV, B_V}, 0, 2,
+    0, 0,
+    -1, {-1, -1}, 0, 0, 0, 0, {{0, 0, 0, {0, 0, 0, 0, 0}}}, "", -1
+};
+
 // Song: triads of the major scale or the natural minor, in loops of four.
 // The minor column is not the same degree: it is the chord that sits in the
 // same place in the loops below.
@@ -378,7 +403,7 @@ enum FigBits {
 const int kFigBits = 11;
 
 // Figures written by rule instead of from their steps (left.hpp).
-enum FigGen { GEN_NONE = 0, GEN_WALK, GEN_PATTERN };
+enum FigGen { GEN_NONE = 0, GEN_WALK, GEN_PATTERN, GEN_BOOGIE };
 
 struct FigStep {
     float on, dur;  // beats within the bar
@@ -405,6 +430,7 @@ enum FigureId {
     F_WASH, F_PARALLEL, F_WASH_SLOW, F_PATTERN,
     F_STRIDE_FIFTH, F_STRIDE_SLOW,
     F_OCT_HELD, F_OCT_332, F_OCT_PULSE, F_OCT_ARP,
+    F_BOOGIE,
     F_COUNT
 };
 
@@ -542,12 +568,15 @@ const Figure kFigures[F_COUNT] = {
      {{0, .5f, FB}, {.5f, .5f, FV}, {1, .5f, FB8}, {1.5f, .5f, FV},
       {2, .5f, FB}, {2.5f, .5f, FV}, {3, .5f, FB8}, {3.5f, .5f, FV}},
      {1, 1, .3f, .3f, 0, .5f}, true, GEN_NONE, true},
+    // ---- blues
+    {"boogie", 4, 0, {{0, 0, 0}},
+     {1, 1, 1, 1, 1, 1}, false, GEN_BOOGIE, true},
 };
 
 // Notes a beat, for matching a figure to DENSITY.
 inline float figureRate(const Figure& f) {
     if (f.gen == GEN_WALK) return 1.f;
-    if (f.gen == GEN_PATTERN) return 2.f;
+    if (f.gen == GEN_PATTERN || f.gen == GEN_BOOGIE) return 2.f;
     int notes = 0;
     for (int i = 0; i < f.n; ++i)
         for (int b = 0; b < kFigBits; ++b)
@@ -616,7 +645,10 @@ enum WritingGen { WG_NONE = 0, WG_SONG, WG_DRIFT, WG_POINT, WG_TOCCATA };
 //   FORM_PERIODS  periods of two phrases, each aimed at a cadence
 //   FORM_LOOP     four chords, one a bar, round and round; nothing cadences
 //                 until the piece ends
-enum FormKind { FORM_PERIODS = 0, FORM_LOOP };
+//   FORM_BLUES    choruses of twelve bars: three phrases of four, the first
+//                 said twice and then answered, over the same chords every
+//                 time round
+enum FormKind { FORM_PERIODS = 0, FORM_LOOP, FORM_BLUES };
 
 // How the left hand voices a chord (left.hpp).
 enum VoicingKind { VOICE_CLOSE = 0, VOICE_SHELL, VOICE_STACK };
@@ -797,6 +829,19 @@ const Writing kWritings[] = {
      {1, 0, 0, 0, 0, .5f}, {.3f, 1, .8f},
      0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0,
      WG_TOCCATA, FORM_PERIODS, 0},
+    // figW goes on: boogie.
+    //
+    // Twelve bars round and round: a phrase, the same again over the
+    // fourth, and an answer. A boogie figure in the left hand, triplet
+    // swing, a tune on five notes with gaps in it, blue notes outside
+    // STRICT. Major is the mixolydian mode, minor the natural minor.
+    {"blues", 4, 2, {0, 2, 0, 0}, 0, 0,
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+     .6f, .7f, 1.6f, 1.25f, .15f, 0,
+     {1, 0, .3f, .4f, .1f, .6f}, {0, 1, 0},
+     &kBluesHarmony, {MODE_MIXOLYDIAN, MODE_AEOLIAN}, VOICE_SHELL, false, true, .66f, .5f, .9f, .7f, false, 1.2f,
+     WG_NONE, FORM_BLUES, 0},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 
