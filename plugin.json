@@ -511,6 +511,17 @@
         "Physical modeling",
         "Polyphonic"
       ]
+    },
+    {
+      "slug": "lusor",
+      "name": "lusor",
+      "description": "A generative pianist: two hands as polyphonic pitch, gate and velocity, steered by how it plays.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/lusor.md",
+      "tags": [
+        "Sequencer",
+        "Polyphonic",
+        "Random"
+      ]
     }
   ]
 }

@@ -1,0 +1,1011 @@
+// lusor.cpp - VCV Rack 2 module
+// lusor (Latin: "a player") is a generative pianist: it writes phrases for
+// two hands and plays them, with timing, loudness and pedal, as polyphonic
+// pitch, gate and velocity for a piano or any other voice. The user steers
+// how it plays, not what notes.
+//
+// The pianist itself is src/lusor/ (engine.hpp is the way in) and knows
+// nothing of Rack. This file is the rest of doc/design/lusor.md: sections 3,
+// 7 and 8.
+//
+//   worker thread      writes the phrase under the playhead and, one bar
+//                      before it ends, the next one, into preallocated
+//                      blocks. When a control moves it writes them again.
+//   two queues         block numbers going to the audio thread, and coming
+//                      back when it is done with them. Single writer, single
+//                      reader, no lock; the audio thread never allocates.
+//   scheduler          process(): keeps the position in beats from the
+//                      clock (or its own tempo), strikes each note when the
+//                      position reaches it, gives it a channel, and lets it
+//                      go when its length is up.
+//
+// How soon a knob is heard. The engine works a phrase at a time, and a
+// phrase can be eight bars. So when a control changes, the worker writes
+// the current phrase again from the same plan (same length, cadence,
+// chords drawn from the same streams) and the scheduler changes over to the
+// new version at the next bar line: notes written in bars before it come
+// from the old version, the rest from the new. What the plan fixes cannot
+// change inside a phrase and waits for the next one: the style of writing
+// (it may change the metre), the phrase length, the texture.
+//
+// The clock. Every time in a block is in beats, already bent by the phrase's
+// time map, which is the clock itself at phrase boundaries (design 7.2). The
+// scheduler only has to know what beat it is. With CLOCK patched each pulse
+// is exactly a fraction of a beat, and between pulses the position runs at
+// the tempo of the last eight intervals but never past the next pulse; so a
+// phrase boundary falls on its pulse to the sample. Unpatched, TEMPO runs it.
+//
+// Controls:
+//   Knobs  : STYLE, PLAY (performance style), ROOT (stepped); DENSITY,
+//            ENERGY, VARY, REG, BAL; RUBATO, ARTIC, CHROM, PHRASE, TEMPO
+//   Trim   : SEED
+//   Switch : SCALE (major / minor), KEY (strict / harmonic / free)
+//   Buttons: RUN (latch), RESET
+//   In     : CV for DENSITY, ENERGY, VARY, REG; CLOCK, RESET, RUN, ROOT
+//   Out    : V/OCT, GATE, VEL (poly), SUST (pedal gate), EOP (end of phrase)
+//   Menu   : clock resolution, polyphony
+
+#include "forsitan.hpp"
+#include "lusor/engine.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <thread>
+
+namespace lusor {
+
+// The offline harness sets this before it makes a module: the worker then
+// has no thread of its own and is stepped from process(), so a test is
+// repeatable however fast it runs.
+static bool inlineWorker = false;
+
+const int kMaxNotes = 1024;
+const int kMaxPedal = 128;
+const int kBlocks = 12;
+const int kSlots = 6;
+const float kFar = 1e9f;
+
+// Times are beats from the start of the block's phrase: a float holds them
+// to a fraction of a sample however long the piece has run.
+struct NoteEv {
+    float on, off, nominal;
+    uint8_t pitch, vel;
+};
+
+struct PedalEv {
+    float t;
+    uint8_t down;
+};
+
+// One phrase as played, in arrays that never move.
+struct Block {
+    uint32_t epoch;    // which reset it belongs to
+    int phrase;
+    double start;      // beats
+    float length;
+    int beatsPerBar;
+    bool pedalBefore;  // the pedal as the phrase found it
+    int nNotes, nPedal;
+    NoteEv notes[kMaxNotes];   // by time
+    PedalEv pedal[kMaxPedal];  // by time
+};
+
+// A queue of block numbers with one thread at each end.
+struct Queue {
+    static const uint32_t N = 32;
+    std::atomic<uint32_t> head, tail;
+    int buf[N];
+    Queue() : head(0), tail(0) {}
+    bool push(int v) {
+        uint32_t t = tail.load(std::memory_order_relaxed);
+        if (t - head.load(std::memory_order_acquire) >= N) return false;
+        buf[t % N] = v;
+        tail.store(t + 1, std::memory_order_release);
+        return true;
+    }
+    bool pop(int& v) {
+        uint32_t h = head.load(std::memory_order_relaxed);
+        if (h == tail.load(std::memory_order_acquire)) return false;
+        v = buf[h % N];
+        head.store(h + 1, std::memory_order_release);
+        return true;
+    }
+};
+
+// A block being played: all of it, or the bars from `from` up to `to` when
+// a rewrite took over or was taken over at a bar line.
+struct Slot {
+    int block;      // -1 = empty
+    float from, to; // written beats within the phrase
+    int note, ped;
+    bool pedSync;   // the pedal is to be set as the new version has it at `from`
+    bool pedAt;
+};
+
+struct Channel {
+    bool gate;
+    int pending;      // samples until the gate rises; 0 = nothing waiting
+    int pitch;
+    float pitchV, velV;
+    double off;       // beat at which the note ends
+    int64_t onFrame, offFrame;
+};
+
+inline const char* modeName(int mode, int scale) {
+    static const char* names[MODE_COUNT] = {"", "major", "minor", "dorian", "mixolydian", "lydian", "nat minor"};
+    if (mode == MODE_DEFAULT) return scale == SCALE_MINOR ? "minor" : "major";
+    return names[mode];
+}
+
+} // namespace lusor
+
+struct Lusor : Module {
+    enum ParamId {
+        WRITING_PARAM,
+        PERFORM_PARAM,
+        ROOT_PARAM,
+        SCALE_PARAM,
+        KEYMODE_PARAM,
+        DENSITY_PARAM,
+        ENERGY_PARAM,
+        VARIATION_PARAM,
+        REGISTER_PARAM,
+        BALANCE_PARAM,
+        RUBATO_PARAM,
+        ARTIC_PARAM,
+        CHROMA_PARAM,
+        PHRASE_PARAM,
+        TEMPO_PARAM,
+        SEED_PARAM,
+        RUN_PARAM,
+        RESET_PARAM,
+        PARAMS_LEN
+    };
+    enum InputId {
+        DENSITY_INPUT,
+        ENERGY_INPUT,
+        VARIATION_INPUT,
+        REGISTER_INPUT,
+        CLOCK_INPUT,
+        RESET_INPUT,
+        RUN_INPUT,
+        ROOT_INPUT,
+        INPUTS_LEN
+    };
+    enum OutputId { VOCT_OUTPUT, GATE_OUTPUT, VEL_OUTPUT, SUSTAIN_OUTPUT, EOP_OUTPUT, OUTPUTS_LEN };
+    enum LightId { RUN_LIGHT, LIGHTS_LEN };
+
+    static const int kMaxPoly = 16;
+
+    // ---- menu state
+    int ppqn = 1;
+    int poly = 16;
+
+    // ---- shared with the worker
+    lusor::Block blocks[lusor::kBlocks];
+    lusor::Queue ready;     // worker to audio: blocks to play
+    lusor::Queue freed;     // audio to worker: blocks done with
+    std::atomic<uint32_t> epochReq;   // 0 = nothing asked for yet
+    std::atomic<int> seedShared;
+    std::atomic<double> posShared;
+    std::atomic<int> ctlInt[5];       // writing, performer, root, scale, key mode
+    std::atomic<float> ctlFloat[10];  // the nine behaviour controls, then the tempo
+    std::atomic<bool> stopWorker;
+    std::thread worker;
+
+    // ---- the worker's own (only workerStep touches these)
+    lusor::Engine engine;
+    lusor::Phrase scratch;
+    uint32_t wEpoch = 0;
+    int freeStack[lusor::kBlocks];
+    int nFree = 0;
+    struct Made {
+        bool valid;
+        lusor::PhrasePlan plan;
+        lusor::Engine::Hands before;
+        double end;
+    };
+    Made made[2];
+    uint64_t lastHash = 0;
+    int lastWriting = -1;
+    int sinceRewrite = 0;
+    std::vector<int> order;
+
+    // ---- the scheduler's own (only process touches these)
+    lusor::Slot slots[lusor::kSlots];
+    lusor::Channel chans[kMaxPoly];
+    uint32_t epoch = 0;
+    bool started = false;
+    double pos = 0.0;         // beats since the reset
+    int curPhrase = 0;
+    double curEnd = 1e300;    // where the phrase under the playhead ends, once known
+    bool pedal = false;
+    bool running = true;
+    int lastSeed = -1;
+    int64_t frame = 0;
+    int division = 0;
+    float bpmNow = 100.f;
+    // the external clock
+    bool clockHigh = false, resetHigh = false, resetButton = false;
+    int lastPpqn = 1;
+    int pulseIdx = -1;        // -1 = waiting for the first pulse
+    double pulseBase = 0.0;
+    int64_t sincePulse = 0;
+    float intervals[8];
+    int nIntervals = 0, intervalAt = 0;
+    double meanInterval = 0.0;
+    bool clockStopped = false;
+    bool wasExternal = false;
+    dsp::PulseGenerator eopPulse;
+
+    // what the display shows; plain ints the UI thread may read a sample late
+    int shownWriting = 1, shownPerformer = 1, shownRoot = 0, shownScale = 0, shownKeyMode = 0;
+
+    Lusor() {
+        config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
+        configSwitch(WRITING_PARAM, 0.f, 8.f, 1.f, "Style of writing",
+                     {"Chorale", "Sonatina", "Nocturne", "Waltz", "Ballad", "Swing", "Modal", "Minimal", "Impression"});
+        configSwitch(PERFORM_PARAM, 0.f, 4.f, 1.f, "Performance style",
+                     {"Rigid", "Singing", "Romantic", "Nervous", "Contemplative"});
+        configSwitch(ROOT_PARAM, 0.f, 11.f, 0.f, "Root",
+                     {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"});
+        configSwitch(SCALE_PARAM, 0.f, 1.f, 1.f, "Scale", {"Minor", "Major"});
+        configSwitch(KEYMODE_PARAM, 0.f, 2.f, 0.f, "Key mode", {"Strict", "Harmonic", "Free"});
+        configParam(DENSITY_PARAM, 0.f, 1.f, 0.5f, "Density", "%", 0.f, 100.f);
+        configParam(ENERGY_PARAM, 0.f, 1.f, 0.5f, "Energy", "%", 0.f, 100.f);
+        configParam(VARIATION_PARAM, 0.f, 1.f, 0.5f, "Variation", "%", 0.f, 100.f);
+        configParam(REGISTER_PARAM, 0.f, 1.f, 0.5f, "Register", " semitones", 0.f, 24.f, -12.f);
+        configParam(BALANCE_PARAM, 0.f, 1.f, 0.5f, "Balance (left hand to right hand)", "%", 0.f, 100.f);
+        configParam(RUBATO_PARAM, 0.f, 1.f, 0.5f, "Rubato", "%", 0.f, 100.f);
+        configParam(ARTIC_PARAM, 0.f, 1.f, 0.5f, "Articulation (staccato to legato)", "%", 0.f, 100.f);
+        configParam(CHROMA_PARAM, 0.f, 1.f, 0.3f, "Chromaticism", "%", 0.f, 100.f);
+        configParam(PHRASE_PARAM, 0.f, 1.f, 0.5f, "Phrase length", "%", 0.f, 100.f);
+        configParam(TEMPO_PARAM, 30.f, 240.f, 100.f, "Tempo", " bpm");
+        configParam(SEED_PARAM, 1.f, 99.f, 1.f, "Seed");
+        paramQuantities[SEED_PARAM]->snapEnabled = true;
+        configSwitch(RUN_PARAM, 0.f, 1.f, 1.f, "Run", {"Stopped", "Running"});
+        configButton(RESET_PARAM, "Reset");
+
+        configInput(DENSITY_INPUT, "Density CV");
+        configInput(ENERGY_INPUT, "Energy CV");
+        configInput(VARIATION_INPUT, "Variation CV");
+        configInput(REGISTER_INPUT, "Register CV");
+        configInput(CLOCK_INPUT, "Clock");
+        configInput(RESET_INPUT, "Reset");
+        configInput(RUN_INPUT, "Run gate");
+        configInput(ROOT_INPUT, "Root (V/oct, nearest semitone)");
+        configOutput(VOCT_OUTPUT, "V/oct (polyphonic)");
+        configOutput(GATE_OUTPUT, "Gate (polyphonic)");
+        configOutput(VEL_OUTPUT, "Velocity (polyphonic, 0 to 10 V)");
+        configOutput(SUSTAIN_OUTPUT, "Sustain pedal gate");
+        configOutput(EOP_OUTPUT, "End of phrase trigger");
+
+        epochReq.store(0);
+        seedShared.store(1);
+        posShared.store(0.0);
+        for (int i = 0; i < 5; ++i) ctlInt[i].store(0);
+        for (int i = 0; i < 10; ++i) ctlFloat[i].store(0.5f);
+        stopWorker.store(false);
+        for (int i = 0; i < lusor::kBlocks; ++i) freeStack[nFree++] = i;
+        made[0].valid = made[1].valid = false;
+        for (int i = 0; i < lusor::kSlots; ++i) slots[i].block = -1;
+        for (int c = 0; c < kMaxPoly; ++c) {
+            chans[c].gate = false;
+            chans[c].pending = 0;
+            chans[c].pitch = -1;
+            chans[c].pitchV = chans[c].velV = 0.f;
+            chans[c].off = 0.0;
+            chans[c].onFrame = chans[c].offFrame = 0;
+        }
+        scratch.score.reserve(lusor::kMaxNotes);
+        scratch.played.reserve(lusor::kMaxNotes);
+        order.reserve(lusor::kMaxNotes);
+
+        // Started here, on the thread that builds the module, never from
+        // process(): a thread made on the audio thread inherits its
+        // real-time priority.
+        if (!lusor::inlineWorker) {
+            worker = std::thread([this]() {
+                while (!stopWorker.load(std::memory_order_relaxed)) {
+                    workerStep();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+            });
+        }
+    }
+
+    ~Lusor() {
+        stopWorker.store(true);
+        if (worker.joinable()) worker.join();
+    }
+
+    // ======================================================================
+    // the worker
+    // ======================================================================
+
+    lusor::Params readControls() {
+        lusor::Params p;
+        p.writing = ctlInt[0].load(std::memory_order_relaxed);
+        p.performer = ctlInt[1].load(std::memory_order_relaxed);
+        p.root = ctlInt[2].load(std::memory_order_relaxed);
+        p.scale = ctlInt[3].load(std::memory_order_relaxed);
+        p.keyMode = ctlInt[4].load(std::memory_order_relaxed);
+        p.density = ctlFloat[0].load(std::memory_order_relaxed);
+        p.energy = ctlFloat[1].load(std::memory_order_relaxed);
+        p.variation = ctlFloat[2].load(std::memory_order_relaxed);
+        p.registerPos = ctlFloat[3].load(std::memory_order_relaxed);
+        p.balance = ctlFloat[4].load(std::memory_order_relaxed);
+        p.rubato = ctlFloat[5].load(std::memory_order_relaxed);
+        p.articulation = ctlFloat[6].load(std::memory_order_relaxed);
+        p.chromaticism = ctlFloat[7].load(std::memory_order_relaxed);
+        p.phraseLength = ctlFloat[8].load(std::memory_order_relaxed);
+        p.bpm = ctlFloat[9].load(std::memory_order_relaxed);
+        return p;
+    }
+
+    // The controls as one number, coarse enough that a knob at rest or a
+    // noisy cable does not look like a change. The tempo is left out: an
+    // external clock's estimate never stops moving a little, and the rules
+    // that read it (melody lead, pedal change) can wait for the next phrase.
+    static uint64_t hashControls(const lusor::Params& p) {
+        uint64_t h = 1469598103934665603ull;
+        int v[14] = {p.writing, p.performer, p.root, p.scale, p.keyMode,
+                     (int)(p.density * 100.f + 0.5f), (int)(p.energy * 100.f + 0.5f),
+                     (int)(p.variation * 100.f + 0.5f), (int)(p.registerPos * 100.f + 0.5f),
+                     (int)(p.balance * 100.f + 0.5f), (int)(p.rubato * 100.f + 0.5f),
+                     (int)(p.articulation * 100.f + 0.5f), (int)(p.chromaticism * 100.f + 0.5f),
+                     (int)(p.phraseLength * 100.f + 0.5f)};
+        for (int i = 0; i < 14; ++i) h = (h ^ (uint64_t)(uint32_t)v[i]) * 1099511628211ull;
+        return h;
+    }
+
+    // scratch into a block, on its way to the scheduler
+    void publish(bool pedalBefore) {
+        int b = freeStack[--nFree];
+        lusor::Block& k = blocks[b];
+        const lusor::Phrase& ph = scratch;
+        k.epoch = wEpoch;
+        k.phrase = ph.plan.index;
+        k.start = ph.plan.start;
+        k.length = (float)ph.plan.length();
+        k.beatsPerBar = ph.plan.beatsPerBar;
+        k.pedalBefore = pedalBefore;
+
+        order.resize(ph.played.size());
+        for (size_t i = 0; i < order.size(); ++i) order[i] = (int)i;
+        std::stable_sort(order.begin(), order.end(), [&ph](int a, int c) {
+            return ph.played[(size_t)a].on < ph.played[(size_t)c].on;
+        });
+        k.nNotes = 0;
+        for (size_t i = 0; i < order.size() && k.nNotes < lusor::kMaxNotes; ++i) {
+            const lusor::Played& q = ph.played[(size_t)order[i]];
+            lusor::NoteEv& e = k.notes[k.nNotes++];
+            e.on = (float)(q.on - k.start);
+            e.off = (float)(q.off - k.start);
+            e.nominal = (float)(q.nominal - k.start);
+            e.pitch = (uint8_t)clamp(q.pitch, 0, 127);
+            e.vel = (uint8_t)clamp(q.vel, 1, 127);
+        }
+        k.nPedal = 0;
+        for (size_t i = 0; i < ph.pedal.size() && k.nPedal < lusor::kMaxPedal; ++i) {
+            lusor::PedalEv& e = k.pedal[k.nPedal++];
+            e.t = (float)(ph.pedal[i].t - k.start);
+            e.down = ph.pedal[i].down ? 1 : 0;
+        }
+        ready.push(b);
+    }
+
+    void workerStep() {
+        int b;
+        while (freed.pop(b))
+            if (nFree < lusor::kBlocks) freeStack[nFree++] = b;
+        uint32_t e = epochReq.load(std::memory_order_acquire);
+        if (e == 0) return;
+        lusor::Params p = readControls();
+        if (e != wEpoch) {
+            wEpoch = e;
+            engine.params = p;
+            engine.reset((uint64_t)seedShared.load());
+            made[0].valid = made[1].valid = false;
+            lastHash = hashControls(p);
+            lastWriting = p.writing;
+            sinceRewrite = 0;
+        }
+        const double at = posShared.load(std::memory_order_relaxed);
+
+        // The phrase behind the playhead is finished with.
+        if (made[0].valid && made[1].valid && at >= made[0].end) {
+            made[0] = made[1];
+            made[1].valid = false;
+        }
+        if (p.writing != lastWriting) {
+            engine.styleChanged();
+            lastWriting = p.writing;
+        }
+        engine.params = p;
+
+        // Write ahead: the first phrase at once, each next one a bar before
+        // the last ends. Not earlier, so a change of style or phrase length
+        // has the whole phrase to arrive in.
+        for (int i = 0; i < 2; ++i) {
+            if (made[i].valid) continue;
+            if (i == 1 && at < made[0].end - (double)made[0].plan.beatsPerBar) break;
+            if (nFree < 1) break;
+            made[i].before = engine.hands();
+            engine.next(scratch);
+            made[i].plan = scratch.plan;
+            made[i].end = scratch.plan.end();
+            made[i].valid = true;
+            publish(made[i].before.perf.pedalDown);
+            if (i == 0) break;
+        }
+
+        // A control moved: write what is not yet played again, from the same
+        // plans. Not more often than every so many steps, so a turning knob
+        // does not flood the queue.
+        ++sinceRewrite;
+        uint64_t h = hashControls(p);
+        if (h != lastHash && sinceRewrite >= 25 && made[0].valid) {
+            int need = (made[0].end > at ? 1 : 0) + (made[1].valid ? 1 : 0);
+            if (nFree >= need) {
+                engine.setHands(made[0].before);
+                for (int i = 0; i < 2; ++i) {
+                    if (!made[i].valid) continue;
+                    if (i == 1) made[1].before = engine.hands();
+                    engine.render(made[i].plan, scratch);
+                    if (made[i].end > at) publish(made[i].before.perf.pedalDown);
+                }
+                lastHash = h;
+                sinceRewrite = 0;
+            }
+        }
+    }
+
+    // ======================================================================
+    // the scheduler
+    // ======================================================================
+
+    void releaseBlock(int b) { freed.push(b); }
+
+    void dropSlot(lusor::Slot& s) {
+        if (s.block >= 0) releaseBlock(s.block);
+        s.block = -1;
+    }
+
+    void allOff() {
+        for (int c = 0; c < kMaxPoly; ++c) {
+            if (chans[c].gate || chans[c].pending > 0) chans[c].offFrame = frame;
+            chans[c].gate = false;
+            chans[c].pending = 0;
+        }
+        pedal = false;
+    }
+
+    void writeControls(float sampleRate) {
+        (void)sampleRate;
+        int writing = clamp((int)std::round(params[WRITING_PARAM].getValue()), 0, lusor::kWritingCount - 1);
+        int performer = clamp((int)std::round(params[PERFORM_PARAM].getValue()), 0, lusor::kPerformerCount - 1);
+        int root = (int)std::round(params[ROOT_PARAM].getValue()) +
+                   (int)std::round(inputs[ROOT_INPUT].getVoltage() * 12.f);
+        root = ((root % 12) + 12) % 12;
+        int scale = params[SCALE_PARAM].getValue() > 0.5f ? lusor::SCALE_MAJOR : lusor::SCALE_MINOR;
+        int keyMode = clamp((int)std::round(params[KEYMODE_PARAM].getValue()), 0, 2);
+        ctlInt[0].store(writing, std::memory_order_relaxed);
+        ctlInt[1].store(performer, std::memory_order_relaxed);
+        ctlInt[2].store(root, std::memory_order_relaxed);
+        ctlInt[3].store(scale, std::memory_order_relaxed);
+        ctlInt[4].store(keyMode, std::memory_order_relaxed);
+        shownWriting = writing;
+        shownPerformer = performer;
+        shownRoot = root;
+        shownScale = scale;
+        shownKeyMode = keyMode;
+        // A CV adds to its knob: 10 V is the knob's whole travel.
+        ctlFloat[0].store(clamp(params[DENSITY_PARAM].getValue() + inputs[DENSITY_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[1].store(clamp(params[ENERGY_PARAM].getValue() + inputs[ENERGY_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[2].store(clamp(params[VARIATION_PARAM].getValue() + inputs[VARIATION_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[3].store(clamp(params[REGISTER_PARAM].getValue() + inputs[REGISTER_INPUT].getVoltage() * 0.1f, 0.f, 1.f), std::memory_order_relaxed);
+        ctlFloat[4].store(params[BALANCE_PARAM].getValue(), std::memory_order_relaxed);
+        ctlFloat[5].store(params[RUBATO_PARAM].getValue(), std::memory_order_relaxed);
+        ctlFloat[6].store(params[ARTIC_PARAM].getValue(), std::memory_order_relaxed);
+        ctlFloat[7].store(params[CHROMA_PARAM].getValue(), std::memory_order_relaxed);
+        ctlFloat[8].store(params[PHRASE_PARAM].getValue(), std::memory_order_relaxed);
+        ctlFloat[9].store(bpmNow, std::memory_order_relaxed);
+        posShared.store(pos, std::memory_order_relaxed);
+    }
+
+    // Everything stops and the piece starts over from the seed. Every gate
+    // is low and the pedal up from this sample on.
+    void doReset(float sampleRate) {
+        allOff();
+        for (int i = 0; i < lusor::kSlots; ++i) dropSlot(slots[i]);
+        pos = 0.0;
+        curPhrase = 0;
+        curEnd = 1e300;
+        pulseIdx = -1;
+        nIntervals = intervalAt = 0;
+        meanInterval = 0.0;
+        clockStopped = false;
+        sincePulse = 0;
+        eopPulse.reset();
+        writeControls(sampleRate);
+        seedShared.store(lastSeed);
+        ++epoch;
+        if (epoch == 0) epoch = 1;
+        epochReq.store(epoch, std::memory_order_release);
+    }
+
+    // A new block from the worker: the first version of a phrase, or a
+    // rewrite of one that is waiting or playing.
+    void takeBlock(int b) {
+        lusor::Block& k = blocks[b];
+        if (k.epoch != epoch || k.phrase < curPhrase) {
+            releaseBlock(b);
+            return;
+        }
+        lusor::Slot* old = nullptr;
+        lusor::Slot* empty = nullptr;
+        for (int i = 0; i < lusor::kSlots; ++i) {
+            lusor::Slot& s = slots[i];
+            if (s.block < 0) {
+                if (!empty) empty = &s;
+            } else if (blocks[s.block].phrase == k.phrase && s.to >= lusor::kFar) {
+                old = &s;
+            }
+        }
+        float from = -lusor::kFar;
+        if (old) {
+            double rel = pos - k.start;
+            if (rel >= -0.1) {
+                // Playing already: the new version takes over at the next
+                // bar line that is at least a quarter of a beat away.
+                from = (float)((std::floor((rel + 0.25) / k.beatsPerBar) + 1.0) * k.beatsPerBar);
+                if (from >= k.length - 1e-3f) {
+                    releaseBlock(b);
+                    return;
+                }
+            }
+            if (old->from >= from) {
+                // The old version had not started either: it is not needed.
+                dropSlot(*old);
+                empty = old;
+            } else if (empty) {
+                old->to = from;
+            }
+        }
+        if (!empty) {
+            releaseBlock(b);
+            return;
+        }
+        lusor::Slot& s = *empty;
+        s.block = b;
+        s.from = from;
+        s.to = lusor::kFar;
+        s.note = 0;
+        s.ped = 0;
+        s.pedSync = false;
+        if (from > -lusor::kFar) {
+            // Where the pedal stands in the new version at the changeover.
+            bool down = k.pedalBefore;
+            while (s.ped < k.nPedal && k.pedal[s.ped].t < from) down = k.pedal[s.ped++].down != 0;
+            s.pedAt = down;
+            s.pedSync = true;
+        }
+        if (k.phrase == curPhrase) curEnd = k.start + (double)k.length;
+    }
+
+    // Strike a note: a channel, its pitch and velocity now, its gate a
+    // sample later, or a millisecond later if that channel's gate was high
+    // within the last millisecond, so whatever is listening sees it fall.
+    void noteOn(int pitch, int vel, double off, int gap) {
+        int ch = -1;
+        // The same key again goes to the channel that holds it.
+        for (int c = 0; c < poly; ++c)
+            if (chans[c].pitch == pitch && (chans[c].gate || chans[c].pending > 0)) ch = c;
+        if (ch < 0) {
+            // A free channel, the one that has been silent longest, so a
+            // voice's release is cut as late as possible.
+            int64_t oldest = INT64_MAX;
+            for (int c = 0; c < poly; ++c) {
+                if (chans[c].gate || chans[c].pending > 0) continue;
+                if (chans[c].offFrame < oldest) {
+                    oldest = chans[c].offFrame;
+                    ch = c;
+                }
+            }
+        }
+        if (ch < 0) {
+            // None free: the note that has been down longest gives way.
+            int64_t oldest = INT64_MAX;
+            for (int c = 0; c < poly; ++c)
+                if (chans[c].onFrame < oldest) {
+                    oldest = chans[c].onFrame;
+                    ch = c;
+                }
+        }
+        lusor::Channel& c = chans[ch];
+        int wait = 1;
+        if (c.gate || c.pending > 0) {
+            c.gate = false;
+            c.offFrame = frame;
+            wait = gap;
+        } else if (frame - c.offFrame < gap) {
+            wait = gap - (int)(frame - c.offFrame);
+        }
+        c.pending = wait < 1 ? 1 : wait;
+        c.pitch = pitch;
+        c.pitchV = (float)(pitch - 60) / 12.f;
+        c.velV = (float)vel * (10.f / 127.f);
+        c.off = off;
+    }
+
+    void process(const ProcessArgs& args) override {
+        ++frame;
+        const int gap = std::max(2, (int)(args.sampleRate * 0.001f));
+
+        // ---- buttons, jacks, seed
+        int seed = clamp((int)std::round(params[SEED_PARAM].getValue()), 1, 99);
+        bool rb = params[RESET_PARAM].getValue() > 0.5f;
+        bool rh = inputs[RESET_INPUT].getVoltage() >= 1.f;
+        bool reset = (rb && !resetButton) || (rh && !resetHigh) || seed != lastSeed || !started;
+        resetButton = rb;
+        resetHigh = rh;
+        bpmNow = params[TEMPO_PARAM].getValue();
+        const bool external = inputs[CLOCK_INPUT].isConnected();
+        if (external && meanInterval > 0.0)
+            bpmNow = clamp((float)(60.0 * args.sampleRate / (meanInterval * ppqn)), 10.f, 600.f);
+        if (reset) {
+            lastSeed = seed;
+            started = true;
+            doReset(args.sampleRate);
+        }
+        bool run = inputs[RUN_INPUT].isConnected() ? inputs[RUN_INPUT].getVoltage() >= 1.f
+                                                   : params[RUN_PARAM].getValue() > 0.5f;
+        if (!run && running) allOff();
+        running = run;
+
+        if (++division >= 16) {
+            division = 0;
+            writeControls(args.sampleRate);
+            if (lusor::inlineWorker) workerStep();
+            lights[RUN_LIGHT].setBrightness(running ? 1.f : 0.f);
+        }
+
+        // ---- blocks from the worker
+        int b;
+        while (ready.pop(b)) takeBlock(b);
+
+        // ---- what beat it is
+        bool haveFirst = curPhrase > 0 || curEnd < 1e299;
+        if (external != wasExternal || ppqn != lastPpqn) {
+            // The cable went in or came out, or the pulses mean something
+            // else now: the position carries on, and a clock just patched
+            // counts from its first pulse. Until that pulse nothing sounds,
+            // so nothing is left down either.
+            if (external) allOff();
+            pulseIdx = -1;
+            nIntervals = intervalAt = 0;
+            meanInterval = 0.0;
+            clockStopped = false;
+            wasExternal = external;
+            lastPpqn = ppqn;
+        }
+        if (external) {
+            bool high = inputs[CLOCK_INPUT].getVoltage() >= (clockHigh ? 0.5f : 1.f);
+            bool edge = high && !clockHigh;
+            clockHigh = high;
+            ++sincePulse;
+            if (edge && running && haveFirst) {
+                if (pulseIdx < 0) {
+                    // The first pulse is the next place on the pulse grid.
+                    pulseBase = std::ceil(pos * ppqn - 1e-6) / ppqn;
+                    pulseIdx = 0;
+                } else if (clockStopped) {
+                    // The clock is back: the pause is not a tempo.
+                    nIntervals = intervalAt = 0;
+                    meanInterval = 0.0;
+                    ++pulseIdx;
+                } else {
+                    intervals[intervalAt] = (float)sincePulse;
+                    intervalAt = (intervalAt + 1) % 8;
+                    if (nIntervals < 8) ++nIntervals;
+                    double sum = 0.0;
+                    for (int i = 0; i < nIntervals; ++i) sum += intervals[i];
+                    meanInterval = sum / nIntervals;
+                    ++pulseIdx;
+                }
+                pos = pulseBase + (double)pulseIdx / ppqn;
+                sincePulse = 0;
+                clockStopped = false;
+            } else if (running && pulseIdx >= 0 && !clockStopped) {
+                // Between pulses: at the tempo of the last intervals, and
+                // never as far as the next pulse, which only the pulse may
+                // reach. That is what puts a phrase boundary on its pulse.
+                double inc = meanInterval > 0.0 ? 1.0 / (meanInterval * ppqn)
+                                                : (double)params[TEMPO_PARAM].getValue() / (60.0 * args.sampleRate);
+                double limit = pulseBase + (double)(pulseIdx + 1) / ppqn - 1e-9;
+                pos = std::min(pos + inc, limit);
+                // No pulse for twice as long as the last one took: the clock
+                // has stopped, and no key stays down waiting for it.
+                double patience = meanInterval > 0.0 ? 2.0 * meanInterval + 0.05 * args.sampleRate
+                                                     : 2.0 * args.sampleRate;
+                if ((double)sincePulse > patience) {
+                    clockStopped = true;
+                    allOff();
+                }
+            }
+        } else if (running && haveFirst) {
+            pos += (double)bpmNow / (60.0 * args.sampleRate);
+        }
+
+        // ---- gates. Before the notes of this sample are struck, so a note
+        // struck now has its pitch and velocity on the jacks one sample
+        // before its gate.
+        for (int c = 0; c < kMaxPoly; ++c) {
+            lusor::Channel& ch = chans[c];
+            if (ch.pending > 0) {
+                if (--ch.pending == 0) {
+                    ch.gate = true;
+                    ch.onFrame = frame;
+                }
+            } else if (ch.gate && pos >= ch.off && frame - ch.onFrame >= gap) {
+                ch.gate = false;
+                ch.offFrame = frame;
+            }
+        }
+
+        // ---- play what the position has reached
+        const bool sounding = running && !(external && (pulseIdx < 0 || clockStopped));
+        if (sounding) {
+            for (int i = 0; i < lusor::kSlots; ++i) {
+                lusor::Slot& s = slots[i];
+                if (s.block < 0) continue;
+                const lusor::Block& k = blocks[s.block];
+                const double rel = pos - k.start;
+                if (s.pedSync && rel >= s.from) {
+                    pedal = s.pedAt;
+                    s.pedSync = false;
+                }
+                while (s.note < k.nNotes && k.notes[s.note].on <= rel) {
+                    const lusor::NoteEv& e = k.notes[s.note++];
+                    // Its bar belongs to this version, and it is not so late
+                    // that striking it now would be a mistake.
+                    if (e.nominal < s.from || e.nominal >= s.to || e.on < rel - 0.25) continue;
+                    noteOn(e.pitch, e.vel, k.start + (double)e.off, gap);
+                }
+                while (s.ped < k.nPedal && k.pedal[s.ped].t <= rel) {
+                    const lusor::PedalEv& e = k.pedal[s.ped++];
+                    if (e.t < s.to) pedal = e.down != 0;
+                }
+                if (rel >= (double)std::min(k.length, s.to) + 1.0) dropSlot(s);
+            }
+            if (pos >= curEnd) {
+                eopPulse.trigger(1e-3f);
+                ++curPhrase;
+                curEnd = 1e300;
+                for (int i = 0; i < lusor::kSlots; ++i)
+                    if (slots[i].block >= 0 && blocks[slots[i].block].phrase == curPhrase)
+                        curEnd = blocks[slots[i].block].start + (double)blocks[slots[i].block].length;
+            }
+        }
+
+        outputs[VOCT_OUTPUT].setChannels(poly);
+        outputs[GATE_OUTPUT].setChannels(poly);
+        outputs[VEL_OUTPUT].setChannels(poly);
+        for (int c = 0; c < poly; ++c) {
+            outputs[VOCT_OUTPUT].setVoltage(chans[c].pitchV, c);
+            outputs[VEL_OUTPUT].setVoltage(chans[c].velV, c);
+            outputs[GATE_OUTPUT].setVoltage(chans[c].gate ? 10.f : 0.f, c);
+        }
+        outputs[SUSTAIN_OUTPUT].setVoltage(pedal ? 10.f : 0.f);
+        outputs[EOP_OUTPUT].setVoltage(eopPulse.process(args.sampleTime) ? 10.f : 0.f);
+    }
+
+    void onReset() override {
+        ppqn = 1;
+        poly = 16;
+        started = false;
+    }
+
+    json_t* dataToJson() override {
+        json_t* root = json_object();
+        json_object_set_new(root, "ppqn", json_integer(ppqn));
+        json_object_set_new(root, "poly", json_integer(poly));
+        return root;
+    }
+
+    void dataFromJson(json_t* root) override {
+        json_t* j = json_object_get(root, "ppqn");
+        if (j) {
+            int v = (int)json_integer_value(j);
+            if (v == 1 || v == 2 || v == 4 || v == 24 || v == 48) ppqn = v;
+        }
+        j = json_object_get(root, "poly");
+        if (j) poly = clamp((int)json_integer_value(j), 1, kMaxPoly);
+    }
+};
+
+// The style of writing, how it is played and the key, in words: the three
+// stepped knobs have no scale printed round them.
+struct LusorDisplay : TransparentWidget {
+    Lusor* module = nullptr;
+
+    void draw(const DrawArgs& args) override {
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, 0.f, 0.f, box.size.x, box.size.y, 2.f);
+        nvgFillColor(args.vg, nvgRGB(0x11, 0x11, 0x11));
+        nvgFill(args.vg);
+        nvgStrokeColor(args.vg, nvgRGB(0x55, 0x55, 0x55));
+        nvgStrokeWidth(args.vg, 0.8f);
+        nvgStroke(args.vg);
+    }
+
+    void drawLayer(const DrawArgs& args, int layer) override {
+        if (layer != 1) return;
+        std::shared_ptr<Font> font = APP->window->loadFont(asset::system("res/fonts/ShareTechMono-Regular.ttf"));
+        if (!font) return;
+        int wi = module ? module->shownWriting : 1;
+        int pi = module ? module->shownPerformer : 1;
+        int root = module ? module->shownRoot : 0;
+        int scale = module ? module->shownScale : lusor::SCALE_MAJOR;
+        int km = module ? module->shownKeyMode : 0;
+        static const char* notes[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        static const char* modes[3] = {"strict", "harmonic", "free"};
+        const lusor::Writing& w = lusor::kWritings[wi];
+        std::string top = std::string(w.name) + " / " + lusor::kPerformers[pi].name;
+        std::string bottom = std::string(notes[root]) + " " +
+                             lusor::modeName(w.modes[scale == lusor::SCALE_MINOR ? 1 : 0], scale) + ", " + modes[km];
+        nvgFontFaceId(args.vg, font->handle);
+        nvgFontSize(args.vg, 11.f);
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, nvgRGB(0xff, 0xd5, 0x00));
+        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.30f, top.c_str(), NULL);
+        nvgFillColor(args.vg, nvgRGB(0xe5, 0xe5, 0xe5));
+        nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.72f, bottom.c_str(), NULL);
+    }
+};
+
+struct LusorWidget : ModuleWidget {
+    LusorWidget(Lusor* module) {
+        setModule(module);
+        setPanel(createPanel(asset::plugin(pluginInstance, "res/lusor.svg")));
+
+        // The display is drawn in code and the panel audit cannot see it:
+        // it takes the band from y = 9.5 to 18.5 mm, between the screws.
+        LusorDisplay* display = new LusorDisplay;
+        display->module = module;
+        display->box.pos = mm2px(Vec(9.f, 9.5f));
+        display->box.size = mm2px(Vec(53.12f, 9.f));
+        addChild(display);
+
+// @layout:begin lusor 71.12 128.5
+// @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
+// @elem SCREW_BR ScrewSilver 3.5 screw "" 0.0
+// @elem WRITING_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem PERFORM_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem ROOT_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem SCALE_PARAM CKSS 2.3 param "" 0.0
+// @elem KEYMODE_PARAM CKSSThree 2.3 param "" 0.0
+// @elem DENSITY_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem ENERGY_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem VARIATION_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem REGISTER_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem BALANCE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem DENSITY_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem ENERGY_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem VARIATION_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem REGISTER_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem RUN_PARAM VCVLightLatch 3.05 param "" 0.0 light=RUN_LIGHT
+// @elem RESET_PARAM TL1105 2.6 param "" 0.0
+// @elem RUBATO_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem ARTIC_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem CHROMA_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem PHRASE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem TEMPO_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem CLOCK_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem RESET_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem RUN_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem ROOT_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem SEED_PARAM Trimpot 3.03 param "" 0.0
+// @elem VOCT_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem GATE_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem VEL_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem SUSTAIN_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem EOP_OUTPUT PJ301MPort 4.01 output "" 0.0
+// @elem LABEL_WRITING label 0.0 label "style" 0.0 9.56 35.00 size=2
+// @elem LABEL_PERFORM label 0.0 label "play" 0.0 22.56 35.00 size=2
+// @elem LABEL_ROOT label 0.0 label "root" 0.0 35.56 35.00 size=2
+// @elem LABEL_SCALE label 0.0 label "scale" 0.0 48.56 35.00 size=2
+// @elem LABEL_KEYMODE label 0.0 label "key" 0.0 61.56 35.00 size=2
+// @elem LABEL_DENSITY label 0.0 label "dens" 0.0 9.56 52.50 size=2
+// @elem LABEL_ENERGY label 0.0 label "energy" 0.0 22.56 52.50 size=2
+// @elem LABEL_VARIATION label 0.0 label "vary" 0.0 35.56 52.50 size=2
+// @elem LABEL_REGISTER label 0.0 label "reg" 0.0 48.56 52.50 size=2
+// @elem LABEL_BALANCE label 0.0 label "bal" 0.0 61.56 52.50 size=2
+// @elem LABEL_RUN label 0.0 label "run" 0.0 57.30 66.50 size=2
+// @elem LABEL_RST label 0.0 label "rst" 0.0 65.80 66.50 size=2
+// @elem LABEL_RUBATO label 0.0 label "rubato" 0.0 9.56 83.00 size=2
+// @elem LABEL_ARTIC label 0.0 label "artic" 0.0 22.56 83.00 size=2
+// @elem LABEL_CHROMA label 0.0 label "chrom" 0.0 35.56 83.00 size=2
+// @elem LABEL_PHRASE label 0.0 label "phrase" 0.0 48.56 83.00 size=2
+// @elem LABEL_TEMPO label 0.0 label "tempo" 0.0 61.56 83.00 size=2
+// @elem LABEL_CLOCK label 0.0 label "clock" 0.0 9.56 98.00 size=2
+// @elem LABEL_RESET label 0.0 label "reset" 0.0 22.56 98.00 size=2
+// @elem LABEL_RUNIN label 0.0 label "run" 0.0 35.56 98.00 size=2
+// @elem LABEL_ROOTIN label 0.0 label "root" 0.0 48.56 98.00 size=2
+// @elem LABEL_SEED label 0.0 label "seed" 0.0 61.56 98.00 size=2
+// @elem BOX_OUT panel_box 7.0 box "" 0.0 35.56 107.00 box=65x14
+// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 9.56 112.50 size=2
+// @elem LABEL_GATE label 0.0 label "gate" 0.0 22.56 112.50 size=2
+// @elem LABEL_VEL label 0.0 label "vel" 0.0 35.56 112.50 size=2
+// @elem LABEL_SUST label 0.0 label "sust" 0.0 48.56 112.50 size=2
+// @elem LABEL_EOP label 0.0 label "eop" 0.0 61.56 112.50 size=2
+// @elem LOGO forsitan_logo 0.0 logo "" 0.0 35.56 122.50
+
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(63.50f, 0.00f)))); // SCREW_TR
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
+        addChild(createWidget<ScrewSilver>(mm2px(Vec(63.50f, 123.42f)))); // SCREW_BR
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.56f, 26.50f)), module, Lusor::WRITING_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.56f, 26.50f)), module, Lusor::PERFORM_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.56f, 26.50f)), module, Lusor::ROOT_PARAM));
+        addParam(createParamCentered<CKSS>(mm2px(Vec(48.56f, 26.50f)), module, Lusor::SCALE_PARAM));
+        addParam(createParamCentered<CKSSThree>(mm2px(Vec(61.56f, 26.50f)), module, Lusor::KEYMODE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.56f, 44.00f)), module, Lusor::DENSITY_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.56f, 44.00f)), module, Lusor::ENERGY_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.56f, 44.00f)), module, Lusor::VARIATION_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(48.56f, 44.00f)), module, Lusor::REGISTER_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(61.56f, 44.00f)), module, Lusor::BALANCE_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.56f, 60.00f)), module, Lusor::DENSITY_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.56f, 60.00f)), module, Lusor::ENERGY_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.56f, 60.00f)), module, Lusor::VARIATION_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(48.56f, 60.00f)), module, Lusor::REGISTER_INPUT));
+        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(57.30f, 59.50f)), module, Lusor::RUN_PARAM, Lusor::RUN_LIGHT));
+        addParam(createParamCentered<TL1105>(mm2px(Vec(65.80f, 59.50f)), module, Lusor::RESET_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(9.56f, 74.50f)), module, Lusor::RUBATO_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(22.56f, 74.50f)), module, Lusor::ARTIC_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(35.56f, 74.50f)), module, Lusor::CHROMA_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(48.56f, 74.50f)), module, Lusor::PHRASE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(61.56f, 74.50f)), module, Lusor::TEMPO_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(9.56f, 90.50f)), module, Lusor::CLOCK_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(22.56f, 90.50f)), module, Lusor::RESET_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(35.56f, 90.50f)), module, Lusor::RUN_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(48.56f, 90.50f)), module, Lusor::ROOT_INPUT));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(61.56f, 90.50f)), module, Lusor::SEED_PARAM));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(9.56f, 105.00f)), module, Lusor::VOCT_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(22.56f, 105.00f)), module, Lusor::GATE_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(35.56f, 105.00f)), module, Lusor::VEL_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(48.56f, 105.00f)), module, Lusor::SUSTAIN_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(61.56f, 105.00f)), module, Lusor::EOP_OUTPUT));
+        // @layout:end
+    }
+
+    void appendContextMenu(Menu* menu) override {
+        Lusor* m = dynamic_cast<Lusor*>(module);
+        if (!m) return;
+        menu->addChild(new MenuSeparator);
+        static const int ppqns[5] = {1, 2, 4, 24, 48};
+        menu->addChild(createIndexSubmenuItem("Clock input",
+            {"1 pulse a beat", "2 pulses a beat", "4 pulses a beat", "24 pulses a beat", "48 pulses a beat"},
+            [m]() {
+                for (int i = 0; i < 5; ++i)
+                    if (ppqns[i] == m->ppqn) return i;
+                return 0;
+            },
+            [m](int i) { m->ppqn = ppqns[i]; }));
+        static const int polys[4] = {4, 8, 12, 16};
+        menu->addChild(createIndexSubmenuItem("Polyphony",
+            {"4 channels", "8 channels", "12 channels", "16 channels"},
+            [m]() {
+                for (int i = 0; i < 4; ++i)
+                    if (polys[i] == m->poly) return i;
+                return 3;
+            },
+            [m](int i) { m->poly = polys[i]; }));
+    }
+};
+
+Model* modelLusor = createModel<Lusor, LusorWidget>("lusor");
