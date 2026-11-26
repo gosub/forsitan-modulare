@@ -294,7 +294,7 @@ inline void walkBar(const PhrasePlan& pl, const Params& p, const Writing& w,
         if (q >= hi - 2) st.walkDir = -1;
         if (q <= lo + 2) st.walkDir = 1;
         st.walkPrev = q;
-        Note nt = {t, 1.0, q, HAND_LEFT, ROLE_BASS, false};
+        Note nt = {t, 1.0, q, HAND_LEFT, ROLE_BASS, false, 0};
         out.push_back(nt);
     }
 }
@@ -434,7 +434,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
                     if (used[k] == q) dup = true;
                 if (dup) continue;
                 used[nu++] = q;
-                Note nt = {barStart, dur, q, HAND_LEFT, i == 0 || i == 3 ? ROLE_BASS : ROLE_INNER, false};
+                Note nt = {barStart, dur, q, HAND_LEFT, i == 0 || i == 3 ? ROLE_BASS : ROLE_INNER, false, 0};
                 out.push_back(nt);
             }
             continue;
@@ -465,7 +465,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
                 int q = slot == 0 ? v.bass : (slot == 1 ? v.mid : (slot == 2 ? v.top : v.bass + 12));
                 while (q >= split) q -= 12;
                 if (q < 28) q += 12;
-                Note nt = {t, step, q, HAND_LEFT, slot == 0 ? ROLE_BASS : ROLE_INNER, false};
+                Note nt = {t, step, q, HAND_LEFT, slot == 0 ? ROLE_BASS : ROLE_INNER, false, 0};
                 out.push_back(nt);
             }
             continue;
@@ -497,7 +497,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
                 if (dup) continue;
                 seen[ns++] = q;
                 bool bass = bit == 0 || bit == 3 || bit == 4 || bit == 8 || bit == 10;
-                Note nt = {t, stp.dur, q, HAND_LEFT, bass ? ROLE_BASS : ROLE_INNER, false};
+                Note nt = {t, stp.dur, q, HAND_LEFT, bass ? ROLE_BASS : ROLE_INNER, false, 0};
                 out.push_back(nt);
             }
         }

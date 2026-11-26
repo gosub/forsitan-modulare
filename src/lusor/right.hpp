@@ -75,7 +75,7 @@ inline void generateRightPattern(const PhrasePlan& pl, const Params& p, const Wr
         if (pl.closing && b == pl.bars - 1) {
             int d = 35;
             while (degreeToPitch(d, key, root) < split + 7) d += 7;
-            Note nt = {barStart, (double)bpb, degreeToPitch(d, key, root), HAND_RIGHT, ROLE_MELODY, true};
+            Note nt = {barStart, (double)bpb, degreeToPitch(d, key, root), HAND_RIGHT, ROLE_MELODY, true, 0};
             out.push_back(nt);
             continue;
         }
@@ -98,7 +98,7 @@ inline void generateRightPattern(const PhrasePlan& pl, const Params& p, const Wr
             while (degreeToPitch(d, key, root) < lo + 3) d += 7;
             int q = degreeToPitch(d + cell[at], ls, root);
             while (q > hi) q -= 12;
-            Note nt = {t, step, q, HAND_RIGHT, ROLE_MELODY, false};
+            Note nt = {t, step, q, HAND_RIGHT, ROLE_MELODY, false, 0};
             out.push_back(nt);
         }
     }
@@ -541,7 +541,7 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
                 int floor = pitch - 12 > split ? pitch - 12 : split;
                 for (int q = pitch - 3; q >= floor && want > 0; --q) {
                     if (!isChordTone(ch, q, root)) continue;
-                    Note nt = {t, m.dur, q, HAND_RIGHT, ROLE_FILL, false};
+                    Note nt = {t, m.dur, q, HAND_RIGHT, ROLE_FILL, false, 0};
                     out.push_back(nt);
                     --want;
                     --q;  // not the very next semitone: no seconds in the hand
@@ -603,10 +603,10 @@ inline void generateRight(const PhrasePlan& pl, const Params& p, const Writing& 
             }
         }
         double dur = pass ? m.dur - 0.5 : m.dur;
-        Note nt = {m.on, dur, m.pitch, HAND_RIGHT, ROLE_MELODY, pass ? false : m.groupEnd};
+        Note nt = {m.on, dur, m.pitch, HAND_RIGHT, ROLE_MELODY, pass ? false : m.groupEnd, 0};
         out.push_back(nt);
         if (pass) {
-            Note pn = {m.on + dur, 0.5, between, HAND_RIGHT, ROLE_MELODY, false};
+            Note pn = {m.on + dur, 0.5, between, HAND_RIGHT, ROLE_MELODY, false, 0};
             out.push_back(pn);
         }
     }

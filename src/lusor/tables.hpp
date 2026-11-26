@@ -711,25 +711,25 @@ const Writing kWritings[] = {
      {0, 0, 0, .3f, .2f, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0},
      .3f, 0, 0, .85f, 1, .4f,
      {1, 0, 1, 0, .2f, .5f}, {.6f, 1, .3f},
-     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0, WG_NONE, FORM_PERIODS, 0},
     // A tune over a broken-chord bass, two chords a bar at most.
     {"sonatina", 4, 2, {0, 2, 0, 0}, .7f, .25f,
      {1, .3f, .6f, .3f, .15f, 0, 0, 0, .1f, .3f, .3f, .4f, 0, 0, 0, 0, 0},
      .8f, .7f, .6f, 1.25f, .1f, .3f,
      {1, .4f, .3f, .5f, .3f, .6f}, {.5f, 1, .5f},
-     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0, WG_NONE, FORM_PERIODS, 0},
     // A slow tune over wide rolled chords held by the pedal.
     {"nocturne", 4, 2, {0, 2, 0, 0}, .85f, .15f,
      {0, 0, 0, 0, .2f, .1f, 1, 1, .15f, 0, 0, .5f, 0, 0, 0, 0, 0},
      1, .3f, .4f, .9f, .15f, 1,
      {1, 1, .2f, .1f, .4f, .5f}, {.2f, 1, 1},
-     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0, WG_NONE, FORM_PERIODS, 0},
     // Three in a bar: a bass, then the chord twice.
     {"waltz", 3, 2, {0, 2, 0, 0}, .92f, .15f,
      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .6f, .4f, .2f},
      .8f, .2f, .3f, 1.1f, .2f, .8f,
      {1, .5f, .3f, .2f, .3f, .6f}, {.3f, 1, .8f},
-     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false},
+     0, {0, 0}, VOICE_CLOSE, false, false, 0, 0, 0, 0, false, 0, WG_NONE, FORM_PERIODS, 0},
     // ---- with a harmony of their own
     // figW, in the order of FigureId: the first seventeen are the figures of
     // the styles above, then root and shell, shells, comping, root and
@@ -743,7 +743,7 @@ const Writing kWritings[] = {
       1, .6f, 0, .2f, 0, .3f, 0, 0, 0, 0, 0, 0, 0},
      1, .4f, .8f, .85f, .35f, .9f,
      {1, .3f, .6f, 0, .4f, .4f}, {.2f, 1, .8f},
-     &kJazzHarmony, {MODE_DEFAULT, MODE_DEFAULT}, VOICE_SHELL, false, true, .56f, .3f, .5f, 0, false},
+     &kJazzHarmony, {MODE_DEFAULT, MODE_DEFAULT}, VOICE_SHELL, false, true, .56f, .3f, .5f, 0, false, 0, WG_NONE, FORM_PERIODS, 0},
     // Medium swing: the same harmony moving faster, a walking bass or
     // rootless comping, triplet swing, more anticipation, no pedal.
     {"swing", 4, 2, {0, 2, 0, 0}, .3f, 0,
@@ -751,7 +751,7 @@ const Writing kWritings[] = {
       0, .2f, .7f, .6f, 1, .4f, 0, 0, 0, 0, 0, 0, 0},
      .6f, .5f, 1.2f, 1.35f, .25f, 0,
      {1, 0, .5f, .4f, .2f, .6f}, {.3f, 1, .6f},
-     &kJazzHarmony, {MODE_DEFAULT, MODE_DEFAULT}, VOICE_SHELL, false, true, .645f, .65f, .7f, 0, false},
+     &kJazzHarmony, {MODE_DEFAULT, MODE_DEFAULT}, VOICE_SHELL, false, true, .645f, .65f, .7f, 0, false, 0, WG_NONE, FORM_PERIODS, 0},
     // One mode for bars at a time: chords of fourths sliding by step, often
     // over a tonic pedal. Major is the mixolydian mode, minor the dorian.
     {"modal", 4, 1, {0, 0, 0, 0}, 0, 0,
@@ -759,7 +759,7 @@ const Writing kWritings[] = {
       0, 0, 0, 0, 0, 0, 1, .6f, .5f, 0, 0, 0, 0},
      .8f, .3f, .8f, .95f, .3f, .7f,
      {1, .6f, .6f, .3f, .5f, .5f}, {.2f, 1, 1},
-     &kQuartalHarmony, {MODE_MIXOLYDIAN, MODE_DORIAN}, VOICE_STACK, true, false, 0, .15f, 0, .4f, false},
+     &kQuartalHarmony, {MODE_MIXOLYDIAN, MODE_DORIAN}, VOICE_STACK, true, false, 0, .15f, 0, .4f, false, 0, WG_NONE, FORM_PERIODS, 0},
     // A cell in each hand, repeated; the right one grows and shrinks by a
     // note, the chords change every few bars and never cadence. Minor is the
     // natural minor.
@@ -768,7 +768,7 @@ const Writing kWritings[] = {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
      0, 0, 0, 1, 0, .5f,
      {1, 0, 0, 0, 0, 0}, {0, 1, 1},
-     &kPatternHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, true, 0, 0, 0, 0, true},
+     &kPatternHarmony, {MODE_MAJOR, MODE_AEOLIAN}, VOICE_CLOSE, false, true, 0, 0, 0, 0, true, 0, WG_NONE, FORM_PERIODS, 0},
     // Ninth chords sliding in parallel under a five-note tune, spread wide
     // and held by the pedal. Major is the lydian mode, minor the natural
     // minor.
@@ -777,7 +777,7 @@ const Writing kWritings[] = {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .7f, .5f, 0},
      1, .3f, .6f, .85f, .4f, 1,
      {1, 1, .7f, 0, .5f, .4f}, {.2f, 1, 1},
-     &kPlaningHarmony, {MODE_LYDIAN, MODE_AEOLIAN}, VOICE_SHELL, true, false, 0, .1f, 0, 1, false},
+     &kPlaningHarmony, {MODE_LYDIAN, MODE_AEOLIAN}, VOICE_SHELL, true, false, 0, .1f, 0, 1, false, 0, WG_NONE, FORM_PERIODS, 0},
     // ---- the second set
     // figW goes on: stride and fifth, slow stride.
     //
@@ -788,7 +788,7 @@ const Writing kWritings[] = {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .5f},
      .6f, .9f, .5f, 1.5f, .4f, .15f,
      {1, 0, .4f, .3f, .15f, .8f}, {.3f, 1, .6f},
-     0, {0, 0}, VOICE_CLOSE, false, false, .6f, .3f, .3f, 0, false, 2.5f},
+     0, {0, 0}, VOICE_CLOSE, false, false, .6f, .3f, .3f, 0, false, 2.5f, WG_NONE, FORM_PERIODS, 0},
     // figW goes on: held octave, octaves 3+3+2, octave pulse, root fifth octave.
     //
     // Four chords round and round, one a bar: repeated chords in the right
@@ -887,11 +887,11 @@ struct Performer {
 
 const Performer kPerformers[] = {
     //             archT archD rit  durC chrg punct leap lead legato jitMs jitV pedal accent level
-    {"rigid",         0,  .2f, 0,   0,   .2f, 0,    0,   0,   0,     0,    0,   0,    .5f,   0},
-    {"singing",      .5f, 1,   .6f, .6f, 1,   .7f,  .5f, 15,  .12f,  4,    2,   .7f,  .7f,   0},
-    {"romantic",      1,  1.3f, 1.2f, .8f, 1.2f, 1, .7f, 25,  .18f,  6,    3,   1,    .5f,   2},
-    {"nervous",      .5f, 1,   .2f, 1.2f, .8f, .5f, 1,   8,   -.25f, 12,   6,   .2f,  1.3f,  4},
-    {"contemplative", .8f, .6f, 1.5f, .4f, .6f, 1.2f, .4f, 20, .1f,  5,    2,   1,    .3f,   -8},
+    {"rigid",         0,  .2f, 0,   0,   .2f, 0,    0,   0,   0,     0,    0,   0,    .5f,   0,   0, 0, 0, 0, 0, 0},
+    {"singing",      .5f, 1,   .6f, .6f, 1,   .7f,  .5f, 15,  .12f,  4,    2,   .7f,  .7f,   0,   0, 0, 0, 0, 0, 0},
+    {"romantic",      1,  1.3f, 1.2f, .8f, 1.2f, 1, .7f, 25,  .18f,  6,    3,   1,    .5f,   2,   0, 0, 0, 0, 0, 0},
+    {"nervous",      .5f, 1,   .2f, 1.2f, .8f, .5f, 1,   8,   -.25f, 12,   6,   .2f,  1.3f,  4,   0, 0, 0, 0, 0, 0},
+    {"contemplative", .8f, .6f, 1.5f, .4f, .6f, 1.2f, .4f, 20, .1f,  5,    2,   1,    .3f,   -8,   0, 0, 0, 0, 0, 0},
     //             archT archD rit  durC chrg punct leap lead legato jitMs jitV pedal accent level  push top bass roll agog ramp
     // The tune sits behind the beat, soft-edged.
     {"laid back",    .3f, .8f, .5f, .5f, .8f, .8f,  .4f, -24, .1f,   5,    2,   .6f,  .4f,   -2,    -6, 0,  0,   0,   0,   0},
