@@ -450,7 +450,15 @@ int main(int argc, char** argv) {
 		std::sort(blocks.begin(), blocks.end());
 		std::printf("%.1f s of sound in %.2f s: %.1f%% of a core; 64-sample blocks: 99.9th percentile %.0f%%, worst %.0f%% (at %.2f s); up to %d keys awake\n", t, el, 100 * el / t, 100 * blocks[(size_t)(0.999 * blocks.size())], 100 * worst, worstAt, maxAwake);
 		const char* out = arg(argc, argv, "--out", "");
-		if (out[0]) writeWav(out, l, r, (int)kFs);
+		if (out[0]) {
+			// the engine's level is the single notes' (a forte note peaks near full
+			// scale); played music needs room over that
+			const float g = (float)std::pow(10.0, std::atof(arg(argc, argv, "--gain", "-24")) / 20);
+			float pk = 0;
+			for (int i = 0; i < len; i++) { l[i] *= g; r[i] *= g; pk = std::max(pk, std::max(std::fabs(l[i]), std::fabs(r[i]))); }
+			std::printf("written at %s dB: peak %.1f dBFS\n", arg(argc, argv, "--gain", "-24"), 20 * std::log10(pk + 1e-20));
+			writeWav(out, l, r, (int)kFs);
+		}
 		return 0;
 	}
 	if (cmd == "cpu") {
