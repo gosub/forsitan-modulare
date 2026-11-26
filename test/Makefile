@@ -27,7 +27,7 @@ all: draen_sweep perge_render guttur_probe vespae_probe antrum_probe \
      scrupea_probe viginti_probe materiae_probe materiae_presets materiae_random \
      aether_probe vates_probe artifex_probe radix_probe olim_probe nodi_probe \
      rubigo_probe spira_probe venefica_probe medulla_probe fides_probe \
-     $(SMOKE_BINS) $(CROSS_BINS)
+     lusor_probe $(SMOKE_BINS) $(CROSS_BINS)
 
 # Every one of the 150 programs at the defaults: level, DC, centroid, CV OUT
 # and the nearest other program, flagging silent and duplicate ones. It drives
@@ -62,6 +62,15 @@ fides_probe: fides_probe.cpp $(wildcard ../src/fides/*.hpp)
 # modes, a fuzz and `cpu`. Drives the headers alone; every command but `cpu`
 # exits nonzero on a failed check.
 medulla_probe: medulla_probe.cpp $(wildcard ../src/medulla/*.hpp)
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+# The generative pianist's engine: `gen` writes a MIDI file to listen to,
+# `measure` counts what can be counted (key compliance in STRICT, range per
+# hand, events per beat against DENSITY, velocity against ENERGY, timing
+# against RUBATO, phrase lengths, drift from the clock at phrase boundaries,
+# the same notes from the same seed, CPU). Drives the headers alone;
+# `measure` exits nonzero on a failed check.
+lusor_probe: lusor_probe.cpp $(wildcard ../src/lusor/*.hpp)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 # One circle's laps (each SPIRAL times the last, the converging one ending at
@@ -263,6 +272,6 @@ clean:
 	      caligo_probe raucus_probe tundo_probe cartilago_probe \
 	      textor_probe scrupea_probe viginti_probe aether_probe nodi_probe \
 	      rubigo_probe spira_probe venefica_probe medulla_probe \
-	      $(SMOKE_BINS) $(CROSS_BINS)
+	      lusor_probe $(SMOKE_BINS) $(CROSS_BINS)
 
 .PHONY: all check clean
