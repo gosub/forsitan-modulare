@@ -44,6 +44,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 
 | control | what it does |
 |---|---|
+| **bright** | Hardness of the hammers' felt, from a tenth to ten times the fitted one. It is not a filter: a softer felt stays on the string longer and feeds the upper partials less, a harder one more, and the effect grows with how hard the key is struck. The low partials do not move. |
 | **dynamics** | How much the VEL input matters. At 100% the 0 to 10 V range is the whole range of the hammer; at 0% every strike is the same mezzo-forte; above 100% the range is stretched. A harder strike is not only louder: the felt stiffens and the tone brightens. |
 | **noise** | Level of what a strike sounds like apart from its strings: the knock of the action under the note and the short hiss between its partials. |
 | **damp** | Strength of the dampers, from a quarter to four times the fitted one. Low values let released notes ring on; high values stop them dead. |
@@ -66,7 +67,10 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 - **It takes a few seconds to appear.** When the module is added, and
   whenever the sample rate changes, the instrument is built: the hammers of
   all 88 keys are simulated at 24 velocities. While that happens the two
-  output lights breathe in turn and the outputs are silent.
+  output lights breathe in turn and the outputs are silent. The softer and
+  harder felts behind **bright** are built after that, over about twenty
+  seconds more: until they are ready the knob reaches only part of its
+  range.
 - **The pedal changes the sound, not only the length.** With it down, every
   string is free, and the ones in tune with a partial of what you play ring
   with it. Hold a low C without sounding it (a gate with VEL at 0 V is the

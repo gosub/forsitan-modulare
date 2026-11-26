@@ -184,6 +184,40 @@ static void testAll() {
         run(m, fr, 3.0);
     }
 
+    // brightness: the softer and harder felts arrive in the background; then
+    // the same strike is duller to the left and brighter to the right (the
+    // share of the output's energy in its second difference)
+    {
+        auto t0 = std::chrono::steady_clock::now();
+        while (m.hardMask.load() != 31 && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 90) {
+            m.process(makeArgs(fr++));
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        report(MOD, "felts_built_seconds", took, m.hardMask.load() == 31);
+        double tilt[3];
+        const float knob[3] = {-1.f, 0.f, 1.f};
+        for (int i = 0; i < 3; i++) {
+            m.params[Fides::BRIGHT_PARAM].setValue(knob[i]);
+            run(m, fr, 0.01);
+            gate(m, 0, 10.f, 0.f, 8.f);
+            double d2 = 0, e2 = 0;
+            float p1 = 0, p2 = 0;
+            for (int k = 0; k < 14400; k++) {
+                m.process(makeArgs(fr++));
+                float v = m.outputs[Fides::L_OUTPUT].getVoltage();
+                float dd = v - 2 * p1 + p2;     // second difference: 12 dB an octave towards the top
+                d2 += dd * dd; e2 += v * v; p2 = p1; p1 = v;
+            }
+            tilt[i] = 10 * std::log10(d2 / (e2 + 1e-20));
+            gate(m, 0, 0.f);
+            run(m, fr, 3.0);
+        }
+        m.params[Fides::BRIGHT_PARAM].setValue(0.f);
+        report(MOD, "brightness_dull_db", tilt[0] - tilt[1], tilt[0] < tilt[1] - 2);
+        report(MOD, "brightness_bright_db", tilt[2] - tilt[1], tilt[2] > tilt[1] + 2);
+    }
+
     // out of range pitches clamp to the keyboard and do not crash
     gate(m, 0, 10.f, 9.f); run(m, fr, 0.05); gate(m, 0, 0.f, 9.f); run(m, fr, 0.05);
     gate(m, 0, 10.f, -9.f); Lvl low = run(m, fr, 0.2); gate(m, 0, 0.f, -9.f);

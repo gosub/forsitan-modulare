@@ -312,14 +312,24 @@ struct Piano {
 	double fs = 48000;
 	std::vector<KeyParams> kp;
 	std::vector<ModalKey> keys;
-	std::vector<std::vector<float>> pulse;  // [key * kLayers + layer]
+	// Hammer pulses, [hardness][key * kLayers + layer]. The felt of the
+	// profile is hardness kHardMid; the others are it made softer or harder
+	// (its stiffness times 10^(step / 2): a tenth to ten times, which moves
+	// the partials from about the eighth up by 10 dB and more and leaves the
+	// low ones alone), built after the instrument is
+	// already playable (buildHardness, not on the audio thread). A strike
+	// mixes the two hardnesses nearest `brightness` among those built.
+	static const int kHard = 5, kHardMid = 2;
+	std::vector<std::vector<std::vector<float>>> pulse;
+	double brightness = kHardMid;      // 0 .. kHard - 1
+	int hardLo = kHardMid, hardHi = kHardMid;   // the range built so far (set by whoever knows)
 	double layerV[kLayers];
 	BoardIR board, knock, hiss;
 	bool hasKnock = false, hasHiss = false;
 	Convolver convL, convR;
 	double vRef = 1;
 
-	struct Strike { int a = 0, b = 0, pos = -1, len = 0; float wb = 0; };
+	struct Strike { const std::vector<float>* p[4] = {nullptr, nullptr, nullptr, nullptr}; float w[4] = {0, 0, 0, 0}; int pos = -1, len = 0; };
 	std::vector<Strike> strikes;
 	std::vector<char> down;
 	std::vector<float> damper;   // each key's damper: 1 down, 0 up, between with the pedal part way
@@ -348,7 +358,8 @@ struct Piano {
 		if (hasHiss) hiss = *hissIr;
 		convL.init(board.l); convR.init(board.r, Convolver::kB / 2);
 		kp.resize(kKeys); keys.resize(kKeys);
-		pulse.assign((size_t)kKeys * kLayers, std::vector<float>());
+		pulse.assign(kHard, std::vector<std::vector<float>>((size_t)kKeys * kLayers));
+		hardLo = hardHi = kHardMid;
 		for (int i = 0; i < kLayers; i++)
 			layerV[i] = kHammerVmin * std::pow(kHammerVmax / kHammerVmin, (double)i / (kLayers - 1));
 		vRef = hammerVelocity(90);
@@ -356,7 +367,7 @@ struct Piano {
 			kp[i] = prof.key(kLow + i);
 			keys[i].build(kp[i], fs);
 			keys[i].active = 0;   // built awake; an instrument at rest has every string asleep
-			for (int v = 0; v < kLayers; v++) pulse[(size_t)i * kLayers + v] = strike(kp[i], layerV[v], fs).force;
+			for (int v = 0; v < kLayers; v++) pulse[kHardMid][(size_t)i * kLayers + v] = strike(kp[i], layerV[v], fs).force;
 		}
 		strikes.assign(kKeys, Strike());
 		down.assign(kKeys, 0); damper.assign(kKeys, -1.f);
@@ -366,6 +377,18 @@ struct Piano {
 		// (the profile that owns the bridge table may not outlive this)
 		for (KeyParams& k : kp) k.bridgeCurve = nullptr;
 		for (int i = 0; i < kKeys; i++) setDamper(i, 1.f);
+	}
+
+	// The pulses of one more hardness. Slow, and it writes only that
+	// hardness's table: the audio thread may play meanwhile as long as
+	// hardLo..hardHi does not yet include it.
+	void buildHardness(int h) {
+		const double ks = std::pow(10.0, 0.5 * (h - kHardMid));
+		for (int i = 0; i < kKeys; i++) {
+			KeyParams k = kp[i];
+			setFelt(k, 0, ks);
+			for (int v = 0; v < kLayers; v++) pulse[h][(size_t)i * kLayers + v] = strike(k, layerV[v], fs).force;
+		}
 	}
 
 	// The damper's loss on each string alone, 1/s (see ModalKey::setDamper),
@@ -398,10 +421,19 @@ struct Piano {
 		double x = std::log(v / kHammerVmin) / std::log(kHammerVmax / kHammerVmin) * (kLayers - 1);
 		x = std::min(std::max(x, 0.0), (double)kLayers - 1);
 		Strike& s = strikes[i];
-		s.a = std::min((int)x, kLayers - 2); s.b = s.a + 1;
-		s.wb = (float)(x - s.a);
+		const int la = std::min((int)x, kLayers - 2);
+		const float wl = (float)(x - la);
+		const double hb = std::min(std::max(brightness, (double)hardLo), (double)hardHi);
+		const int ha = std::min((int)hb, std::max(hardLo, hardHi - 1));
+		const float wh = hardHi > hardLo ? (float)(hb - ha) : 0.f;
+		const int hb1 = std::min(ha + 1, hardHi);
+		s.p[0] = &pulse[ha][(size_t)i * kLayers + la];      s.w[0] = (1 - wh) * (1 - wl);
+		s.p[1] = &pulse[ha][(size_t)i * kLayers + la + 1];  s.w[1] = (1 - wh) * wl;
+		s.p[2] = &pulse[hb1][(size_t)i * kLayers + la];     s.w[2] = wh * (1 - wl);
+		s.p[3] = &pulse[hb1][(size_t)i * kLayers + la + 1]; s.w[3] = wh * wl;
 		s.pos = 0;
-		s.len = (int)std::max(pulse[(size_t)i * kLayers + s.a].size(), pulse[(size_t)i * kLayers + s.b].size());
+		s.len = 0;
+		for (int j = 0; j < 4; j++) s.len = std::max(s.len, (int)s.p[j]->size());
 		down[i] = 1;
 		setDamper(i, 0.f);
 		if (hasKnock && kp[i].knockDb > -100) {
@@ -458,9 +490,8 @@ struct Piano {
 			Strike& s = strikes[i];
 			float f = 0;
 			if (s.pos >= 0) {
-				const std::vector<float>& pa = pulse[(size_t)i * kLayers + s.a];
-				const std::vector<float>& pb = pulse[(size_t)i * kLayers + s.b];
-				f = (1 - s.wb) * (s.pos < (int)pa.size() ? pa[s.pos] : 0.f) + s.wb * (s.pos < (int)pb.size() ? pb[s.pos] : 0.f);
+				for (int j = 0; j < 4; j++)
+					if (s.w[j] != 0 && s.pos < (int)s.p[j]->size()) f += s.w[j] * (*s.p[j])[s.pos];
 				if (++s.pos >= s.len) s.pos = -1;
 			} else if (keys[i].asleep()) {
 				if (symp.keys[i].busy) symp.setBusy(i, false);

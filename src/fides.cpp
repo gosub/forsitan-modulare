@@ -28,6 +28,7 @@ struct Fides : Module {
         RESONANCE_PARAM,
         LEVEL_PARAM,
         PEDAL_PARAM,
+        BRIGHT_PARAM,
         PARAMS_LEN
     };
     enum InputId {
@@ -71,6 +72,10 @@ struct Fides : Module {
     // shared with the worker
     std::atomic<fides::Piano*> pending{nullptr};
     std::atomic<fides::Piano*> trash{nullptr};
+    // Which hammer hardnesses the instrument in `pending` or in use has (bits):
+    // the profile's own at once, the softer and harder ones as the worker
+    // finishes them, so BRIGHTNESS reaches further as they arrive.
+    std::atomic<int> hardMask{0};
     std::atomic<bool> stale{true};      // what the audio thread holds was built for another sample rate
     std::thread worker;
     std::mutex mutex;
@@ -86,6 +91,7 @@ struct Fides : Module {
         configParam(RELEASE_PARAM, -2.f, 2.f, 0.f, "Damper strength", "x", 2.f, 1.f);
         configParam(RESONANCE_PARAM, 0.f, 2.f, 1.f, "Sympathetic resonance", "%", 0.f, 100.f);
         configParam(LEVEL_PARAM, 0.f, 2.f, 1.f, "Level", "%", 0.f, 100.f);
+        configParam(BRIGHT_PARAM, -1.f, 1.f, 0.f, "Brightness (hammer hardness)", "%", 0.f, 100.f);
         configSwitch(PEDAL_PARAM, 0.f, 1.f, 0.f, "Sustain pedal", {"Up", "Down"});
         configInput(VOCT_INPUT, "V/oct (polyphonic)");
         configInput(GATE_INPUT, "Gate (polyphonic)");
@@ -125,10 +131,25 @@ struct Fides : Module {
             delete trash.exchange(nullptr);
             if (rate <= 0) continue;
             fides::Piano* p = new fides::Piano;
-            if (fides::loadPiano(*p, dir, "grand", rate))
-                delete pending.exchange(p);
-            else
+            if (!fides::loadPiano(*p, dir, "grand", rate)) {
                 delete p;
+                continue;
+            }
+            hardMask = 1 << fides::Piano::kHardMid;
+            delete pending.exchange(p);
+            // The softer and harder felts, nearest first. The instrument is
+            // already out there playing: only this thread ever frees one, and
+            // it is busy here, so p stays alive; each table is written before
+            // its bit says so. A new sample rate or the end of the module
+            // cuts this short.
+            for (int h : {fides::Piano::kHardMid + 1, fides::Piano::kHardMid - 1, fides::Piano::kHardMid + 2, fides::Piano::kHardMid - 2}) {
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    if (quit || wantRate > 0) break;
+                }
+                p->buildHardness(h);
+                hardMask |= 1 << h;
+            }
         }
     }
 
@@ -191,6 +212,15 @@ struct Fides : Module {
 
         if ((ctl++ & 31) == 0) {
             dynamics = params[DYNAMICS_PARAM].getValue();
+            // brightness, within the hardnesses that are ready (a run around the middle)
+            {
+                const int mask = hardMask.load(std::memory_order_relaxed);
+                int lo = fides::Piano::kHardMid, hi = lo;
+                while (lo > 0 && (mask >> (lo - 1) & 1)) lo--;
+                while (hi < fides::Piano::kHard - 1 && (mask >> (hi + 1) & 1)) hi++;
+                p.hardLo = lo; p.hardHi = hi;
+                p.brightness = fides::Piano::kHardMid + 2.0 * params[BRIGHT_PARAM].getValue();
+            }
             pedalButton = params[PEDAL_PARAM].getValue() > 0.5f;
             lights[PEDAL_LIGHT].setBrightness(pedalAmount);
             p.noiseGain = params[NOISE_PARAM].getValue();
@@ -284,8 +314,9 @@ struct FidesWidget : ModuleWidget {
 // @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BR ScrewSilver 3.5 screw "" 0.0
-// @elem DYNAMICS_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem BRIGHT_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem NOISE_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem DYNAMICS_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem RELEASE_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem RESONANCE_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem LEVEL_PARAM RoundBlackKnob 4.8 param "" 0.0
@@ -298,16 +329,16 @@ struct FidesWidget : ModuleWidget {
 // @elem R_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem L_LIGHT SmallLight 1.0 light "" 0.0
 // @elem R_LIGHT SmallLight 1.0 light "" 0.0
-// @elem LABEL_DYNAMICS label 0.0 label "dynamics" 0.0 11.50 29.50
-// @elem LABEL_NOISE label 0.0 label "noise" 0.0 29.14 29.50
-// @elem LABEL_RELEASE label 0.0 label "damp" 0.0 11.50 46.50
-// @elem LABEL_RESONANCE label 0.0 label "resonance" 0.0 29.14 46.50
-// @elem LABEL_LEVEL label 0.0 label "level" 0.0 11.50 63.50
-// @elem LABEL_PEDAL label 0.0 label "pedal" 0.0 29.14 63.50
-// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 11.50 79.00
-// @elem LABEL_GATE label 0.0 label "gate" 0.0 29.14 79.00
-// @elem LABEL_VEL label 0.0 label "vel" 0.0 11.50 93.50
-// @elem LABEL_SUSTAIN label 0.0 label "ped" 0.0 29.14 93.50
+// @elem LABEL_BRIGHT label 0.0 label "bright" 0.0 11.50 29.00
+// @elem LABEL_NOISE label 0.0 label "noise" 0.0 29.14 29.00
+// @elem LABEL_DYNAMICS label 0.0 label "dynamics" 0.0 11.50 45.50
+// @elem LABEL_RELEASE label 0.0 label "damp" 0.0 29.14 45.50
+// @elem LABEL_RESONANCE label 0.0 label "resonance" 0.0 11.50 62.00
+// @elem LABEL_LEVEL label 0.0 label "level" 0.0 29.14 62.00
+// @elem LABEL_VOCT label 0.0 label "v/oct" 0.0 11.50 77.00
+// @elem LABEL_GATE label 0.0 label "gate" 0.0 29.14 77.00
+// @elem LABEL_VEL label 0.0 label "vel" 0.0 11.50 91.50
+// @elem LABEL_SUSTAIN label 0.0 label "ped" 0.0 24.73 91.50
 // @elem BOX_L panel_box 7.0 box "" 0.0 11.50 106.00
 // @elem BOX_R panel_box 7.0 box "" 0.0 29.14 106.00
 // @elem LABEL_L label 0.0 label "L" 0.0 11.50 111.50
@@ -318,16 +349,17 @@ struct FidesWidget : ModuleWidget {
         addChild(createWidget<ScrewSilver>(mm2px(Vec(33.02f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(33.02f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 21.00f)), module, Fides::DYNAMICS_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 21.00f)), module, Fides::NOISE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 38.00f)), module, Fides::RELEASE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 38.00f)), module, Fides::RESONANCE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 55.00f)), module, Fides::LEVEL_PARAM));
-        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(29.14f, 55.00f)), module, Fides::PEDAL_PARAM, Fides::PEDAL_LIGHT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.50f, 71.50f)), module, Fides::VOCT_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.14f, 71.50f)), module, Fides::GATE_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.50f, 86.00f)), module, Fides::VEL_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.14f, 86.00f)), module, Fides::SUSTAIN_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 20.50f)), module, Fides::BRIGHT_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 20.50f)), module, Fides::NOISE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 37.00f)), module, Fides::DYNAMICS_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 37.00f)), module, Fides::RELEASE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(11.50f, 53.50f)), module, Fides::RESONANCE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.14f, 53.50f)), module, Fides::LEVEL_PARAM));
+        addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(20.32f, 84.00f)), module, Fides::PEDAL_PARAM, Fides::PEDAL_LIGHT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.50f, 69.50f)), module, Fides::VOCT_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.14f, 69.50f)), module, Fides::GATE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.50f, 84.00f)), module, Fides::VEL_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.14f, 84.00f)), module, Fides::SUSTAIN_INPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(11.50f, 104.00f)), module, Fides::L_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(29.14f, 104.00f)), module, Fides::R_OUTPUT));
         addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(16.50f, 101.00f)), module, Fides::L_LIGHT));
