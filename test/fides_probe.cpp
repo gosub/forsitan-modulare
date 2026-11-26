@@ -85,6 +85,9 @@ static double gSbScale = 1;  // --sbscale: the bridge loss, scaled
 static double gSleep = 1e-5; // --sleep: partials sleep this far under the key's peak (0 = never)
 static double gMaxHz = 0;    // --maxhz: partials above this are not built (0 = the profile's)
 
+static BoardIR gHiss;
+static bool gHissOn = false;
+static double gHissDb = -1e9;
 static double hammerV(double vel) { return hammerVelocity(vel, gVmin, gVmax); }
 
 static void applyOverrides(KeyParams& k) {
@@ -146,6 +149,10 @@ static Note renderNote(int key, double vel, double dur, double dry) {
 		n.r[i] = (float)(kGain * (r[i] + dry * n.bridge[i]));
 	}
 	if (gKnockOn) addKnock(knock(), k, hammerV(vel), n.l.data(), n.r.data(), len);
+	if (gHissOn) {
+		if (gHissDb > -1e8) k.hissDb = gHissDb;
+		addHiss(gHiss, k, hammerV(vel), hammerV(90), n.l.data(), n.r.data(), len);
+	}
 	// a short release fade, the probe has no dampers yet
 	int fade = std::min(len, (int)(0.2 * kFs));
 	for (int i = 0; i < fade; i++) {
@@ -212,6 +219,10 @@ int main(int argc, char** argv) {
 	gPan = std::atof(arg(argc, argv, "--pan", "-1"));
 	gKnockOn = loadKnock(arg(argc, argv, "--knockfile", "../res/fides/grand_knock.txt"), gKnock);
 	kKnockRise = std::atof(arg(argc, argv, "--knockrise", "0.004"));
+	kHissT60 = std::atof(arg(argc, argv, "--hisst60", "0.06"));
+	kHissExp = std::atof(arg(argc, argv, "--hissexp", "2.2"));
+	gHissDb = std::atof(arg(argc, argv, "--hiss", "-1e9"));
+	gHissOn = synthHiss(arg(argc, argv, "--hissfile", "../res/fides/grand_hiss.txt"), kFs, gHiss);
 	if (std::atof(arg(argc, argv, "--boardfade", "0")) > 0) gBoard.fadeIn = std::atof(arg(argc, argv, "--boardfade", "0"));
 	const char* bf = arg(argc, argv, "--boardfile", "../res/fides/grand_board.txt");
 	if (std::strcmp(bf, "none")) {

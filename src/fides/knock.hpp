@@ -82,4 +82,54 @@ inline void addKnock(const BoardIR& ir, const KeyParams& k, double hammerV, floa
 	}
 }
 
+// The hiss: between a note's partials a recording has a burst of noise at the
+// strike (felt on wire, the action), a few kHz wide, up within 2 ms and 30 dB
+// down some 30 ms later. With only partials there the strike is a click. One
+// stereo burst for the instrument: noise under a level curve (Hz dB per line
+// of res/fides/<name>_hiss.txt), played once per strike at the key's level.
+static double kHissT60 = 0.06;   // seconds
+static double kHissExp = 2.2;    // how its level grows with the hammer's velocity
+
+inline bool synthHiss(const char* path, double fs, BoardIR& ir) {
+	FILE* f = std::fopen(path, "r");
+	if (!f) return false;
+	std::vector<std::pair<double, double>> curve;
+	char line[256];
+	double hz, db;
+	while (std::fgets(line, sizeof line, f))
+		if (line[0] != '#' && std::sscanf(line, "%lf %lf", &hz, &db) == 2) curve.push_back(std::make_pair(hz, db));
+	std::fclose(f);
+	if (curve.empty()) return false;
+	const int n = (int)(0.25 * fs), rise = (int)(0.002 * fs);
+	std::vector<double> L(n), R(n);
+	Rng rng(23);
+	for (int i = 0; i < n; i++) {
+		double a = rng.sym() + rng.sym() + rng.sym(), b = rng.sym() + rng.sym() + rng.sym();
+		L[i] = a; R[i] = 0.3 * a + 0.954 * b;
+	}
+	shapeToCurve(L, R, curve, fs);
+	double e = 0;
+	for (int i = 0; i < n; i++) {
+		double g = std::exp(-6.9 * i / (kHissT60 * fs)) * (i < rise ? 0.5 - 0.5 * std::cos(M_PI * i / rise) : 1.0);
+		L[i] *= g; R[i] *= g;
+		e += L[i] * L[i] + R[i] * R[i];
+	}
+	e = std::sqrt(e / 2);
+	ir.fs = fs;
+	ir.l.resize(n); ir.r.resize(n);
+	for (int i = 0; i < n; i++) { ir.l[i] = (float)(L[i] / e); ir.r[i] = (float)(R[i] / e); }
+	return true;
+}
+
+// One strike's hiss, added to l and r from sample 0. vRef is the hammer
+// velocity the key's level is stated at.
+inline void addHiss(const BoardIR& ir, const KeyParams& k, double hammerV, double vRef, float* l, float* r, int len) {
+	if (k.hissDb < -100) return;
+	const float g = (float)(std::pow(10.0, k.hissDb / 20) * vRef * std::pow(hammerV / vRef, kHissExp));
+	for (int i = 0; i < len && i < (int)ir.l.size(); i++) {
+		l[i] += g * ir.l[i];
+		r[i] += g * ir.r[i];
+	}
+}
+
 } // namespace fides

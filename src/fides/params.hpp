@@ -82,6 +82,8 @@ struct KeyParams {
 	// The knock: what the action and the case add to a strike, apart from
 	// the strings (see knock.hpp). Level in dB, off below -100.
 	double knockDb = -200;
+	// The hiss: the strike's noise between the partials (see knock.hpp).
+	double hissDb = -200;
 
 	double T() const { return (Ms / L) * (2 * L * f0) * (2 * L * f0); }
 	double c() const { return 2 * L * f0; }
@@ -211,7 +213,7 @@ inline void setFelt(KeyParams& k, double p, double kscale) {
 // optionally the unison's per-partial detuning in Hz, then the knock's level
 // (dB) and the high-pass on the strings' push (Hz), then how unevenly the
 // hammer meets the strings of the unison, then the fundamental's own loss
-// (factor).
+// (factor), then the hiss's level (dB).
 struct Profile {
 	std::vector<KeyParams> keys;  // 21..108 when loaded
 	std::vector<std::pair<double, double>> bridgeCurve;  // see KeyParams
@@ -261,9 +263,9 @@ struct Profile {
 		while (std::fgets(line, sizeof line, f)) {
 			if (line[0] == '#' || line[0] == '\n') continue;
 			int key, strings;
-			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1, dh = -1, kn = -200, th = -1, sp = -1, f1l = 1;
-			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
-			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg, &dh, &kn, &th, &sp, &f1l);
+			double cents, B, b1, b3, sb, g, ks = 1, fp = 0, gain = 0, lg = -1, dh = -1, kn = -200, th = -1, sp = -1, f1l = 1, hs = -200;
+			int got = std::sscanf(line, "%d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &key,
+			                      &strings, &cents, &B, &b1, &b3, &sb, &g, &ks, &fp, &gain, &lg, &dh, &kn, &th, &sp, &f1l, &hs);
 			if (got != 8 && got < 10)
 				continue;
 			KeyParams k = grandKey(key);
@@ -282,6 +284,7 @@ struct Profile {
 			if (th >= 0) k.thumpHz = th;
 			if (sp >= 0) k.strikeSpread = sp;
 			if (f1l > 0) k.f1Loss = f1l;
+			k.hissDb = hs;
 			keys.push_back(k);
 		}
 		std::fclose(f);
