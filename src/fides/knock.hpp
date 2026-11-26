@@ -58,6 +58,8 @@ inline void addKnock(const BoardIR& ir, const KeyParams& k, double hammerV, floa
 
 // The knock's amplitude for a strike: the key's level times the hammer's
 // velocity (m/s).
+static double kKnockRise = 0.004;  // seconds
+
 inline double knockGain(const KeyParams& k, double hammerV) {
 	return k.knockDb < -100 ? 0.0 : std::pow(10.0, k.knockDb / 20) * hammerV;
 }
@@ -68,11 +70,15 @@ inline void addKnock(const BoardIR& ir, const KeyParams& k, double hammerV, floa
 	const double fc = knockLowpassHz(k);
 	const double a = fc > 0 ? 1 - std::exp(-2 * M_PI * fc / ir.fs) : 1.0;
 	double l1 = 0, l2 = 0, r1 = 0, r2 = 0;
+	// The knock comes up over a few ms, as the recording's does: all its
+	// modes starting at once would put a spike on the strike.
+	const int rise = (int)(kKnockRise * ir.fs);
 	for (int i = 0; i < len && i < (int)ir.l.size(); i++) {
 		l1 += a * (ir.l[i] - l1); l2 += a * (l1 - l2);
 		r1 += a * (ir.r[i] - r1); r2 += a * (r1 - r2);
-		l[i] += (float)(g * l2);
-		r[i] += (float)(g * r2);
+		const double e = i < rise ? g * (0.5 - 0.5 * std::cos(M_PI * i / rise)) : g;
+		l[i] += (float)(e * l2);
+		r[i] += (float)(e * r2);
 	}
 }
 
