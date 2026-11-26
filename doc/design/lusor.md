@@ -343,3 +343,115 @@ phrase anchoring of 7.2 and the per-layer reproducibility of 4.5.
   downstream need a separate gate output?
 - How far can a phrase's warp go before an external sequencer patched to the
   same clock sounds out of time against it?
+
+## 12. Styles of writing beyond common practice
+
+Added after step 1 was built and heard: five styles that are not classical,
+and what the engine needed so that they are not the first four relabelled.
+All hand-written, as in 6.4. Styles are named for what they do.
+
+### 12.1 A harmony per style
+
+Section 4.2 describes one harmony model. In the engine a style of writing
+now brings its own **harmony**: its chord vocabulary, how readily each chord
+follows another, what a cadence is made of (where it lands, what stands
+before it, whether anything does), and the seven-note mode in force for each
+SCALE setting. The walk through it is the same function for every style
+(`src/lusor/harmony.hpp`); the tables are in `src/lusor/tables.hpp`. Two
+kinds of vocabulary:
+
+- **spelled out**, a chord list per scale with a transition table: the
+  common-practice table of the first four styles, a jazz table, a minimal
+  one;
+- **stacked**, built on the seven degrees of the mode by taking every second
+  degree (ninth chords) or every third (chords of fourths). These are in the
+  mode by construction, and when the degree moves the shape moves with it,
+  which is parallel motion without a rule for it. A few more chords are the
+  same shapes shifted by semitones; those leave the mode.
+
+| style | harmony | SCALE major / minor |
+|---|---|---|
+| chorale, sonatina, nocturne, waltz | common practice, as before | major / harmonic minor |
+| ballad, swing | sevenths and ninths in falling fifths; ii always before the cadential V; the cadence bar ends on a turnaround dominant | major / harmonic minor |
+| modal | chords of fourths moving by step, a chord for a bar or more, often over a tonic pedal; the cadence is the chord below the tonic rising to it | mixolydian / dorian |
+| minimal | six chords that share notes with their neighbours, held for bars; no dominant before the last chord | major / natural minor |
+| impression | ninth chords sliding by step in parallel | lydian / natural minor |
+
+### 12.2 What STRICT means
+
+The same thing for every style: every note played, and every tone of every
+chord, belongs to the seven-note mode the style puts in force. For the jazz
+styles that is the key's own scale, so STRICT jazz is diatonic sevenths and
+ninths and nothing else. What each style adds outside STRICT, at a rate set
+by CHROMATICISM:
+
+- ballad, swing: secondary dominants, the tritone substitute and the altered
+  dominant in place of the cadential V and of the turnaround, the borrowed
+  minor subdominant and the dominant on the flat seventh; blue notes (a
+  passing third, fifth or seventh played a semitone flat); a chromatic
+  approach in the walking bass;
+- modal: the tonic chord slipping a semitone up or down and back;
+- minimal: two borrowed chords;
+- impression: the tonic's shape a tone below, a minor third above and a
+  major third below (exact parallels), and a whole-tone chord.
+
+Scales stay seven notes throughout. A whole-tone or five-note scale as the
+mode itself would need the degree arithmetic of the melody generalised; for
+now the whole-tone colour is one chord outside STRICT and the five-note
+colour is a weight on the melody's degrees (strong in impression, mild in
+modal).
+
+### 12.3 Swing and syncopation
+
+Two different things, in two different layers.
+
+**Swing is performance.** It is a number in the style: where in the beat the
+off-beat eighth is played (0.56 for ballad, 0.645 for swing, a ratio of
+about 1.3 and 1.8 to 1). The time map of 7.2 bends every beat by it before
+anything else. Whole beats do not move, and the anchors of 7.2 are all on
+bar lines, so the phrase still meets the clock exactly where it must. The
+written layer stays in even eighths, as a lead sheet does.
+
+**Anticipation is writing.** A melody note due on a beat may begin an eighth
+early and be held over the beat, taking the eighth from the note before it.
+The comping figures do the same with their last chord, which is already the
+chord of the next bar.
+
+### 12.4 The left hand
+
+Three ways to voice a chord: *close* (the first four styles), *shell* (third
+and seventh led by least motion, the ninth on top, over a root that a figure
+may leave out), and *stack* (the chord's fourths in order, over its root or
+over a pedal). A style can also ask for the upper tones in fixed order with
+no voice leading: impression does, and that is what makes its chords slide.
+
+New figures: root then shell; shells alone; two comping rhythms of rootless
+chords with an anticipated last chord; two-feel; a pedal with fourths above
+it; fourths as an arpeggio; an open wash (root, fifth, ninth, tenth and up);
+parallel chords. Two are written by rule, not from a table: a **walking
+bass** (the root when a chord arrives, a neighbour of the next root just
+before it arrives, chord tones between) and the minimal style's **cell**.
+
+### 12.5 The minimal style has no melody
+
+Its right hand is a cell of up to six notes of the mode, drawn once for the
+piece, repeated without a break. The process is additive: the cell is played
+three notes long, then four, five, six, five, four, two bars at each length.
+The left hand cycles its own cell of three, five or six notes of the chord.
+Neither fits the bar at most lengths, so both shift against the beat and
+against each other. The right hand's cell stays on the same notes while the
+left hand changes the chord under it. DENSITY picks the note value. Form
+still deals out phrases, but they are only where the chords may change:
+nothing breathes at a phrase end.
+
+### 12.6 What is counted
+
+`test/lusor_probe measure` prints a table per style and checks the
+properties each of these styles is meant to have and the first four are not:
+time spent on chords of four or more tones, harmonic rhythm, roots falling a
+fifth, the swing ratio of off-beat eighths, anticipated melody notes, perfect
+fourths and parallel motion in left-hand chords, four-note figures just
+heard, melody notes on five notes of the mode, a tonic pedal, a walking
+bass; and outside STRICT, the share of substitutes, altered dominants,
+out-of-mode chords and blue notes. Whether any of it sounds like the music
+it is named for is the audition's question.
