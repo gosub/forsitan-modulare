@@ -431,11 +431,11 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
             }
             int mask = stp.mask;
             if (heavy && (mask & FB)) mask |= FLO;
-            static const int offs[9] = {0, 0, 0, -12, 12, 12, 12, 0, 0};
-            int base[9] = {v.bass, v.mid, v.top, v.bass, v.bass, v.mid, v.top, v.ext, v.fifth};
-            int seen[9], ns = 0;
-            for (int bit = 0; bit < 9; ++bit) {
-                if (!(mask & (1 << bit))) continue;
+            static const int offs[kFigBits] = {0, 0, 0, -12, 12, 12, 12, 0, 0, 0, -12};
+            int base[kFigBits] = {v.bass, v.mid, v.top, v.bass, v.bass, v.mid, v.top, v.ext, v.fifth, 0, v.fifth};
+            int seen[kFigBits], ns = 0;
+            for (int bit = 0; bit < kFigBits; ++bit) {
+                if (bit == 9 || !(mask & (1 << bit))) continue;
                 int q = base[bit] + offs[bit];
                 while (q >= split) q -= 12;
                 if (q < 28) q += 12;  // nothing below the low E: it only rumbles
@@ -444,7 +444,7 @@ inline void generateLeft(const PhrasePlan& pl, const Params& p, const Writing& w
                     if (seen[i] == q) dup = true;
                 if (dup) continue;
                 seen[ns++] = q;
-                bool bass = bit == 0 || bit == 3 || bit == 4 || bit == 8;
+                bool bass = bit == 0 || bit == 3 || bit == 4 || bit == 8 || bit == 10;
                 Note nt = {t, stp.dur, q, HAND_LEFT, bass ? ROLE_BASS : ROLE_INNER, false};
                 out.push_back(nt);
             }

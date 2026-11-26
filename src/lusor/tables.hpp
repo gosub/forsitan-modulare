@@ -325,8 +325,10 @@ enum FigBits {
     FT8 = 64,   // the top tone an octave up
     FX = 128,   // the extension: the ninth, or the third tone of a stack
     FV = 256,   // the fifth above the bass
-    FANT = 512  // not a note: this step plays the chord of the beat after it
+    FANT = 512, // not a note: this step plays the chord of the beat after it
+    FVLO = 1024 // the fifth under the bass
 };
+const int kFigBits = 11;
 
 // Figures written by rule instead of from their steps (left.hpp).
 enum FigGen { GEN_NONE = 0, GEN_WALK, GEN_PATTERN };
@@ -354,6 +356,7 @@ enum FigureId {
     F_BALLAD, F_SHELLS, F_COMP, F_ROOT_COMP, F_WALK_BASS, F_TWO_FEEL,
     F_PEDAL_FOURTHS, F_FOURTHS_ARP, F_FOURTHS_SLOW,
     F_WASH, F_PARALLEL, F_WASH_SLOW, F_PATTERN,
+    F_STRIDE_FIFTH, F_STRIDE_SLOW,
     F_COUNT
 };
 
@@ -467,6 +470,15 @@ const Figure kFigures[F_COUNT] = {
     // ---- minimal
     {"pattern", 4, 0, {{0, 0, 0}},
      {1, 1, 1, 1, 1, 1}, false, GEN_PATTERN, false},
+    // ---- stride
+    // The low bass, the chord, the fifth under the bass, the chord: the
+    // hand leaps an octave and more on every beat.
+    {"stride and fifth", 4, 4,
+     {{0, 1, FLO}, {1, 1, FM | FT | FB8}, {2, 1, FVLO}, {3, 1, FM | FT | FB8}},
+     {1, .3f, .6f, .6f, 0, 1}, false, GEN_NONE, false},
+    {"slow stride", 4, 2,
+     {{0, 2, FLO}, {2, 2, FM | FT | FB8}},
+     {.6f, .3f, .5f, 0, 1, 0}, false, GEN_NONE, false},
 };
 
 // Notes a beat, for matching a figure to DENSITY.
@@ -475,14 +487,14 @@ inline float figureRate(const Figure& f) {
     if (f.gen == GEN_PATTERN) return 2.f;
     int notes = 0;
     for (int i = 0; i < f.n; ++i)
-        for (int b = 0; b < 9; ++b)
-            if (f.steps[i].mask & (1 << b)) ++notes;
+        for (int b = 0; b < kFigBits; ++b)
+            if (b != 9 && (f.steps[i].mask & (1 << b))) ++notes;
     return (float)notes / (float)f.beats;
 }
 
 // ---- melody rhythm ---------------------------------------------------------
 
-enum CellFlags { CELL_DOTTED = 1, CELL_FAST = 2, CELL_REST = 4 };
+enum CellFlags { CELL_DOTTED = 1, CELL_FAST = 2, CELL_REST = 4, CELL_SYNC = 8 };
 
 // A rhythm for half a bar of four, a whole bar of four, or a bar of three.
 // A negative length is a rest.
@@ -524,6 +536,11 @@ const Cell kCells[] = {
     {3, 2, {1, 2}, .5f, 0},
     {3, 5, {.5f, .5f, .5f, .5f, 1}, .8f, 0},
     {3, 3, {-1, 1, 1}, .3f, CELL_REST},
+    // syncopated, two beats: only the styles that ask for them (Writing::sync)
+    {2, 5, {.25f, .5f, .25f, .5f, .5f}, 1.2f, CELL_SYNC},
+    {2, 5, {.5f, .25f, .5f, .25f, .5f}, 1.0f, CELL_SYNC},
+    {2, 3, {.75f, .75f, .5f}, 1.0f, CELL_SYNC},
+    {2, 4, {.5f, .25f, .75f, .5f}, .8f, CELL_SYNC},
 };
 const int kCellCount = (int)(sizeof(kCells) / sizeof(kCells[0]));
 
@@ -562,6 +579,7 @@ struct Writing {
     float blue;             // chance a passing third, fifth or seventh is flattened (not in STRICT)
     float pent;             // how far the melody keeps to five notes of the mode
     bool pattern;           // the right hand is a repeating cell, not a melody (pattern.hpp)
+    float sync;             // weight on the syncopated rhythm cells: 0 = never
 };
 
 inline const Harmony& harmonyOf(const Writing& w) {
@@ -651,6 +669,17 @@ const Writing kWritings[] = {
      1, .3f, .6f, .85f, .4f, 1,
      {1, 1, .7f, 0, .5f, .4f}, {.2f, 1, 1},
      &kPlaningHarmony, {MODE_LYDIAN, MODE_AEOLIAN}, VOICE_SHELL, true, false, 0, .1f, 0, 1, false},
+    // ---- the second set
+    // figW goes on: stride and fifth, slow stride.
+    //
+    // The left hand leaps between a low bass note and a chord on every
+    // beat; over it a syncopated tune, lightly swung.
+    {"stride", 4, 2, {0, 2, 0, 0}, .55f, 0,
+     {0, 0, 0, 0, 0, .7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, .5f},
+     .6f, .9f, .5f, 1.5f, .4f, .15f,
+     {1, 0, .4f, .3f, .15f, .8f}, {.3f, 1, .6f},
+     0, {0, 0}, VOICE_CLOSE, false, false, .6f, .3f, .3f, 0, false, 2.5f},
 };
 const int kWritingCount = (int)(sizeof(kWritings) / sizeof(kWritings[0]));
 

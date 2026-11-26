@@ -146,6 +146,7 @@ inline double cellWeight(const Cell& c, const Writing& w, double target) {
     if (c.flags & CELL_DOTTED) x *= w.dotted;
     if (c.flags & CELL_FAST) x *= w.fast;
     if (c.flags & CELL_REST) x *= w.rests;
+    if (c.flags & CELL_SYNC) x *= w.sync;
     int notes = 0;
     for (int i = 0; i < c.n; ++i)
         if (c.d[i] > 0) ++notes;

@@ -828,7 +828,7 @@ static void measureMelody() {
         // printed and not checked. The styles that anticipate move notes off
         // the beat they were chosen for, so the two chord checks are held to
         // the first four styles only; the other two to every melody.
-        const bool classic = kWritings[wi].harmony == 0;
+        const bool classic = wi < 4;
         if (kWritings[wi].pattern) continue;
         if (classic) {
             snprintf(buf, sizeof buf, "%s: 85%% or more chord tones on strong beats", kWritings[wi].name);
@@ -857,6 +857,7 @@ struct StyleNumbers {
     double five;       // share of melody notes on five notes of the mode
     double pedal;      // share of left-hand bass time on the tonic
     double walk;       // share of left-hand notes that are lone quarter notes
+    double leap;       // mean distance between the lowest notes of the left hand's successive strokes, semitones
     int pcs;           // pitch classes used
 };
 
@@ -866,7 +867,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     double sw = 0, swN = 0, early = 0, melN = 0;
     double fourths = 0, gaps = 0, par = 0, moves = 0;
     double rep = 0, grams = 0, five = 0;
-    double pedal = 0, bassT = 0, walk = 0, lhN = 0;
+    double pedal = 0, bassT = 0, walk = 0, lhN = 0, leap = 0, strokes = 0;
     bool pcs[12] = {false};
     for (int s = 1; s <= kSeeds; ++s) {
         Params p;
@@ -918,9 +919,15 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
                 }
                 lh[b] = x;
             }
+            int lastLow = -1;
             for (size_t a = 0; a < lh.size();) {
                 size_t b = a;
                 std::vector<int> chord;
+                if (lastLow >= 0) {
+                    leap += std::abs(lh[a].pitch - lastLow);
+                    ++strokes;
+                }
+                lastLow = lh[a].pitch;
                 while (b < lh.size() && lh[b].on == lh[a].on) chord.push_back(lh[b++].pitch);
                 lhN += (double)chord.size();
                 if (chord.size() == 1 && lh[a].dur == 1.0) ++walk;
@@ -982,6 +989,7 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
     r.five = melN > 0 ? five / melN : 0;
     r.pedal = bassT > 0 ? pedal / bassT : 0;
     r.walk = lhN > 0 ? walk / lhN : 0;
+    r.leap = strokes > 0 ? leap / strokes : 0;
     r.pcs = 0;
     for (int i = 0; i < 12; ++i)
         if (pcs[i]) ++r.pcs;
@@ -990,18 +998,18 @@ static StyleNumbers styleNumbers(int wi, int keyMode, float chroma) {
 
 static void measureStyles() {
     printf("what tells the styles of writing apart (strict major, rigid, %d seeds of %d bars)\n", kSeeds, kBars);
-    printf("  %-10s %6s %6s %6s %6s %6s %7s %8s %6s %5s %6s %5s %4s\n", "", "4+tone", "chord", "fifth", "swing",
-           "early", "fourths", "parallel", "repeat", "five", "pedal", "walk", "pcs");
-    printf("  %-10s %6s %6s %6s %6s %6s %7s %8s %6s %5s %6s %5s %4s\n", "", "chords", "beats", "falls", "ratio",
-           "notes", "in LH", "LH moves", "4-note", "notes", "tonic", "bass", "");
+    printf("  %-10s %6s %6s %6s %6s %6s %7s %8s %6s %5s %6s %5s %4s %5s\n", "", "4+tone", "chord", "fifth", "swing",
+           "early", "fourths", "parallel", "repeat", "five", "pedal", "walk", "pcs", "LH");
+    printf("  %-10s %6s %6s %6s %6s %6s %7s %8s %6s %5s %6s %5s %4s %5s\n", "", "chords", "beats", "falls", "ratio",
+           "notes", "in LH", "LH moves", "4-note", "notes", "tonic", "bass", "", "leap");
     std::vector<StyleNumbers> n;
     for (int wi = 0; wi < kWritingCount; ++wi) {
         StyleNumbers r = styleNumbers(wi, KEY_STRICT, 0.f);
         n.push_back(r);
-        printf("  %-10s %5.0f%% %6.2f %5.0f%% %6.2f %5.1f%% %6.0f%% %7.0f%% %5.0f%% %4.0f%% %5.0f%% %4.0f%% %4d\n",
+        printf("  %-10s %5.0f%% %6.2f %5.0f%% %6.2f %5.1f%% %6.0f%% %7.0f%% %5.0f%% %4.0f%% %5.0f%% %4.0f%% %4d %5.1f\n",
                kWritings[wi].name, 100 * r.big, r.rhythm, 100 * r.fifths, r.swing, 100 * r.early,
                100 * r.fourths, 100 * r.parallel, 100 * r.repeat, 100 * r.five, 100 * r.pedal,
-               100 * r.walk, r.pcs);
+               100 * r.walk, r.pcs, r.leap);
     }
     const int ballad = writingByName("ballad"), swing = writingByName("swing"), modal = writingByName("modal"),
               minimal = writingByName("minimal"), impression = writingByName("impression");
@@ -1011,7 +1019,7 @@ static void measureStyles() {
     for (int wi = 0; wi < kWritingCount; ++wi) {
         bool jazz = wi == ballad || wi == swing;
         if (jazz && n[wi].big < 0.95) ok = false;
-        if (kWritings[wi].harmony == 0 && n[wi].big > 0.4) ok = false;
+        if (wi < 4 && n[wi].big > 0.4) ok = false;
     }
     check(ok, "ballad and swing sit on chords of four or more tones 95% of the time, the first four styles under 40%");
 
@@ -1021,12 +1029,19 @@ static void measureStyles() {
 
     ok = n[swing].swing >= 1.7 && n[swing].swing <= 2.0 && n[ballad].swing >= 1.15 && n[ballad].swing <= 1.4;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (wi != swing && wi != ballad && std::fabs(n[wi].swing - 1.0) > 1e-9) ok = false;
-    check(ok, "off-beat eighths: swing 1.7 to 2.0 to 1, ballad 1.15 to 1.4 to 1, every other style exactly even");
+        if (kWritings[wi].swing == 0.f && std::fabs(n[wi].swing - 1.0) > 1e-9) ok = false;
+    check(ok, "off-beat eighths: swing 1.7 to 2.0 to 1, ballad 1.15 to 1.4 to 1, every style that is not swung exactly even");
+
+    // ---- the second set
+    const int stride = writingByName("stride");
+    ok = n[stride].leap >= 9.0 && n[stride].swing >= 1.3 && n[stride].swing <= 1.7;
+    for (int wi = 0; wi < kWritingCount; ++wi)
+        if (wi != stride && n[wi].leap >= n[stride].leap - 2.0) ok = false;
+    check(ok, "stride: the left hand leaps 9 semitones or more from stroke to stroke, 2 more than any other style, swung 1.3 to 1.7 to 1");
 
     ok = n[swing].early >= 0.10 && n[ballad].early >= 0.06;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (kWritings[wi].harmony == 0 && n[wi].early != 0.0) ok = false;
+        if (wi < 4 && n[wi].early != 0.0) ok = false;
     check(ok, "anticipated melody notes: swing 10% or more, ballad 6% or more, the first four styles none");
 
     ok = n[modal].rhythm >= 5.0 && n[minimal].rhythm >= 6.0 && n[swing].rhythm <= 3.0;
@@ -1039,7 +1054,7 @@ static void measureStyles() {
 
     ok = n[impression].parallel >= 0.9;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (kWritings[wi].harmony == 0 && n[wi].parallel > 0.6) ok = false;
+        if (wi < 4 && n[wi].parallel > 0.6) ok = false;
     check(ok, "impression's left-hand chords move with every voice the same way 90% of the time, the first four styles 60% or less");
 
     ok = n[minimal].repeat >= 0.8;
@@ -1049,7 +1064,7 @@ static void measureStyles() {
 
     ok = n[impression].five >= 0.88;
     for (int wi = 0; wi < kWritingCount; ++wi)
-        if (kWritings[wi].harmony == 0 && n[wi].five > 0.82) ok = false;
+        if (wi < 4 && n[wi].five > 0.82) ok = false;
     check(ok, "impression's melody keeps to five notes of its mode 88% of the time, the first four styles 82% or less");
 
     ok = n[modal].pedal >= 0.5;

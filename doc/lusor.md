@@ -38,7 +38,7 @@ is the key: root, scale and key mode.
 
 | control | what it does |
 |---|---|
-| **style** | The style of writing, nine of them (below). A new style begins with the next phrase. |
+| **style** | The style of writing (below). A new style begins with the next phrase. |
 | **play** | The performance style, eleven of them (below). |
 | **root** | The tonic, C to B. |
 | **scale** | Major (up) or minor (down). Which seven notes that means depends on the style: see the table. |
@@ -55,6 +55,7 @@ is the key: root, scale and key mode.
 | modal | chords of fourths over a held bass note, one chord for a bar or more | mixolydian / dorian |
 | minimal | no tune: a short figure in each hand, repeated, shifting against the other | major / natural minor |
 | impression | ninth chords sliding in parallel under a five-note tune, pedal down | lydian / natural minor |
+| stride | the left hand leaps between a low bass note and a chord on every beat, under a syncopated, lightly swung tune | major / harmonic minor |
 
 | play | how it sounds |
 |---|---|
