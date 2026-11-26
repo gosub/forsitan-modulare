@@ -68,6 +68,19 @@ inline double warpBeat(const TimeMap& m, double t) {
     return t + m.tail * L * v * (1.0 - v);
 }
 
+// RUBATO into a time map. Tempo deviations as fractions, bounded twice: by
+// how far the tempo may move, and by how far a long phrase may be displaced
+// from the clock (a fifth of a beat for the arch, a quarter for the ritard),
+// since a deviation that averages to nothing still adds up over many beats.
+// The anchors do not depend on RUBATO, so it can be set again while the
+// phrase plays: the module does, and the knob is heard at once.
+inline void setRubato(TimeMap& m, float rubato) {
+    double rub = 2.0 * clamp01(rubato);
+    m.arch = std::min(m.archFull * rub, m.archCap);
+    m.ritard = std::min(m.ritFull * rub, m.ritCap);
+    m.tail = m.closing ? std::min(0.6, m.tailFull * rub) : 0.5 * m.ritard;
+}
+
 inline TimeMap makeTimeMap(const PhrasePlan& pl, const Params& p, const Writing& w,
                            const Performer& st) {
     TimeMap m;
@@ -77,23 +90,60 @@ inline TimeMap makeTimeMap(const PhrasePlan& pl, const Params& p, const Writing&
     m.end = pl.end();
     m.closing = pl.closing;
     double L = m.cadence - m.start;
-    double rub = 2.0 * clamp01(p.rubato);
-    // Tempo deviations as fractions, bounded twice: by how far the tempo may
-    // move, and by how far a long phrase may be displaced from the clock
-    // (a fifth of a beat for the arch, a quarter for the ritard), since a
-    // deviation that averages to nothing still adds up over many beats.
-    double arch = 0.12 * st.archTime * rub;
-    double rit = pl.lastOfPeriod ? 0.22 * st.ritard * rub : 0.0;
+    m.archFull = 0.12 * st.archTime;
+    m.ritFull = pl.lastOfPeriod ? 0.22 * st.ritard : 0.0;
+    m.tailFull = 0.3 * st.ritard;
     if (L > 0) {
-        arch = std::min(arch, std::min(0.3, 0.2 * 6.283185307179586 / L));
-        rit = std::min(rit, std::min(0.45, 0.25 / (0.082 * L)));
+        m.archCap = std::min(0.3, 0.2 * 6.283185307179586 / L);
+        m.ritCap = std::min(0.45, 0.25 / (0.082 * L));
     } else {
-        arch = rit = 0.0;
+        m.archCap = m.ritCap = 0.0;
     }
-    m.arch = arch;
-    m.ritard = rit;
-    m.tail = pl.closing ? std::min(0.6, 0.3 * st.ritard * rub) : 0.5 * rit;
+    setRubato(m, p.rubato);
     return m;
+}
+
+// ARTICULATION as the sounding fraction of a written length. The melody runs
+// from clearly detached through just short of joined to overlapping; the
+// accompaniment follows without the overlap. `dry` scales the gaps.
+struct Touch {
+    double artic, melFrac, accFrac, dry;
+};
+
+inline Touch touchOf(float articulation, float legato) {
+    Touch t;
+    double a = clamp01(articulation) + legato * (articulation > 0.02f ? 1.0 : 0.0);
+    t.artic = a < 0.0 ? 0.0 : (a > 1.0 ? 1.0 : a);
+    t.melFrac = t.artic <= 0.5 ? 0.35 + 1.2 * t.artic : 0.95 + 0.34 * (t.artic - 0.5);
+    t.accFrac = t.artic <= 0.5 ? 0.45 + 1.0 * t.artic : 0.95;
+    t.dry = 2.0 * (1.0 - clamp01(articulation));
+    return t;
+}
+
+// When a note is struck, when it is let go and how hard it is struck, from
+// what perform() left in it and the controls as they are now.
+inline double playedOn(const Played& q, const TimeMap& m) { return warpBeat(m, q.nominal) + q.micro; }
+
+inline double playedOff(const Played& q, const TimeMap& m, const Touch& t, double on) {
+    double len;
+    if (q.hand == HAND_RIGHT) {
+        double f = (q.joined || t.melFrac < 1.0) ? t.melFrac : 1.0;
+        len = q.dur * f * q.lenMul - q.lenGap * t.dry;
+    } else {
+        len = q.dur * t.accFrac;
+    }
+    if (len < 0.08) len = 0.08;
+    double off = warpBeat(m, q.nominal + len) + q.micro;
+    if (!m.closing && off > m.end - kPhraseGap) off = m.end - kPhraseGap;
+    if (off < on + 0.04) off = on + 0.04;
+    return off;
+}
+
+inline int playedVel(const Played& q, float energy, float balance) {
+    double v = q.velBase + q.velSlope * clamp01(energy) +
+               (q.hand == HAND_RIGHT ? 20.0 : -20.0) * (clamp01(balance) - 0.5);
+    int vel = (int)(v + 0.5);
+    return vel < 8 ? 8 : (vel > 127 ? 127 : vel);
 }
 
 // Melodic charge after the KTH rule: how far a note is from the root of its
@@ -117,20 +167,12 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
 
     Rng rng = stream(seed, L_PERFORM, (uint64_t)pl.index, 0);
     const double beatsPerMs = (double)p.bpm / 60000.0;
-    const double e = clamp01(p.energy);
     const double bal = clamp01(p.balance);
     const int split = handSplit(p);
     const int bpb = pl.beatsPerBar;
 
-    double artic = clamp01(p.articulation) + st.legato * (p.articulation > 0.02f ? 1.0 : 0.0);
-    if (artic < 0.0) artic = 0.0;
-    if (artic > 1.0) artic = 1.0;
-    // Sounding fraction of a written length. The melody runs from clearly
-    // detached through just short of joined to overlapping; the
-    // accompaniment follows without the overlap.
-    const double melFrac = artic <= 0.5 ? 0.35 + 1.2 * artic : 0.95 + 0.34 * (artic - 0.5);
-    const double accFrac = artic <= 0.5 ? 0.45 + 1.0 * artic : 0.95;
-    const double dry = 2.0 * (1.0 - clamp01(p.articulation));  // scales the gaps
+    const Touch touch = touchOf(p.articulation, st.legato);
+    const double artic = touch.artic;
 
     // The melody in time order, for what each note is followed by.
     std::vector<int> melody;
@@ -150,28 +192,31 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         double jt = rng.bipolar();
         double jv = rng.bipolar();
 
+        Played q;
+        q.nominal = n.on;
+        q.pitch = n.pitch;
+        q.hand = n.hand;
+        q.role = n.role;
+
         // ---- length
-        double len;
+        q.dur = n.dur;
+        q.lenMul = 1.0;
+        q.lenGap = 0.0;
+        q.joined = false;
         if (right) {
-            bool joined = false;
             int leap = 0;
             if (mel && nextMel[i] >= 0) {
                 const Note& nx = ph.score[(size_t)nextMel[i]];
-                joined = nx.on - (n.on + n.dur) < 1e-6;
+                q.joined = nx.on - (n.on + n.dur) < 1e-6;
                 leap = std::abs(nx.pitch - n.pitch);
             }
-            double f = (joined || melFrac < 1.0) ? melFrac : 1.0;
-            len = n.dur * f;
             // duration contrast: the short notes shorter
-            if (n.dur <= 0.5) len *= 1.0 - 0.15 * st.durContrast;
+            if (n.dur <= 0.5) q.lenMul = 1.0 - 0.15 * st.durContrast;
             // punctuation: a breath after the group
-            if (n.groupEnd) len -= st.punct * dry * std::min(0.25, 0.2 * n.dur);
+            if (n.groupEnd) q.lenGap += st.punct * std::min(0.25, 0.2 * n.dur);
             // leap articulation: a gap before a wide leap
-            if (joined && leap >= 7) len -= st.leapGap * dry * 0.12;
-        } else {
-            len = n.dur * accFrac;
+            if (q.joined && leap >= 7) q.lenGap += st.leapGap * 0.12;
         }
-        if (len < 0.08) len = 0.08;
 
         // ---- time
         double micro = st.jitterMs * beatsPerMs * jt * (mel ? 0.5 : 1.0);
@@ -179,52 +224,56 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         if (mel) micro -= st.leadMs * beatsPerMs * (0.5 + bal);
         if (micro < -kMaxEarly) micro = -kMaxEarly;
         if (micro > kMaxEarly) micro = kMaxEarly;
+        q.micro = micro;
+        q.on = playedOn(q, ph.map);
+        q.off = playedOff(q, ph.map, touch, q.on);
 
-        Played q;
-        q.nominal = n.on;
-        q.on = warpBeat(ph.map, n.on) + micro;
-        q.off = warpBeat(ph.map, n.on + len) + micro;
-        if (!pl.closing && q.off > pl.end() - kPhraseGap) q.off = pl.end() - kPhraseGap;
-        if (q.off < q.on + 0.04) q.off = q.on + 0.04;
-        q.pitch = n.pitch;
-        q.hand = n.hand;
-        q.role = n.role;
-
-        // ---- loudness
-        double v = 38.0 + 54.0 * e + st.level;
+        // ---- loudness: vb at ENERGY 0, vs what ENERGY 1 adds. ENERGY sets
+        // the level and scales the offsets, so a quiet setting is flatter
+        // as well as softer.
+        double vb = 38.0 + st.level, vs = 54.0;
         // phrase arch: louder into the middle, softer out of it
         double u = (n.on - pl.start) / pl.length();
-        v += st.archDyn * (5.0 + 22.0 * e) * (std::sin(3.141592653589793 * u) - 0.64);
+        double shape = st.archDyn * (std::sin(3.141592653589793 * u) - 0.64);
+        vb += 5.0 * shape;
+        vs += 22.0 * shape;
         // the bar: its first beat, its other beats, the notes between
         double pos = std::fmod(n.on - pl.start, (double)bpb);
         bool onBeat = std::fabs(pos - std::floor(pos + 0.5)) < 1e-6;
         bool strong = pos < 1e-6 || (bpb == 4 && std::fabs(pos - 2.0) < 1e-6);
-        v += st.accent * (0.5 + e) * (strong ? 5.0 : (onBeat ? 1.0 : -3.0));
+        double metre = st.accent * (strong ? 5.0 : (onBeat ? 1.0 : -3.0));
         // Swung eighths lean on the off-beat instead of away from it.
-        if (ph.map.swing > 0.0 && !onBeat) v += st.accent * (0.5 + e) * 5.0;
+        if (ph.map.swing > 0.0 && !onBeat) metre += st.accent * 5.0;
+        vb += 0.5 * metre;
+        vs += metre;
         // the hands: melody on top, the inner notes of the left hand at the bottom
         static const double roleLevel[4] = {8.0, -2.0, -5.0, -10.0};
-        v += roleLevel[n.role];
-        v += (right ? 20.0 : -20.0) * (bal - 0.5);
+        vb += roleLevel[n.role];
         if (mel) {
             // melodic charge: notes far from the chord carry more weight
             const Chord& ch = chordAt(ph.chords, n.on);
             int rel = n.pitch - p.root - ch.semis[0];
-            v += st.charge * (0.5 + e) * 0.8 * (melodicCharge(rel) - 2.0);
+            double charge = st.charge * 0.8 * (melodicCharge(rel) - 2.0);
+            vb += 0.5 * charge;
+            vs += charge;
             // the higher, the louder
-            v += 0.35 * (double)(n.pitch - (split + 13));
+            vb += 0.35 * (double)(n.pitch - (split + 13));
         }
         // duration contrast: the short notes softer
-        if (n.dur <= 0.25) v -= 5.0 * st.durContrast;
-        else if (n.dur <= 0.5) v -= 2.0 * st.durContrast;
-        else if (n.dur >= 2.0) v += 2.0 * st.durContrast;
-        if (pl.texture == TEX_CLIMAX) v += 9.0 * (0.5 + e);
-        if (pl.texture == TEX_REST) v -= 7.0;
+        if (n.dur <= 0.25) vb -= 5.0 * st.durContrast;
+        else if (n.dur <= 0.5) vb -= 2.0 * st.durContrast;
+        else if (n.dur >= 2.0) vb += 2.0 * st.durContrast;
+        if (pl.texture == TEX_CLIMAX) {
+            vb += 4.5;
+            vs += 9.0;
+        }
+        if (pl.texture == TEX_REST) vb -= 7.0;
         // a cadence is arrived at, not struck
-        if (n.on >= pl.cadenceBeat() - 1e-6 && pl.texture != TEX_CLIMAX) v -= 5.0;
-        v += st.jitterVel * jv;
-        int vel = (int)(v + 0.5);
-        q.vel = vel < 8 ? 8 : (vel > 127 ? 127 : vel);
+        if (n.on >= pl.cadenceBeat() - 1e-6 && pl.texture != TEX_CLIMAX) vb -= 5.0;
+        vb += st.jitterVel * jv;
+        q.velBase = vb;
+        q.velSlope = vs;
+        q.vel = playedVel(q, p.energy, p.balance);
 
         ph.played.push_back(q);
         if (q.off > lastOff) lastOff = q.off;
@@ -268,20 +317,21 @@ inline void perform(Phrase& ph, const Params& p, const Writing& w, const Perform
         for (size_t i = 0; i < ph.chords.size(); ++i) {
             double t = warpBeat(ph.map, ph.chords[i].on);
             if (state.pedalDown) {
-                PedalEvent a = {t + up, false};
+                PedalEvent a = {t + up, false, ph.chords[i].on, up};
                 ph.pedal.push_back(a);
             }
-            PedalEvent b = {t + dn, true};
+            PedalEvent b = {t + dn, true, ph.chords[i].on, dn};
             ph.pedal.push_back(b);
             state.pedalDown = true;
         }
     } else if (state.pedalDown) {
-        PedalEvent a = {pl.start + up, false};
+        PedalEvent a = {pl.start + up, false, pl.start, up};
         ph.pedal.push_back(a);
         state.pedalDown = false;
     }
     if (pl.closing && state.pedalDown) {
-        PedalEvent a = {lastOff + 0.25, false};
+        // Not on the time map: a quarter of a beat after the last key is up.
+        PedalEvent a = {lastOff + 0.25, false, -1.0, lastOff + 0.25};
         ph.pedal.push_back(a);
         state.pedalDown = false;
     }

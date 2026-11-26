@@ -557,5 +557,59 @@ static void testFinishPhrase() {
     delete m;
 }
 
-SMOKE_MAIN(useInlineWorker, testFinishPhrase, testPlaysAndReset, testClockStopsAndCable, testChangesMidPhrase, testKnobLatency,
+// ---- what is heard at once ----------------------------------------------------------
+// Two modules with one seed play the same piece. Just after a bar line one
+// of them gets a control moved, and both run to just short of the next bar
+// line: nothing has been written again yet, so whatever differs was applied
+// by the scheduler as it struck each note.
+struct Heard {
+    double vel = 0, held = 0, right = 0;
+    long ons = 0;
+    std::vector<long> frames;
+};
+
+static Heard hearBar(int which, float value) {
+    Lusor* m = fresh(5);
+    Watch w;
+    w.keep = true;
+    long frame = 0;
+    // The first bar of the piece: never a cadence bar, which is one held chord.
+    while (std::fmod(m->pos, 4.0) > 0.2 || std::fmod(m->pos, 4.0) < 0.1) run(*m, w, frame, 1);
+    if (which >= 0) m->params[which].setValue(value);
+    Heard h;
+    size_t first = w.notes.size();
+    double bar = std::floor(m->pos / 4.0);
+    while (m->pos < 4.0 * bar + 3.9) {
+        run(*m, w, frame, 1);
+        h.held += w.gatesHigh();
+    }
+    for (size_t i = first; i < w.notes.size(); ++i) {
+        h.vel += w.notes[i].vel;
+        if (w.notes[i].pitch >= 0.f) ++h.right;
+        h.frames.push_back(w.notes[i].frame);
+        ++h.ons;
+    }
+    delete m;
+    return h;
+}
+
+static void testAtOnce() {
+    Heard base = hearBar(-1, 0.f);
+    report(MOD, "at_once_notes_in_the_bar", (double)base.ons, base.ons >= 6 && base.right > 0);
+    Heard loud = hearBar(Lusor::ENERGY_PARAM, 1.f);
+    report(MOD, "at_once_energy_up_volts_a_note", loud.vel / loud.ons - base.vel / base.ons,
+           loud.ons == base.ons && loud.vel / loud.ons > base.vel / base.ons + 1.f);
+    Heard shortN = hearBar(Lusor::ARTIC_PARAM, 0.f);
+    report(MOD, "at_once_staccato_gate_time_ratio", shortN.held / base.held,
+           shortN.ons == base.ons && shortN.held < 0.7 * base.held);
+    Heard left = hearBar(Lusor::BALANCE_PARAM, 0.f);
+    report(MOD, "at_once_balance_left_right_hand_notes", left.right, left.right == 0 && left.ons > 0);
+    Heard bent = hearBar(Lusor::RUBATO_PARAM, 1.f);
+    long moved = 0;
+    for (size_t i = 0; i < bent.frames.size() && i < base.frames.size(); ++i)
+        if (std::labs(bent.frames[i] - base.frames[i]) > 48) ++moved;
+    report(MOD, "at_once_rubato_notes_moved", (double)moved, bent.ons == base.ons && moved >= bent.ons / 2);
+}
+
+SMOKE_MAIN(useInlineWorker, testFinishPhrase, testAtOnce, testPlaysAndReset, testClockStopsAndCable, testChangesMidPhrase, testKnobLatency,
            testClockDrift, testSameSeed, testPolyphony, testThread)

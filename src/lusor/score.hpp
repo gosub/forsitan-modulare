@@ -105,11 +105,24 @@ struct Played {
     int vel;          // 1..127
     int hand;
     int role;
+    // What `on`, `off` and `vel` were worked out from, so that whoever plays
+    // the note can work them out again with RUBATO, ARTICULATION, ENERGY and
+    // BALANCE as they stand when it is struck (perform.hpp: playedOn,
+    // playedOff, playedVel).
+    double micro;     // offset on the time map: the melody's lead, the hand's unevenness
+    double dur;       // written length
+    double lenMul;    // the short notes shorter
+    double lenGap;    // beats a detached touch takes off: the breath, the gap before a leap
+    bool joined;      // the melody goes straight on to its next note
+    double velBase;   // velocity at ENERGY 0, BALANCE in the middle
+    double velSlope;  // and what ENERGY 1 adds
 };
 
+// A change of pedal: at `nominal` on the time map, `offs` beats later.
 struct PedalEvent {
     double t;
     bool down;
+    double nominal, offs;
 };
 
 // The time map of one phrase (section 7.2): performed beat = beat + a smooth
@@ -123,6 +136,9 @@ struct TimeMap {
     double tail;     // slowing inside the cadence bar
     bool closing;    // the piece ends here: the last bar need not come back
     double swing;    // where the off-beat eighth is played, as a fraction of the beat; 0 = as written
+    // The three deviations at RUBATO 1 before their bounds, and the bounds:
+    // setRubato() (perform.hpp) makes arch, ritard and tail from them.
+    double archFull, archCap, ritFull, ritCap, tailFull;
 };
 
 struct Phrase {

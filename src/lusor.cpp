@@ -19,14 +19,20 @@
 //                      position reaches it, gives it a channel, and lets it
 //                      go when its length is up.
 //
-// How soon a knob is heard. The engine works a phrase at a time, and a
-// phrase can be eight bars. So when a control changes, the worker writes
-// the current phrase again from the same plan (same length, cadence,
-// chords drawn from the same streams) and the scheduler changes over to the
-// new version at the next bar line: notes written in bars before it come
-// from the old version, the rest from the new. What the plan fixes cannot
-// change inside a phrase and waits for the next one: the style of writing
-// (it may change the metre), the phrase length, the texture.
+// How soon a knob is heard. Three answers.
+//   At once: what is only a matter of how a written note is played. A block
+//   carries each note as the performance layer left it before the controls
+//   were applied (where it is written, how long, how loud at no ENERGY and
+//   what ENERGY adds), and the scheduler applies RUBATO, ARTICULATION,
+//   ENERGY's loudness and BALANCE's loudness when it strikes the note.
+//   At the next bar line: what changes which notes are written. The engine
+//   works a phrase at a time, and a phrase can be eight bars, so the worker
+//   writes the current phrase again from the same plan (same length,
+//   cadence, chords drawn from the same streams) and the scheduler changes
+//   over to the new version at the next bar line: notes written in bars
+//   before it come from the old version, the rest from the new.
+//   At the next phrase: what the plan fixes, the style of writing (it may
+//   change the metre), the phrase length, the texture.
 //
 // The clock. Every time in a block is in beats, already bent by the phrase's
 // time map, which is the clock itself at phrase boundaries (design 7.2). The
@@ -69,13 +75,19 @@ const float kFar = 1e9f;
 // Times are beats from the start of the block's phrase: a float holds them
 // to a fraction of a sample however long the piece has run.
 struct NoteEv {
-    float on, off, nominal;
-    uint8_t pitch, vel;
+    float on;        // as the controls were when it was written: the order of the list
+    float nominal;   // where it is written
+    // lusor::Played's own fields of the same names (perform.hpp)
+    float micro, dur, lenMul, lenGap, velBase, velSlope;
+    uint8_t pitch;
+    uint8_t right, joined;
 };
 
 struct PedalEv {
-    float t;
+    float t;         // as written, as above
+    float nominal, offs;
     uint8_t down;
+    uint8_t plain;   // not on the time map: at `offs`
 };
 
 // One phrase as played, in arrays that never move.
@@ -87,6 +99,8 @@ struct Block {
     int beatsPerBar;
     int cadence;       // how the phrase ends (lusor::Cadence)
     bool pedalBefore;  // the pedal as the phrase found it
+    TimeMap map;       // the scheduler sets RUBATO in it again as the knob moves
+    float legato;      // the performance style's offset on ARTICULATION
     int nNotes, nPedal;
     NoteEv notes[kMaxNotes];   // by time
     PedalEv pedal[kMaxPedal];  // by time
@@ -122,6 +136,10 @@ struct Slot {
     int note, ped;
     bool pedSync;   // the pedal is to be set as the new version has it at `from`
     bool pedAt;
+    // When the next note and the next pedal change fall with RUBATO as it
+    // is now, worked out once and kept until either moves on.
+    int noteFor, pedFor;
+    float noteOn, pedOn;
 };
 
 struct Channel {
@@ -234,6 +252,7 @@ struct Lusor : Module {
     int64_t frame = 0;
     int division = 0;
     float bpmNow = 100.f;
+    float energyNow = 0.5f, balanceNow = 0.5f, articNow = 0.5f, rubatoNow = 0.5f;
     // the external clock
     bool clockHigh = false, resetHigh = false, resetButton = false;
     int lastPpqn = 1;
@@ -356,15 +375,22 @@ struct Lusor : Module {
     // noisy cable does not look like a change. The tempo is left out: an
     // external clock's estimate never stops moving a little, and the rules
     // that read it (melody lead, pedal change) can wait for the next phrase.
+    // RUBATO is left out because the scheduler applies all of it. ENERGY,
+    // BALANCE and ARTICULATION are heard at once in how notes are played, so
+    // what they change in the writing (chord tones under the melody, a hand
+    // resting, the pedal) is followed in steps of a twentieth, and a CV that
+    // never rests does not have the phrase written again every few
+    // milliseconds; the thresholds the writing has are followed exactly.
     static uint64_t hashControls(const lusor::Params& p) {
         uint64_t h = 1469598103934665603ull;
-        int v[14] = {p.writing, p.performer, p.root, p.scale, p.keyMode,
-                     (int)(p.density * 100.f + 0.5f), (int)(p.energy * 100.f + 0.5f),
+        int v[17] = {p.writing, p.performer, p.root, p.scale, p.keyMode,
+                     (int)(p.density * 100.f + 0.5f), (int)(p.energy * 20.f + 0.5f),
                      (int)(p.variation * 100.f + 0.5f), (int)(p.registerPos * 100.f + 0.5f),
-                     (int)(p.balance * 100.f + 0.5f), (int)(p.rubato * 100.f + 0.5f),
-                     (int)(p.articulation * 100.f + 0.5f), (int)(p.chromaticism * 100.f + 0.5f),
-                     (int)(p.phraseLength * 100.f + 0.5f)};
-        for (int i = 0; i < 14; ++i) h = (h ^ (uint64_t)(uint32_t)v[i]) * 1099511628211ull;
+                     (int)(p.balance * 20.f + 0.5f),
+                     (int)(p.articulation * 20.f + 0.5f), (int)(p.chromaticism * 100.f + 0.5f),
+                     (int)(p.phraseLength * 100.f + 0.5f),
+                     p.energy > 0.75f, p.balance < 0.08f, p.balance > 0.92f, p.articulation > 0.02f};
+        for (int i = 0; i < 17; ++i) h = (h ^ (uint64_t)(uint32_t)v[i]) * 1099511628211ull;
         return h;
     }
 
@@ -380,6 +406,8 @@ struct Lusor : Module {
         k.beatsPerBar = ph.plan.beatsPerBar;
         k.cadence = ph.plan.cadence;
         k.pedalBefore = pedalBefore;
+        k.map = ph.map;
+        k.legato = lusor::kPerformers[lusor::performerIndex(engine.params)].legato;
 
         order.resize(ph.played.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = (int)i;
@@ -391,16 +419,26 @@ struct Lusor : Module {
             const lusor::Played& q = ph.played[(size_t)order[i]];
             lusor::NoteEv& e = k.notes[k.nNotes++];
             e.on = (float)(q.on - k.start);
-            e.off = (float)(q.off - k.start);
             e.nominal = (float)(q.nominal - k.start);
+            e.micro = (float)q.micro;
+            e.dur = (float)q.dur;
+            e.lenMul = (float)q.lenMul;
+            e.lenGap = (float)q.lenGap;
+            e.velBase = (float)q.velBase;
+            e.velSlope = (float)q.velSlope;
             e.pitch = (uint8_t)clamp(q.pitch, 0, 127);
-            e.vel = (uint8_t)clamp(q.vel, 1, 127);
+            e.right = q.hand == lusor::HAND_RIGHT ? 1 : 0;
+            e.joined = q.joined ? 1 : 0;
         }
         k.nPedal = 0;
         for (size_t i = 0; i < ph.pedal.size() && k.nPedal < lusor::kMaxPedal; ++i) {
             lusor::PedalEv& e = k.pedal[k.nPedal++];
-            e.t = (float)(ph.pedal[i].t - k.start);
-            e.down = ph.pedal[i].down ? 1 : 0;
+            const lusor::PedalEvent& pe = ph.pedal[i];
+            e.t = (float)(pe.t - k.start);
+            e.plain = pe.nominal < 0.0 ? 1 : 0;
+            e.nominal = e.plain ? 0.f : (float)(pe.nominal - k.start);
+            e.offs = e.plain ? e.t : (float)pe.offs;
+            e.down = pe.down ? 1 : 0;
         }
         ready.push(b);
     }
@@ -522,6 +560,19 @@ struct Lusor : Module {
         ctlFloat[8].store(params[PHRASE_PARAM].getValue(), std::memory_order_relaxed);
         ctlFloat[9].store(bpmNow, std::memory_order_relaxed);
         posShared.store(pos, std::memory_order_relaxed);
+        // The four the scheduler applies itself, as each note is struck.
+        energyNow = ctlFloat[1].load(std::memory_order_relaxed);
+        balanceNow = ctlFloat[4].load(std::memory_order_relaxed);
+        articNow = ctlFloat[6].load(std::memory_order_relaxed);
+        float rub = ctlFloat[5].load(std::memory_order_relaxed);
+        if (rub != rubatoNow) {
+            rubatoNow = rub;
+            for (int i = 0; i < lusor::kSlots; ++i) {
+                if (slots[i].block < 0) continue;
+                lusor::setRubato(blocks[slots[i].block].map, rubatoNow);
+                slots[i].noteFor = slots[i].pedFor = -1;
+            }
+        }
     }
 
     // Everything stops and the piece starts over from the seed. Every gate
@@ -594,6 +645,8 @@ struct Lusor : Module {
         s.note = 0;
         s.ped = 0;
         s.pedSync = false;
+        s.noteFor = s.pedFor = -1;
+        lusor::setRubato(k.map, rubatoNow);
         if (from > -lusor::kFar) {
             // Where the pedal stands in the new version at the changeover.
             bool down = k.pedalBefore;
@@ -797,15 +850,43 @@ struct Lusor : Module {
                     pedal = s.pedAt;
                     s.pedSync = false;
                 }
-                while (s.note < k.nNotes && k.notes[s.note].on <= rel) {
-                    const lusor::NoteEv& e = k.notes[s.note++];
+                while (s.note < k.nNotes) {
+                    const lusor::NoteEv& e = k.notes[s.note];
+                    lusor::Played q;
+                    q.nominal = k.start + (double)e.nominal;
+                    q.micro = e.micro;
+                    if (s.noteFor != s.note) {
+                        s.noteOn = (float)(lusor::playedOn(q, k.map) - k.start);
+                        s.noteFor = s.note;
+                    }
+                    if (s.noteOn > rel) break;
+                    ++s.note;
                     // Its bar belongs to this version, and it is not so late
                     // that striking it now would be a mistake.
-                    if (e.nominal < s.from || e.nominal >= s.to || e.on < rel - 0.25) continue;
-                    noteOn(e.pitch, e.vel, k.start + (double)e.off, gap);
+                    if (e.nominal < s.from || e.nominal >= s.to || s.noteOn < rel - 0.25) continue;
+                    // BALANCE all the way over rests a hand from this note
+                    // on; the worker stops writing it at the next bar line.
+                    if (e.right ? balanceNow < 0.08f : balanceNow > 0.92f) continue;
+                    q.hand = e.right ? lusor::HAND_RIGHT : lusor::HAND_LEFT;
+                    q.dur = e.dur;
+                    q.lenMul = e.lenMul;
+                    q.lenGap = e.lenGap;
+                    q.joined = e.joined != 0;
+                    q.velBase = e.velBase;
+                    q.velSlope = e.velSlope;
+                    const double on = k.start + (double)s.noteOn;
+                    const double off = lusor::playedOff(q, k.map, lusor::touchOf(articNow, k.legato), on);
+                    noteOn(e.pitch, lusor::playedVel(q, energyNow, balanceNow), off, gap);
                 }
-                while (s.ped < k.nPedal && k.pedal[s.ped].t <= rel) {
-                    const lusor::PedalEv& e = k.pedal[s.ped++];
+                while (s.ped < k.nPedal) {
+                    const lusor::PedalEv& e = k.pedal[s.ped];
+                    if (s.pedFor != s.ped) {
+                        s.pedOn = e.plain ? e.offs
+                                          : (float)(lusor::warpBeat(k.map, k.start + (double)e.nominal) - k.start) + e.offs;
+                        s.pedFor = s.ped;
+                    }
+                    if (s.pedOn > rel) break;
+                    ++s.ped;
                     if (e.t < s.to) pedal = e.down != 0;
                 }
                 if (rel >= (double)std::min(k.length, s.to) + 1.0) dropSlot(s);

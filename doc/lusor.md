@@ -24,8 +24,8 @@ rules, and the same seed always gives the same piece.
 2. It is already playing: a tune over a broken-chord bass in C major.
 3. Turn **style** for another kind of writing and **play** for another way
    of performing it. The display says which.
-4. Turn **dens**, **energy** and **reg**. You hear the change from the next
-   bar line.
+4. Turn **energy** and **artic**: you hear them on the next note. Turn
+   **dens** and **reg**: you hear them from the next bar line.
 
 ## The panel
 
@@ -73,10 +73,19 @@ is the key: root, scale and key mode.
 The four CV jacks add to their knobs: 10 V is the knob's whole travel, and
 negative voltages turn it down.
 
-A knob is heard from the **next bar line**. The phrase being played is
-written again with the new setting and takes over there. Three things wait
-for the next phrase instead, because a phrase is planned around them: a new
-**style**, a new **phrase** length, and a change of texture from **energy**.
+How soon a knob is heard depends on what it changes:
+
+- **At once**, from the next note struck: how loud (**energy**, and **bal**
+  between the hands), how long each note is held (**artic**) and how the
+  tempo bends (**rubato**). **bal** turned all the way to one side silences
+  the other hand at once too.
+- **From the next bar line**: everything that changes which notes are
+  written. The phrase being played is written again with the new setting
+  and takes over there. That includes the rest of what **energy**, **bal**
+  and **artic** do (chord tones under the tune, the pedal).
+- **From the next phrase**, because a phrase is planned around them: a new
+  **style**, a new **phrase** length, and a change of texture from
+  **energy**.
 
 ### Time
 
