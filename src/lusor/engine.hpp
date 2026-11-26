@@ -12,13 +12,18 @@
 //
 // The unit of work is the phrase, not the bar: the cadence is planned when
 // the phrase starts and the time map needs the whole phrase to be anchored
-// at both ends. The controls are therefore read once a phrase. The module's
-// worker (step 2) will call next() ahead of the playhead and hand the played
-// notes to the scheduler; test/lusor_probe calls it in a loop and writes
-// MIDI.
+// at both ends. next() plans a phrase and writes it; test/lusor_probe calls
+// it in a loop and writes MIDI.
 //
-// Not here yet: CHORD in, changes of key, half pedalling, and everything in
-// section 7 that belongs to the scheduler (the clock, retiming, gates).
+// A phrase can also be written again from its plan, with other controls:
+// hands() before next() is the state to put back with setHands(), and
+// render() then writes the same plan anew. The module's worker (src/lusor.cpp)
+// does this when a knob moves, so the change is heard from the next bar line
+// and not from the next phrase. What the plan fixes stays fixed: the
+// phrase's length, cadence, texture, material and style of writing.
+//
+// Not here: CHORD in, changes of key inside a phrase, half pedalling. The
+// clock, the gates and the channels are the module's scheduler.
 
 #pragma once
 
@@ -60,10 +65,36 @@ struct Engine {
     // Where the next phrase will start, in beats.
     double position() const { return form_.beat; }
 
+    // What the hands carry from one phrase into the next.
+    struct Hands {
+        LeftState left;
+        PerformState perf;
+    };
+    Hands hands() const {
+        Hands h;
+        h.left = left_;
+        h.perf = perf_;
+        return h;
+    }
+    void setHands(const Hands& h) {
+        left_ = h.left;
+        perf_ = h.perf;
+    }
+
+    // A change of style of writing takes hold at the next phrase, not at the
+    // end of the period.
+    void styleChanged() { form_.dropPending(); }
+
     void next(Phrase& ph) {
-        const Writing& w = kWritings[writingIndex(params)];
+        int wi = writingIndex(params);
+        render(form_.next(params, kWritings[wi], wi), ph);
+    }
+
+    // Write and perform a planned phrase with the controls as they are now.
+    void render(const PhrasePlan& plan, Phrase& ph) {
+        const Writing& w = kWritings[plan.writing];
         const Performer& st = kPerformers[performerIndex(params)];
-        ph.plan = form_.next(params, w);
+        ph.plan = plan;
         planHarmony(ph.plan, params, w, seed_, ph.chords);
         ph.score.clear();
         generateLeft(ph.plan, params, w, ph.chords, seed_, left_, ph.score);

@@ -52,8 +52,18 @@ struct Form {
         return pendingPos >= pendingCount && barsLeft >= 0 && barsLeft < 4;
     }
 
-    PhrasePlan next(const Params& p, const Writing& w) {
-        if (pendingPos >= pendingCount) planPeriod(p, w);
+    // Forget the second phrase of the period if it has not been handed out:
+    // the next phrase starts a new period. For a change of style of writing,
+    // which may change the metre and cannot wait for the period to end.
+    void dropPending() {
+        if (pendingPos < pendingCount) {
+            phrase -= pendingCount - pendingPos;
+            pendingPos = pendingCount;
+        }
+    }
+
+    PhrasePlan next(const Params& p, const Writing& w, int writing) {
+        if (pendingPos >= pendingCount) planPeriod(p, w, writing);
         PhrasePlan pl = pending[pendingPos++];
         pl.start = beat;
         beat += pl.length();
@@ -77,7 +87,7 @@ private:
         return t < 0 ? TEX_MELODY : t;
     }
 
-    void planPeriod(const Params& p, const Writing& w) {
+    void planPeriod(const Params& p, const Writing& w, int writing) {
         Rng rng = stream(seed, L_FORM, (uint64_t)period, 0);
         double temp = temperatureOf(p.variation);
 
@@ -136,6 +146,7 @@ private:
             q.posInPeriod = i;
             q.bars = bars;
             q.beatsPerBar = w.beatsPerBar;
+            q.writing = writing;
             q.start = 0.0;
             q.cadence = i == 0 ? cadA : cadB;
             q.texture = i == 0 ? texA : texB;

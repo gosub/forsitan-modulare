@@ -71,6 +71,7 @@ struct PhrasePlan {
     int posInPeriod;    // 0 or 1
     int bars;
     int beatsPerBar;
+    int writing;        // the style of writing the phrase was planned in, and is written in
     double start;       // beats
     int cadence;        // Cadence, decided before a note is written
     int texture;        // Texture
