@@ -1,0 +1,147 @@
+// smoke_fides - offline sanity checks for the fides module.
+// See smoke_harness.hpp for the shared scaffolding and CSV format.
+//
+// The engine has its own probe (fides_probe); these checks are the Rack
+// side: the instrument arrives from the worker thread, gates strike and
+// release keys, the pedal holds them, nothing sticks, and a change of
+// sample rate brings a new instrument.
+
+#include "smoke_harness.hpp"
+#include "../src/fides.cpp"
+
+#include <chrono>
+#include <thread>
+
+static const char* MOD = "fides";
+
+// Ask for an instrument and wait for the worker to deliver it (seconds taken,
+// or -1 after a minute).
+static double build(Fides& m, long& frame, float rate) {
+    Module::SampleRateChangeEvent e;
+    e.sampleRate = rate;
+    e.sampleTime = 1.f / rate;
+    m.onSampleRateChange(e);
+    auto t0 = std::chrono::steady_clock::now();
+    for (;;) {
+        m.process(makeArgs(frame++));
+        if (m.piano && !m.stale) break;
+        double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (s > 60) return -1;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+struct Lvl { double rms = 0, peak = 0; long nans = 0; };
+
+static Lvl run(Fides& m, long& frame, double seconds) {
+    Lvl l;
+    long n = (long)(seconds * SR);
+    double sum = 0;
+    for (long i = 0; i < n; i++) {
+        m.process(makeArgs(frame++));
+        float a = m.outputs[Fides::L_OUTPUT].getVoltage(), b = m.outputs[Fides::R_OUTPUT].getVoltage();
+        if (!std::isfinite(a) || !std::isfinite(b)) l.nans++;
+        sum += 0.5 * (a * a + b * b);
+        l.peak = std::max(l.peak, (double)std::max(std::fabs(a), std::fabs(b)));
+    }
+    l.rms = std::sqrt(sum / n);
+    return l;
+}
+
+static void gate(Fides& m, int ch, float volts, float voct = 0.f, float vel = 6.3f) {
+    // (setChannels does nothing on a port with no cable: the count is set directly)
+    int n = std::max(ch + 1, (int)m.inputs[Fides::GATE_INPUT].channels);
+    m.inputs[Fides::GATE_INPUT].channels = n;
+    m.inputs[Fides::VOCT_INPUT].channels = n;
+    m.inputs[Fides::VEL_INPUT].channels = n;
+    m.inputs[Fides::GATE_INPUT].setVoltage(volts, ch);
+    m.inputs[Fides::VOCT_INPUT].setVoltage(voct, ch);
+    m.inputs[Fides::VEL_INPUT].setVoltage(vel, ch);
+}
+
+static double db(double x) { return 20 * std::log10(x + 1e-12); }
+
+static void testAll() {
+    Fides m;
+    long fr = 0;
+    double took = build(m, fr, SR);
+    report(MOD, "built_seconds", took, took > 0);
+    if (took < 0) return;
+
+    Lvl rest = run(m, fr, 0.2);
+    report(MOD, "rest_silent", rest.peak, rest.peak == 0 && rest.nans == 0);
+
+    // one key: struck, sounding, let go
+    gate(m, 0, 10.f);
+    Lvl on = run(m, fr, 0.5);
+    report(MOD, "strike_alive", on.rms, on.rms > 0.02);
+    report(MOD, "strike_bounded", on.peak, on.peak < 10.0 && on.nans == 0);
+    gate(m, 0, 0.f);
+    run(m, fr, 1.0);
+    Lvl off = run(m, fr, 0.2);
+    report(MOD, "release_db", db(off.rms) - db(on.rms), db(off.rms) - db(on.rms) < -30);
+
+    // the pedal holds a key that was let go
+    m.inputs[Fides::SUSTAIN_INPUT].channels = 1;
+    m.inputs[Fides::SUSTAIN_INPUT].setVoltage(10.f);
+    gate(m, 0, 10.f);
+    Lvl p0 = run(m, fr, 0.3);
+    gate(m, 0, 0.f);
+    run(m, fr, 0.7);
+    Lvl p1 = run(m, fr, 0.2);
+    report(MOD, "pedal_holds_db", db(p1.rms) - db(p0.rms), db(p1.rms) - db(p0.rms) > -20);
+    m.inputs[Fides::SUSTAIN_INPUT].setVoltage(0.f);
+    run(m, fr, 4.0);
+    Lvl q = run(m, fr, 0.2);
+    report(MOD, "pedal_up_silent", q.rms, q.rms < 1e-3);
+
+    // velocity
+    gate(m, 0, 10.f, 0.f, 2.f);
+    Lvl soft = run(m, fr, 0.3);
+    gate(m, 0, 0.f); run(m, fr, 3.0);
+    gate(m, 0, 10.f, 0.f, 10.f);
+    Lvl loud = run(m, fr, 0.3);
+    gate(m, 0, 0.f); run(m, fr, 3.0);
+    report(MOD, "velocity_db", db(loud.rms) - db(soft.rms), db(loud.rms) - db(soft.rms) > 6);
+
+    // two channels on one key: letting one go does not let the key go (the
+    // note's own decay over that second is about 20 dB; let go, it is 50 or more)
+    gate(m, 0, 10.f, 1.f);
+    gate(m, 1, 10.f, 1.f);
+    Lvl two = run(m, fr, 0.3);
+    gate(m, 0, 0.f, 1.f);
+    run(m, fr, 0.7);
+    Lvl one = run(m, fr, 0.2);
+    report(MOD, "shared_key_holds_db", db(one.rms) - db(two.rms), db(one.rms) - db(two.rms) > -30);
+    gate(m, 1, 0.f, 1.f);
+
+    // a chord across the keyboard with the pedal, then reset: nothing sticks
+    m.inputs[Fides::SUSTAIN_INPUT].setVoltage(10.f);
+    for (int c = 0; c < 8; c++) gate(m, c, 10.f, -3.f + 0.75f * c, 9.f);
+    Lvl chord = run(m, fr, 0.5);
+    report(MOD, "chord_unclipped", chord.peak, chord.peak < 11.5 && chord.nans == 0);
+    for (int c = 0; c < 8; c++) gate(m, c, 0.f, -3.f + 0.75f * c);
+    m.inputs[Fides::SUSTAIN_INPUT].setVoltage(0.f);
+    // (what onReset does; Module::onReset itself needs the engine, which the harness lacks)
+    m.resetKeys = true;
+    run(m, fr, 5.0);
+    Lvl after = run(m, fr, 0.2);
+    report(MOD, "reset_silent", after.rms, after.rms < 1e-3);
+
+    // out of range pitches clamp to the keyboard and do not crash
+    gate(m, 0, 10.f, 9.f); run(m, fr, 0.05); gate(m, 0, 0.f, 9.f); run(m, fr, 0.05);
+    gate(m, 0, 10.f, -9.f); Lvl low = run(m, fr, 0.2); gate(m, 0, 0.f, -9.f);
+    report(MOD, "range_clamped", low.nans, low.nans == 0 && low.rms > 0);
+    run(m, fr, 3.0);
+
+    // another sample rate: silent while the new instrument is built, then it plays
+    double again = build(m, fr, 44100.f);
+    report(MOD, "rebuilt_seconds", again, again > 0);
+    gate(m, 0, 10.f);
+    Lvl re2 = run(m, fr, 0.3);
+    report(MOD, "rebuilt_alive", re2.rms, re2.rms > 0.02 && re2.nans == 0);
+    gate(m, 0, 0.f);
+}
+
+SMOKE_MAIN(testAll)
