@@ -129,6 +129,30 @@ static void testAll() {
     Lvl after = run(m, fr, 0.2);
     report(MOD, "reset_silent", after.rms, after.rms < 1e-3);
 
+    // a pitch that lands a sample after its gate: the key struck is the new
+    // pitch's, not the one the channel was on before
+    {
+        run(m, fr, 3.0);
+        gate(m, 0, 0.f, 0.f);
+        run(m, fr, 0.01);
+        m.inputs[Fides::GATE_INPUT].setVoltage(10.f, 0);          // gate first, pitch still 0 V
+        m.process(makeArgs(fr++));
+        m.inputs[Fides::VOCT_INPUT].setVoltage(1.f, 0);           // then the pitch: an octave up
+        run(m, fr, 0.05);
+        bool right = !m.piano->keys[72 - 21].asleep(), wrong = !m.piano->keys[60 - 21].asleep();
+        report(MOD, "late_pitch_right_key", right && !wrong, right && !wrong);
+        // the channel is given another note while its gate stays high
+        m.inputs[Fides::VOCT_INPUT].setVoltage(1.5f, 0);
+        run(m, fr, 0.05);
+        bool struck = !m.piano->keys[78 - 21].asleep();
+        report(MOD, "held_gate_new_pitch_strikes", struck, struck);
+        run(m, fr, 2.0);
+        bool gone = m.piano->keys[72 - 21].asleep();
+        report(MOD, "held_gate_old_key_released", gone, gone);
+        gate(m, 0, 0.f, 1.5f);
+        run(m, fr, 3.0);
+    }
+
     // out of range pitches clamp to the keyboard and do not crash
     gate(m, 0, 10.f, 9.f); run(m, fr, 0.05); gate(m, 0, 0.f, 9.f); run(m, fr, 0.05);
     gate(m, 0, 10.f, -9.f); Lvl low = run(m, fr, 0.2); gate(m, 0, 0.f, -9.f);

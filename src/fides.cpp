@@ -56,7 +56,10 @@ struct Fides : Module {
     // audio thread
     fides::Piano* piano = nullptr;
     bool gateHigh[16] = {};
-    int keyOf[16] = {};
+    int keyOf[16] = {};        // the key a channel holds down, -1 for none
+    int pendingKey[16] = {};
+    int settle[16] = {};
+    static const int kSettle = 2;
     bool pedalDown = false;
     int ctl = 0;
     float levelGain = 1.f, dynamics = 1.f;
@@ -125,6 +128,16 @@ struct Fides : Module {
         }
     }
 
+    // Let go of the key a channel holds, unless another channel holds it too.
+    void release(fides::Piano& p, int c) {
+        const int key = keyOf[c];
+        keyOf[c] = -1;
+        if (key < 0) return;
+        for (int o = 0; o < 16; o++)
+            if (o != c && gateHigh[o] && keyOf[o] == key) return;
+        p.noteOff(key);
+    }
+
     void onSampleRateChange(const SampleRateChangeEvent& e) override {
         stale = true;
         {
@@ -147,7 +160,7 @@ struct Fides : Module {
                 trash.store(piano);
                 piano = p;
                 stale = false;
-                for (int c = 0; c < 16; c++) gateHigh[c] = false;
+                for (int c = 0; c < 16; c++) { gateHigh[c] = false; keyOf[c] = -1; settle[c] = 0; }
                 pedalDown = false;
                 ctl = 0;
             }
@@ -168,7 +181,7 @@ struct Fides : Module {
         if (resetKeys.exchange(false)) {
             p.setPedal(false);
             for (int k = fides::Piano::kLow; k < fides::Piano::kLow + fides::Piano::kKeys; k++) p.noteOff(k);
-            for (int c = 0; c < 16; c++) gateHigh[c] = false;
+            for (int c = 0; c < 16; c++) { gateHigh[c] = false; keyOf[c] = -1; settle[c] = 0; }
             pedalDown = false;
         }
 
@@ -190,27 +203,51 @@ struct Fides : Module {
             }
         }
 
-        // keys: a gate going high strikes the key nearest its V/oct, going low lets it go
+        // Keys. A gate going high strikes the key nearest its V/oct, going low
+        // lets it go. Two things a polyphonic source does are allowed for:
+        // - its pitch may land a sample after its gate, so the pitch is read
+        //   kSettle samples after the gate rose, not on the rise;
+        // - when it runs out of channels it puts a new note on one whose gate
+        //   is still high (a MIDI to CV module rotating through its channels
+        //   with the pedal held does this all the time): the gate never
+        //   moves, only the pitch. A pitch that has moved to another key and
+        //   stayed there for kSettle samples is a new strike, and the key it
+        //   left is let go.
         const int channels = inputs[GATE_INPUT].getChannels();
         for (int c = 0; c < 16; c++) {
             const float g = c < channels ? inputs[GATE_INPUT].getVoltage(c) : 0.f;
             const bool high = gateHigh[c] ? g > 0.5f : g >= 1.f;
-            if (high == gateHigh[c]) continue;
-            gateHigh[c] = high;
-            if (high) {
-                const int key = clamp((int)std::lround(60.f + 12.f * inputs[VOCT_INPUT].getPolyVoltage(c)),
-                                      fides::Piano::kLow, fides::Piano::kLow + fides::Piano::kKeys - 1);
-                // velocity: 0-10 V over the MIDI range, spread or narrowed about mezzo-forte by DYNAMICS
-                const float in = inputs[VEL_INPUT].isConnected() ? inputs[VEL_INPUT].getPolyVoltage(c) : 6.3f;
-                const float vel = clamp(80.f + (12.7f * clamp(in, 0.f, 10.f) - 80.f) * dynamics, 1.f, 127.f);
-                keyOf[c] = key;
-                p.noteOn(key, vel);
-            } else {
-                // let go, unless another channel still holds the same key
-                bool held = false;
-                for (int o = 0; o < 16; o++) held = held || (o != c && gateHigh[o] && keyOf[o] == keyOf[c]);
-                if (!held) p.noteOff(keyOf[c]);
+            if (high != gateHigh[c]) {
+                gateHigh[c] = high;
+                if (high) {
+                    settle[c] = kSettle;
+                    keyOf[c] = -1;
+                } else {
+                    release(p, c);
+                    settle[c] = 0;
+                }
+                continue;
             }
+            if (!high) continue;
+            const int key = clamp((int)std::lround(60.f + 12.f * inputs[VOCT_INPUT].getPolyVoltage(c)),
+                                  fides::Piano::kLow, fides::Piano::kLow + fides::Piano::kKeys - 1);
+            if (settle[c] > 0) {
+                // waiting for the pitch to be where it is going
+                if (key != pendingKey[c]) { pendingKey[c] = key; if (keyOf[c] >= 0) settle[c] = kSettle; }
+                if (--settle[c] > 0) continue;
+            } else if (key != keyOf[c]) {
+                pendingKey[c] = key;
+                settle[c] = kSettle;
+                continue;
+            } else
+                continue;
+            if (key == keyOf[c]) continue;   // it came back to the key it was on
+            release(p, c);
+            // velocity: 0-10 V over the MIDI range, spread or narrowed about mezzo-forte by DYNAMICS
+            const float in = inputs[VEL_INPUT].isConnected() ? inputs[VEL_INPUT].getPolyVoltage(c) : 6.3f;
+            const float vel = clamp(80.f + (12.7f * clamp(in, 0.f, 10.f) - 80.f) * dynamics, 1.f, 127.f);
+            keyOf[c] = key;
+            p.noteOn(key, vel);
         }
 
         float l = 0.f, r = 0.f;

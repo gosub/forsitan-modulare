@@ -30,6 +30,12 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
   down or the key is one of the top twenty, which have no dampers.
 - Two channels on the same key strike the same strings, as two fingers on
   one key would, and the key is let go when the last of them lets go.
+- A channel whose pitch moves to another key while its gate stays high
+  strikes the new key and lets the old one go. A MIDI to CV module that has
+  run out of channels does exactly that, so no note is lost when it reuses
+  one; patch its sustain pedal to **ped** and the note it left rings on.
+- Pitch is read two samples after a gate rises, so a source whose pitch
+  lands a sample late still plays the right key.
 - A key that has died away costs nothing until it is struck again, so the
   CPU follows what is sounding: about 1% of a core for a bass note, a tenth
   of that in the treble, 13% for ten notes held with the pedal.
