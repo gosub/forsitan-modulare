@@ -178,11 +178,12 @@ inline KeyParams grandKey(int key) {
 	// and sit 80 dB under the note.
 	if (key < 43) k.maxHz = 10000;
 	k.thumpHz = std::min(0.4 * k.f0, 400.0);
-	// How far apart the two microphones hear a partial: widest in the
-	// middle, where the recording's partials sit up to 18 dB to one side;
-	// little in the top octaves, where a note is a few partials and
-	// spreading them would move the whole note off its knock.
-	static const double pk[] = {21, 36, 48, 60, 72, 84, 108}, pv[] = {4, 4, 9, 10, 6, 2, 1};
+	// How far apart the two microphones hear a partial: fitted so that the
+	// spread of the left-right difference over the ear's bands matches the
+	// recording's (about 5 dB over most of the keyboard); little in the top
+	// octaves, where a note is a few partials and spreading them would
+	// move the whole note off its knock.
+	static const double pk[] = {21, 36, 48, 60, 72, 84, 108}, pv[] = {5, 5, 6, 6, 5, 3, 1};
 	k.panDb = pv[6];
 	for (int i = 1; i < 7; i++)
 		if (key <= pk[i]) { k.panDb = lerp(x, pk[i - 1], pk[i], pv[i - 1], pv[i]); break; }
