@@ -153,8 +153,9 @@ public:
 			// affair (the board's modes and the room's at that frequency):
 			// a level difference drawn per partial, about gaussian.
 			double pan = k.panDb * (prng.sym() + prng.sym() + prng.sym());
-			goutL[b][e] = gout[b][e] * (float)std::pow(10.0, pan / 40);
-			goutR[b][e] = gout[b][e] * (float)std::pow(10.0, -pan / 40);
+			// (the two channels' power together stays what it was)
+			goutL[b][e] = gout[b][e] * (float)std::sqrt(2 / (1 + std::pow(10.0, -pan / 10)));
+			goutR[b][e] = gout[b][e] * (float)std::sqrt(2 / (1 + std::pow(10.0, pan / 10)));
 		}
 		active = B;
 		peak = 0; tick = 0; struck = false;
