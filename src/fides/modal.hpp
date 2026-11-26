@@ -334,6 +334,25 @@ public:
 		}
 	}
 
+	// The key's damper, down or up: with it down every pole's radius shrinks by
+	// the same extra loss (1/s). The open poles are kept aside to come back to.
+	std::vector<Lane> open;
+	bool damperDown = false;
+	void setDamper(bool down, double extraSigma) {
+		if (down == damperDown) return;
+		if (open.empty()) {
+			open.resize(lanes.size());
+			for (size_t w = 0; w < lanes.size(); w++) { open[w].pr = lanes[w].pr; open[w].pi = lanes[w].pi; }
+		}
+		const float r = down ? (float)std::exp(-extraSigma / fs) : 1.f;
+		for (size_t w = 0; w < lanes.size(); w++)
+			for (int b = 0; b < B; b++) {
+				lanes[w].pr[b] = open[w].pr[b] * v4set(r);
+				lanes[w].pi[b] = open[w].pi[b] * v4set(r);
+			}
+		damperDown = down;
+	}
+
 	// A damper: multiply every pole's radius, rising loss with frequency.
 	void damp(double extraSigma0, double extraPerHz) {
 		for (Lane& l : lanes)

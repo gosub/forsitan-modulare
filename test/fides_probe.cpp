@@ -9,6 +9,7 @@
 // Second polarization: --polh (0 = off) --hloss --vh --hcents.
 // Unison: --detc (cents) --dethz (per partial) --spread (strike), --sbscale.
 // Longitudinal modes: --longq --longgain (0 = off) --longscale.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +24,7 @@
 #include "../src/fides/knock.hpp"
 #include "../src/fides/modal.hpp"
 #include "../src/fides/params.hpp"
+#include "../src/fides/piano.hpp"
 
 using namespace fides;
 
@@ -281,6 +283,117 @@ int main(int argc, char** argv) {
 				std::printf("key %3d vel %3d  v0 %.2f m/s  contact %.2f ms  contacts %d  peak %.1f N\n",
 				            key, v, hammerV(v), h.contactMs, h.contacts, h.peakN);
 			}
+		return 0;
+	}
+	if (cmd == "piano") {
+		// The 88-key instrument: check it against the single-note renderer,
+		// play a phrase, time it.
+		_MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+		_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+		std::string sub = argc > 2 ? argv[2] : "check";
+		auto t0 = std::chrono::steady_clock::now();
+		Piano pn;
+		pn.init(gProfile, board(), gKnockOn ? &knock() : nullptr, gHissOn ? &gHiss : nullptr, kFs);
+		double initS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+		for (ModalKey& mk : pn.keys) mk.sleepRel = (float)gSleep;
+		auto dbdiff = [](const std::vector<float>& a, const std::vector<float>& b, int n) {
+			double d = 0, m = 0;
+			for (int i = 0; i < n; i++) { d = std::max(d, (double)std::fabs(a[i] - b[i])); m = std::max(m, (double)std::fabs(a[i])); }
+			return 20 * std::log10(d / m + 1e-20);
+		};
+		if (sub == "check") {
+			std::printf("built in %.1f s\n", initS);
+			// 1. the convolver against the offline convolution, on noise
+			Rng rng(5);
+			std::vector<float> x(48000), y(48000);
+			for (float& v : x) v = (float)rng.sym();
+			Convolver c; c.init(board().l);
+			for (int i = 0; i < 48000; i++) y[i] = c.process(x[i]);
+			std::vector<float> ref = convolve(x, board().l);
+			std::printf("convolver against offline: %.0f dB\n", dbdiff(ref, y, 48000));
+			// 2. one note against the single-note renderer: at a tabled velocity,
+			// and between two (the pulse is then a mix of its neighbours)
+			for (int key : {36, 60, 96})
+				for (double layer : {6.0, 6.5}) {
+					double v = kHammerVmin * std::pow(kHammerVmax / kHammerVmin, layer / (Piano::kLayers - 1));
+					double vel = 127 * std::log(v / kHammerVmin) / std::log(kHammerVmax / kHammerVmin);
+					Note n = renderNote(key, vel, 3, 0);
+					Piano q = pn;
+					q.noteOn(key, vel);
+					int len = 2 * 48000;
+					std::vector<float> l(len), r(len);
+					for (int i = 0; i < len; i++) q.process(l[i], r[i]);
+					std::printf("key %3d velocity %5.1f (%s): %.0f dB\n", key, vel, layer == 6.0 ? "tabled" : "between two", dbdiff(n.l, l, len));
+				}
+			// 3. the damper: level 0.5 s after release against the same note held
+			for (int key : {36, 60, 84}) {
+				Piano a = pn, b = pn;
+				a.noteOn(key, 90); b.noteOn(key, 90);
+				double ea = 0, eb = 0;
+				float l, r;
+				for (int i = 0; i < 72000; i++) {
+					if (i == 24000) b.noteOff(key);
+					a.process(l, r); if (i >= 48000 - 2400 && i < 48000 + 2400) ea += l * l;
+					b.process(l, r); if (i >= 48000 - 2400 && i < 48000 + 2400) eb += l * l;
+				}
+				std::printf("key %3d: half a second after release %.0f dB under the held note, %d keys awake\n", key, 10 * std::log10(ea / (eb + 1e-30)), b.awake());
+			}
+			return 0;
+		}
+		// a phrase: a scale up two octaves, then chords with the pedal
+		struct Ev { double t; int key; double vel; };  // vel 0 = release, key -1 = pedal (vel = on)
+		std::vector<Ev> ev;
+		static const int scale[] = {0, 2, 4, 5, 7, 9, 11};
+		double t = 0.2;
+		if (sub == "cpu") {
+			// ten notes held with the pedal, struck one after another
+			ev.push_back({0.0, -1, 1});
+			for (int i = 0; i < 10; i++) ev.push_back({0.1 + 0.05 * i, 36 + 5 * i, 100});
+			t = 5;
+		} else {
+			for (int i = 0; i < 15; i++) {
+				int key = 48 + 12 * (i / 7) + scale[i % 7];
+				ev.push_back({t, key, 70.0 + 2 * i}); ev.push_back({t + 0.22, key, 0});
+				t += 0.25;
+			}
+			t += 0.5;
+			static const int chords[4][5] = {{36, 55, 60, 64, 72}, {41, 57, 60, 65, 72}, {43, 55, 59, 62, 74}, {36, 52, 55, 60, 72}};
+			for (int c = 0; c < 4; c++) {
+				ev.push_back({t - 0.02, -1, 0}); ev.push_back({t + 0.05, -1, 1});
+				for (int j = 0; j < 5; j++) { ev.push_back({t + 0.012 * j, chords[c][j], j == 4 ? 95.0 : 75.0}); ev.push_back({t + 0.9, chords[c][j], 0}); }
+				t += 1.2;
+			}
+			ev.push_back({t + 1.5, -1, 0});
+			t += 3;
+		}
+		std::stable_sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.t < b.t; });
+		int len = (int)(t * kFs), maxAwake = 0;
+		std::vector<float> l(len), r(len);
+		size_t e = 0;
+		auto t1 = std::chrono::steady_clock::now();
+		double worst = 0, worstAt = 0;
+		std::vector<double> blocks;
+		for (int i = 0; i < len; i += 64) {
+			auto b0 = std::chrono::steady_clock::now();
+			for (int j = i; j < std::min(len, i + 64); j++) {
+				while (e < ev.size() && ev[e].t * kFs <= j) {
+					if (ev[e].key < 0) pn.setPedal(ev[e].vel > 0);
+					else if (ev[e].vel > 0) pn.noteOn(ev[e].key, ev[e].vel);
+					else pn.noteOff(ev[e].key);
+					e++;
+				}
+				pn.process(l[j], r[j]);
+			}
+			double bt = std::chrono::duration<double>(std::chrono::steady_clock::now() - b0).count() / (64 / kFs);
+			if (bt > worst) { worst = bt; worstAt = i / kFs; }
+			blocks.push_back(bt);
+			maxAwake = std::max(maxAwake, pn.awake());
+		}
+		double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+		std::sort(blocks.begin(), blocks.end());
+		std::printf("%.1f s of sound in %.2f s: %.1f%% of a core; 64-sample blocks: 99.9th percentile %.0f%%, worst %.0f%% (at %.2f s); up to %d keys awake\n", t, el, 100 * el / t, 100 * blocks[(size_t)(0.999 * blocks.size())], 100 * worst, worstAt, maxAwake);
+		const char* out = arg(argc, argv, "--out", "");
+		if (out[0]) writeWav(out, l, r, (int)kFs);
 		return 0;
 	}
 	if (cmd == "cpu") {
