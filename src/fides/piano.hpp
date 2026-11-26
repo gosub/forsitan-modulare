@@ -8,6 +8,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstring>
 #include <vector>
 
@@ -157,6 +158,138 @@ struct Convolver {
 	}
 };
 
+// Sympathetic resonance: strings that are free to move (damper up) and were
+// not struck are driven through the bridge by those that sound. It is the
+// same coupling that ties the strings of one unison together (the bridge
+// loss of params.hpp), taken across keys: a mode of a free key gets
+//   2 sb dt / g  times the bridge force,
+// g being what one unit of that mode puts on the bridge, and gives back S
+// strings' worth of force, in step, decaying at the unison's in-phase rate.
+// Free keys answer where a partial of theirs meets one that sounds, within
+// a fraction of a Hz: the octave, the twelfth, the keys an octave below.
+//
+// One way only: the free strings do not drive each other or the struck
+// ones back. Each free key is a few partials of one string's worth, so the
+// whole keyboard with the pedal down costs about what one bass note does.
+struct Sympathy {
+	static const int kPartials = 24;
+	struct Key {
+		std::vector<v4> pr, pi, pr0, pi0, zr, zi, cin, gout;
+		int nb = 0;
+		bool open = false, live = false, busy = false;
+		float damp = 1;
+	};
+	std::vector<Key> keys;
+	double strength = 1;
+	float peakIn = 0, winMax = 0;
+	int tick = 0;
+	bool idle = true;
+
+	void init(const std::vector<KeyParams>& kp, const std::vector<ModalKey>& mk, double fs, double strength_) {
+		strength = strength_;
+		keys.assign(kp.size(), Key());
+		const double dt = 1 / fs;
+		for (size_t i = 0; i < kp.size(); i++) {
+			const KeyParams& k = kp[i];
+			Key& q = keys[i];
+			int P = 0;
+			for (int n = 1; n <= kPartials && n <= mk[i].P && k.partialHz(n) < 0.45 * fs; n++) P = n;
+			q.nb = (P + 3) / 4;
+			const v4 zero = v4set(0);
+			for (std::vector<v4>* v : {&q.pr, &q.pi, &q.pr0, &q.pi0, &q.zr, &q.zi, &q.cin, &q.gout}) v->assign(q.nb, zero);
+			for (int n = 1; n <= P; n++) {
+				const int b = (n - 1) / 4, e = (n - 1) % 4;
+				const double fn = k.partialHz(n), w = 2 * M_PI * fn;
+				const double sb = k.bridgeLoss(fn);
+				const double sig = (k.b1 + k.b3 * w * w) * (n == 1 ? k.f1Loss : 1.0) + k.strings * sb;
+				const std::complex<double> p = std::exp(std::complex<double>(-sig * dt, w * dt));
+				q.pr0[b][e] = (float)p.real(); q.pi0[b][e] = (float)p.imag();
+				const double g = mk[i].gout[b][e];
+				if (g != 0) {
+					q.cin[b][e] = (float)(strength * 2 * sb * dt / g);
+					q.gout[b][e] = (float)(k.strings * g);
+				}
+			}
+			q.pr = q.pr0; q.pi = q.pi0;
+		}
+	}
+
+	// A key's damper: down, its modes die at the damper's rate and take no drive.
+	void setOpen(int i, bool open, double damperSigma, double fs) {
+		Key& q = keys[i];
+		if (q.open == open) return;
+		q.open = open;
+		for (int b = 0; b < q.nb; b++) {
+			v4 r = v4set(1);
+			if (!open)
+				for (int e = 0; e < 4; e++) r[e] = (float)std::exp(-damperSigma * ModalKey::damperShare(4 * b + e + 1, 0.2, 0.03) / fs);
+			q.pr[b] = q.pr0[b] * r; q.pi[b] = q.pi0[b] * r;
+		}
+		if (open) { q.live = true; idle = false; }
+	}
+
+	// A struck key sounds by itself: its free-string stand-in is silenced meanwhile.
+	void setBusy(int i, bool busy) {
+		Key& q = keys[i];
+		if (q.busy == busy) return;
+		q.busy = busy;
+		if (busy) for (int b = 0; b < q.nb; b++) q.zr[b] = q.zi[b] = v4set(0);
+		else if (q.open) { q.live = true; idle = false; }
+	}
+
+	// One sample: the sounding strings' bridge force in, the free strings' out.
+	float process(float x) {
+		const float ax = std::fabs(x);
+		if (ax > peakIn) peakIn = ax;
+		if (idle) {
+			if (ax <= 1e-5f * peakIn) return 0;
+			idle = false;
+			for (Key& q : keys) q.live = q.open && !q.busy;
+		}
+		const v4 xv = v4set(x);
+		v4 acc = v4set(0);
+		for (Key& q : keys) {
+			if (!q.live || q.busy) continue;
+			const v4 drive = q.open ? xv : v4set(0);
+			for (int b = 0; b < q.nb; b++) {
+				const v4 r = q.pr[b] * q.zr[b] - q.pi[b] * q.zi[b] + q.cin[b] * drive;
+				const v4 m = q.pr[b] * q.zi[b] + q.pi[b] * q.zr[b];
+				q.zr[b] = r; q.zi[b] = m;
+				acc += q.gout[b] * m;
+			}
+		}
+		const float y = acc[0] + acc[1] + acc[2] + acc[3];
+		winMax = std::max(winMax, std::max(ax, std::fabs(y)));
+		if ((++tick & 1023) == 0) {
+			// everything quiet for a window: stop; damped keys that have died: drop
+			if (winMax <= 1e-5f * peakIn) {
+				idle = true;
+				for (Key& q : keys) {
+					q.live = false;
+					for (int b = 0; b < q.nb; b++) q.zr[b] = q.zi[b] = v4set(0);
+				}
+				peakIn *= 0.5f;
+			} else
+				for (Key& q : keys)
+					if (q.live && !q.open) {
+						float e = 0;
+						for (int b = 0; b < q.nb; b++) {
+							const v4 t = (q.zr[b] * q.zr[b] + q.zi[b] * q.zi[b]) * q.gout[b] * q.gout[b];
+							for (int j = 0; j < 4; j++) e = std::max(e, t[j]);
+						}
+						if (e <= 1e-10f * peakIn * peakIn) {
+							q.live = false;
+							for (int b = 0; b < q.nb; b++) q.zr[b] = q.zi[b] = v4set(0);
+						}
+					}
+			winMax = 0;
+		}
+		return y;
+	}
+
+	int live() const { int n = 0; for (const Key& q : keys) n += q.live && !q.busy; return n; }
+};
+
 struct Piano {
 	static const int kLow = 21, kKeys = 88;
 	static const int kLayers = 24;      // hammer velocities simulated per key
@@ -178,6 +311,8 @@ struct Piano {
 	std::vector<Strike> strikes;
 	std::vector<char> down, damped;
 	bool pedal = false;
+	Sympathy symp;
+	double sympathy = 1;   // strength of the sympathetic resonance (1 = the bridge's own coupling, 0 = off)
 
 	// A one-shot player: the knock (through its low-pass, with its rise) or the hiss.
 	struct Shot {
@@ -210,15 +345,23 @@ struct Piano {
 		}
 		strikes.assign(kKeys, Strike());
 		down.assign(kKeys, 0); damped.assign(kKeys, 0);
-		// the instrument at rest: dampers down
+		symp.init(kp, keys, fs, sympathy);
+		// the instrument at rest: dampers down (the keys past the last damper are always free)
+		for (int i = 0; i < kKeys; i++) symp.setOpen(i, kLow + i > kLastDamper, damperLoss(kLow + i), fs);
 		for (int i = 0; i < kKeys; i++) setDamper(i, true);
 	}
 
-	// Extra loss of a damped string, 1/s: the bass dampers take a third of a
-	// second to stop their heavy strings, the treble ones a tenth.
+	// The damper's loss where the string moves most, 1/s (see
+	// ModalKey::setDamper). The felt sits a fifth of the way along the string:
+	// the fundamental and most partials are gone in a tenth of a second or
+	// two, and the fifth partial and its multiples, which have a node under
+	// the felt, ring on. The law is set so that this residue decays as
+	// Salamander's release samples do: about 50 dB/s up to the middle, 30 at
+	// the last dampers.
+	// damperScale trims the whole law.
+	double damperScale = 1;
 	double damperLoss(int key) const {
-		double t60 = 0.35 + (key - 21) * (0.09 - 0.35) / (kLastDamper - 21);
-		return 6.9 / t60;
+		return damperScale * (85 + (key - 21) * (50.0 - 85) / (kLastDamper - 21));
 	}
 
 	void setDamper(int i, bool on) {
@@ -226,6 +369,7 @@ struct Piano {
 		if ((bool)damped[i] == on) return;
 		damped[i] = on;
 		keys[i].setDamper(on, damperLoss(kLow + i));
+		symp.setOpen(i, !on, damperLoss(kLow + i), fs);
 	}
 
 	void noteOn(int key, double vel127) {
@@ -259,6 +403,15 @@ struct Piano {
 		}
 	}
 
+	// The key pressed so slowly that the hammer does not reach the strings:
+	// the damper lifts and the strings are free to answer the others.
+	void silentOn(int key) {
+		int i = key - kLow;
+		if (i < 0 || i >= kKeys) return;
+		down[i] = 1;
+		setDamper(i, false);
+	}
+
 	void noteOff(int key) {
 		int i = key - kLow;
 		if (i < 0 || i >= kKeys) return;
@@ -287,10 +440,17 @@ struct Piano {
 				const std::vector<float>& pb = pulse[(size_t)i * kLayers + s.b];
 				f = (1 - s.wb) * (s.pos < (int)pa.size() ? pa[s.pos] : 0.f) + s.wb * (s.pos < (int)pb.size() ? pb[s.pos] : 0.f);
 				if (++s.pos >= s.len) s.pos = -1;
-			} else if (keys[i].asleep())
+			} else if (keys[i].asleep()) {
+				if (symp.keys[i].busy) symp.setBusy(i, false);
 				continue;
+			}
+			if (!symp.keys[i].busy) symp.setBusy(i, true);
 			keys[i].process(f);
 			bl += keys[i].outL; br += keys[i].outR;
+		}
+		if (sympathy > 0) {
+			const float y = symp.process(0.5f * (bl + br));
+			bl += y; br += y;
 		}
 		float l = (float)kGain * convL.process(bl), r = (float)kGain * convR.process(br);
 		for (Shot& q : shots) {

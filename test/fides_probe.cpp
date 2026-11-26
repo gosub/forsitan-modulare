@@ -294,6 +294,8 @@ int main(int argc, char** argv) {
 		std::string sub = argc > 2 ? argv[2] : "check";
 		auto t0 = std::chrono::steady_clock::now();
 		Piano pn;
+		pn.sympathy = std::atof(arg(argc, argv, "--sympathy", "1"));
+		pn.damperScale = std::atof(arg(argc, argv, "--damper", "1"));
 		pn.init(gProfile, board(), gKnockOn ? &knock() : nullptr, gHissOn ? &gHiss : nullptr, kFs);
 		double initS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 		for (ModalKey& mk : pn.keys) mk.sleepRel = (float)gSleep;
@@ -339,12 +341,47 @@ int main(int argc, char** argv) {
 				}
 				std::printf("key %3d: half a second after release %.0f dB under the held note, %d keys awake\n", key, 10 * std::log10(ea / (eb + 1e-30)), b.awake());
 			}
+			// 4. sympathetic resonance: a key held silently, another struck and
+			// let go after 0.3 s; what is left 0.7 to 1.2 s on, against the struck
+			// note's own level while it sounded (0.05 to 0.3 s)
+			struct T { int held, struck; };
+			for (T c : {T{48, 60}, T{48, 67}, T{48, 61}, T{36, 60}, T{60, 48}, T{-1, 60}}) {
+				Piano q = pn;
+				if (c.held >= 0) q.silentOn(c.held); else q.setPedal(true);
+				q.noteOn(c.struck, 100);
+				double on = 0, left = 0;
+				float l, r;
+				std::vector<float> tail;
+				for (int i = 0; i < 57600; i++) {
+					if (i == 14400) q.noteOff(c.struck);
+					q.process(l, r);
+					if (i >= 2400 && i < 14400) on += l * l / 12000.0;
+					if (i >= 33600) { left += l * l / 24000.0; tail.push_back(l); }
+				}
+				// the strongest frequency left
+				double best = 0, bf = 0;
+				for (double f = 50; f < 3000; f *= 1.002) {
+					double a = 0, b = 0;
+					for (size_t i = 0; i < tail.size(); i++) { a += tail[i] * std::cos(2 * M_PI * f * i / kFs); b += tail[i] * std::sin(2 * M_PI * f * i / kFs); }
+					if (a * a + b * b > best) { best = a * a + b * b; bf = f; }
+				}
+				if (c.held >= 0) std::printf("key %d held silently, %d struck and released: %.0f dB under the struck note, strongest at %.0f Hz\n", c.held, c.struck, 10 * std::log10(on / (left + 1e-30)), bf);
+				else std::printf("pedal down, %d struck and released: %.0f dB under the struck note, strongest at %.0f Hz, %d free keys ringing\n", c.struck, 10 * std::log10(on / (left + 1e-30)), bf, q.symp.live());
+			}
 			return 0;
 		}
 		// a phrase: a scale up two octaves, then chords with the pedal
 		struct Ev { double t; int key; double vel; };  // vel 0 = release, key -1 = pedal (vel = on)
 		std::vector<Ev> ev;
 		double t = 0.2;
+		if (sub == "release") {
+			// one note held for a second and let go: for the dampers
+			int key = std::atoi(arg(argc, argv, "--key", "60"));
+			ev.push_back({0.0, key, std::atof(arg(argc, argv, "--vel", "90"))});
+			ev.push_back({1.0, key, 0});
+			t = 3;
+			sub = "played";
+		}
 		if (sub == "midi") {
 			// a standard MIDI file (format 0 or 1, ticks per quarter): notes and the sustain pedal
 			FILE* f = std::fopen(argc > 3 ? argv[3] : "", "rb");
