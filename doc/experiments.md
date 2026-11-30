@@ -9,6 +9,7 @@ is parked on annotated tags outside the branch list:
 | `exp/fracta` | fractal interpolation oscillator | 2026-08-09 |
 | `exp/inedia` | starved-clock lo-fi delay core | 2026-08-09 |
 | `exp/umbrae` | audio feedback instrument, after Dark Matter | 2026-08-19 |
+| `exp/fx-feedback-loop` | artifex with the hardware's global feedback loop (parked, not rejected) | 2026-11-30 |
 
 To look at one:
 
@@ -23,11 +24,13 @@ verdict and the reasons, which are the part that evaporates: without them the
 idea sweeps in `ideas.md` re-propose these every few months and the same work
 gets done twice to reach the same answer.
 
-**All of them were rejected for the same reason: the sound.** Not the
+**All of them but one were rejected for the same reason: the sound.** Not the
 implementation, not the CPU cost, not the panel. Each does what it says it
 does, and none of them was worth listening to. That verdict is about the
 result, not about whether the mechanism is interesting, so anything below
-marked as salvageable is salvageable.
+marked as salvageable is salvageable. The exception is `exp/fx-feedback-loop`,
+the last entry: a change to a released module, parked before anyone listened
+to it.
 
 ## sdt-machina: stridor, crepitus, ruina, machina
 
@@ -217,3 +220,49 @@ thing that happens to sound good on the machine it was written on.
 
 The engine is `src/umbrae_dsp.hpp` on the tag, Rack-free, with the loop
 delay's arithmetic and the reasoning documented in its header.
+
+## fx-feedback-loop: artifex with the hardware's global feedback loop
+
+Not a module: one change to `src/artifex/core.hpp`, built on 2026-09-04 and
+rebased onto v2.16.3. **Parked, not rejected.** It is faithful and it measures
+cleanly, but nobody has listened to it, so this entry has no verdict yet.
+
+### What it does
+
+artifex's global feedback is a one-sample path. The firmware runs a real
+delay line instead, and **the feedback knob sets its length**, per mode, from
+100 to 2000 samples (22 to 440 Hz): that is where the loop's pitch comes from.
+Around it are a fixed 50 Hz high-pass and 15 kHz low-pass, a boost on the read,
+the input turned down as feedback rises, and a gain ceiling per mode, from
+0.07 in the crusher to 0.35 in the shifter.
+
+The ceilings are not what they look like. The loop's clipper is, at full
+drive, a small-signal gain of 32.5 into a tanh limiting at half scale, so the
+round trip is 2.7 to 13 and every setting above zero is a limit cycle rather
+than a decay. The ceilings set how hard the loop drives into its own limit,
+not how loud it is.
+
+It also removes the crusher's own AC-coupled loop around the sample-and-hold,
+which existed only because a one-sample path cannot oscillate. A delay line
+with a high-pass in it does not need it.
+
+### Why it is parked
+
+- **The crusher loses its howl.** Its tail comes out at 0.2 V rms where the
+  current loop gives over 1.0, and the pitch stops following the time knob.
+  That is faithful: the hardware's crusher feedback is a quiet distorted bed,
+  which is what `doc/artifex.md` describes before it promises a howl. But the
+  crusher's audition covers the howl.
+- **Four other modes change too**, and none of them has been heard.
+- **Eleven of the 2.16.3 click checks fail.** In the panner and the shifter
+  the limit cycle has a grain of its own, measuring 0.012 to 0.146 held still
+  at any feedback above zero, against a limit of 0.01. The checks cannot tell
+  that from a click.
+
+### To take it further
+
+Audition it against the released artifex. If level is the only objection,
+scale all seven ceilings by one factor: the relative shape between the modes
+is the firmware's and worth keeping, whatever the absolute level ends up
+being. If the grain is the sound, give the click checks a baseline per mode
+instead of the fixed 0.01.
