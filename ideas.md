@@ -1299,6 +1299,107 @@ play every clock; each move is a gate, each score a CV. EVOLUTION replaces
 losers with copies of winners, so the patch goes through eras of cooperation
 and collapse.
 
+## Erbe sweep (2026-12-08)
+
+Sixth brainstorm, from a read of Tom Erbe's public code on GitHub
+(github.com/tomerbe): the SoundHack C sources (MIT), the sh-pdexterns Pd
+objects (BSD-3), and two JUCE projects, crossconvolution and lydstad, which
+carry no licence file (take the idea, not the code). antrum already came from
+Erbe-Verb, so this sweep looks at the rest. Numbered E, best first, independent
+of the lists above.
+
+**Library check, light.** Web searches on 2026-12-08 found no two-input live
+convolver (only IR convolvers: VCV Reverb, NYSTHI CONVOLVZILLA), no module
+that learns a spectrum (VCV Spectra transfers 16 band envelopes live, which is
+different), and no granular delay with a polyphonic pitch set in its feedback
+path (Knoppies Avalanche is the nearest: grains, feedback, one V/OCT).
+Frequency Domain Morphology morphs, it does not mutate. Re-check against the
+library index before starting.
+
+E1 to E3 need the S0 spectral core; medulla's phase vocoder is the place to
+start from.
+
+### E1. transmutatio - spectral mutation
+
+The audio form of Polansky's morphological mutation functions, as SoundHack
+implements them in `Processing/Mutate.c`. Two inputs, source and target. Each
+bin's mutant is not recomputed per frame: it integrates frame-to-frame
+*deltas* of amplitude and phase, so it has memory.
+
+- Modes: USIM and UUIM (uniform, weighted by omega), ISIM and IUIM (irregular:
+  a random table of bands that persists over time decides which bins mutate),
+  LCM (linear contour: the target's direction with the source's magnitude),
+  and the LCM+IUIM / LCM+UUIM chains.
+- DELTA EMPHASIS trades the mutant's memory against the current delta; below
+  zero the mutant drifts and comes apart, which is the character to aim for.
+- Panel sketch: OMEGA with CV, MODE, PERSIST, EMPHASIS, a RESET gate that
+  zeroes the mutant.
+- The audio counterpart of B15 mutatio (sequences). Keep both or fold B15
+  into this one; decide when either is started.
+
+### E2. impressio - learned spectral filter
+
+From `+morphfilter~.c`. Hold LEARN A or LEARN B and the module averages the
+input's spectrum into a 513-bin curve, normalized to +/-24 dB. The signal is
+then filtered by a morph between the two imprints.
+
+- DEPTH is bipolar: negative inverts the curve into an anti-filter that
+  removes what it learned. TILT -3..+3.
+- Panel sketch: LEARN A / LEARN B gates, MORPH and DEPTH with CV; curves saved
+  in the patch JSON. Worth adding a separate listen input so the imprint comes
+  from one signal and is applied to another.
+- Cheapest of the three spectral ones: 1024-point FFT with overlap-add, no
+  phase vocoder. The spectralgate / spectralcompand "learn" behaviour could be
+  a mode here rather than its own module.
+
+### E3. concursus - live cross-convolution
+
+From crossconvolution (JUCE) and `Processing/Convolve.c`. Short-time spectral
+product of two live inputs: only what the two sounds share survives, a timbral
+intersection.
+
+- BRIGHTEN (Convolve.c): a 6 dB/octave pre-emphasis so the product does not
+  sink into mud.
+- MOVING (Convolve.c): the impulse refreshes continuously. Its opposite is a
+  HOLD gate that freezes B's spectrum and plays A through it.
+- Could merge with E1 as one two-input spectral module; kept apart because
+  they sound very different.
+
+### E4. ebullio - chord grains in feedback
+
+From `+bubbler~.c`. Eight grains read from a delay line; each grain takes its
+pitch from a random note of the held set (MIDI in Pd, a poly V/OCT input
+here), a random octave offset and a reversal probability. The grains are
+written back into the delay through a resonant lowpass and an atan clip, so
+the transpositions stack on every pass.
+
+- 12-TET or just intonation (the object has both tables).
+- interea upstream turns chords into self-resonating clouds.
+- Overlap watch: spira, olim and perge are already granular or multi-head
+  delays. The differentiator is the polyphonic pitch set inside the feedback
+  loop; make that the panel's centre or it reads as another grain delay.
+
+### E5. perperam - the wrong header
+
+SoundHack's best-known trick was opening a file in the wrong format. The
+codecs are in `SoundFile/`: mu-law, A-law, IMA/DVI ADPCM, byte swap. Encode in
+one, decode as another (or signed as unsigned, or byte-swapped), with the
+pairing selectable by CV.
+
+- Overlap watch: quadrare owns lossy-transform territory (see Considered and
+  dropped). This is misreading rather than lossy compression, a neighbour of
+  radix and aether more than of quadrare, but decide that before building.
+
+### Dropped in this sweep
+
+- **spectralgate / spectralcompand**: spectral dynamics against a learned
+  floor; they sound like restoration tools. Their learn could be an E2 mode.
+- **pitchdelay**: delay-line pitch shifter, crowded in the library.
+- **Extract** (tonal / transient split): medulla does it.
+- **Sound<>PICT** (sonogram image to sound): that is B16 vitrum.
+- **binaural** (KEMAR HRTF), **chebyshev**, **decimate**, **compand**,
+  **matrix**: plenty of each in the library.
+
 ## Considered and dropped
 
 - **Chase Bliss Mood mk2 / Lost + Found / Bad Mood**: worst case on both axes
