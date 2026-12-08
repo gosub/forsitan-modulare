@@ -1400,6 +1400,173 @@ pairing selectable by CV.
 - **binaural** (KEMAR HRTF), **chebyshev**, **decimate**, **compand**,
   **matrix**: plenty of each in the library.
 
+## CDP sweep (2026-12-08)
+
+Seventh brainstorm, from a read of the Composers Desktop Project release 8
+sources (github.com/ComposersDesktop/CDP8, LGPL-2.1 or later, so portable
+into a GPL-3 plugin). CDP is an offline system of about 250 programs by
+Trevor Wishart and others; the entries below are the ones that survive being
+made real-time. Numbered C, best first within each group, independent of the
+lists above. Program names refer to CDP's own (`focus accu`, `hilite arpeg`,
+...), sources under `dev/` in that repository.
+
+C1 to C7 are module candidates. C8 to C13 are CDP processes that belong next
+to an existing entry rather than in a module of their own; they are listed
+here so the whole sweep stays in one place, with a pointer to the entry they
+extend.
+
+**Library check, light.** Web searches on 2026-12-08 found no spectral
+accumulator (Tonecarver Blur has a freeze only), no spectral arpeggiator
+(SignalFunctionSet Band is a harmonic filter bank, VCV Spectra a 16-band
+designer), and no bouncing-repeat audio module (only patches built from CVD
+plus a ramp, and trigger sources such as Bidoo ChUTE). Re-check against the
+library index before starting.
+
+C1, C2, C4 and C8 to C13 need the S0 spectral core. C3, C5, C6 and C7 are
+time domain.
+
+### C1. congeries - spectral accumulator
+
+From `focus accu` and `superaccu`. Each spectral band is sustained until
+louder data appears in that same band. Not a freeze: the spectrum fills up
+with the sound's peaks and only renews where the input pushes harder.
+
+- DECAY: how fast sustained bands fade.
+- GLIS, +/-11.7 octaves per second: sustained partials glide up or down, so
+  tails rise or fall without end, Shepard-like. superaccu's `-r` reassigns
+  gliding partials to the right bins.
+- superaccu snaps the start of each resonance to 12-TET, to a set of
+  frequencies, or to a set plus its octaves. Here that is a poly V/OCT input:
+  the sound leaves a chord behind it. interea upstream.
+- Overlap watch: neighbour of S6 (spectral blur reverb) and of every freeze;
+  the max-hold-and-reattack rule is the difference, keep it audible.
+
+### C2. percursio - spectral arpeggiator
+
+From `hilite arpeg`, `glisten` and `hilite pluck`. A narrow band sweeps the
+spectrum with a waveform (down ramp, sine, saw, up ramp) at a rate, clock
+syncable; the partials it touches are played and sustained for a few windows.
+
+- Eight modes: band only, band boosted, below, above, below then boost,
+  above then boost, and the "once" pair (band first, then the whole sound).
+- SUSTAIN in windows, nonlinear decay, TRACK (follow the source's changing
+  frequency instead of holding the start frequency), low and high limits,
+  bandwidth, gain.
+- Second mode from `glisten`: the bins are randomly partitioned into N
+  mutually exclusive sets, played one set per clock step.
+- `pluck` as an option: gain on components that have just become prominent.
+- A way to make a spectral effect rhythmic, which few spectral modules are.
+
+### C3. commercium - two-input wavecycles
+
+From `distort interact`. Mode 1 interleaves wavecycles of A and B; mode 2
+imposes A's wavecycle *lengths* on B's wavecycle *shapes*. Cross-synthesis in
+the time domain, zero latency, no FFT.
+
+- The two-input headline for SC1, which has one input. The rest of CDP's
+  `distort` family gives SC1 its extra modes: `telescope`, `average`,
+  `replace` (strongest wavecycle in each group replaces the rest), `harmonic`,
+  `fractal` (miniature copies of the wavecycle superimposed on itself),
+  `reform` (eight shapes), `pitch` (random transposition per wavecycle),
+  `omit` (A out of every B), `distshift` (swap alternate half-cycles),
+  `quirk` (samples raised to a power).
+- Decide when either is started whether this is SC1 grown up or a second
+  module next to it.
+
+### C4. recordatio - spectral deja vu
+
+From `selfsim`. Offline, each window is replaced by the most similar louder
+window in the whole file. Live: replace the current frame with the most
+similar louder frame from the last N seconds. The sound dissolves into its
+own strongest moments, a self-mosaic.
+
+- Controls: MEMORY (seconds), SIMILARITY threshold, how many neighbours one
+  loud frame may take over (selfsim's index), loudness scaling.
+- Cost: about 300 remembered frames of 513 bins is about 150k multiply-adds
+  per hop, fine.
+
+### C5. saltus - bounce and splinter
+
+From `bounce`, `shrink` and `splinter`. A trigger captures a segment, which
+then repeats accelerating, decaying and shortening on each pass (COUNT,
+STARTGAP, SHORTEN, ENDLEVEL, warp). `splinter` mode works on a wavecycle
+group instead: the repeats shrink, so they rise in pitch into splinters,
+before or after merging back into the source.
+
+- Cheap: a buffer and a scheduler.
+- Overlap watch: perge already repeats. The accelerating, shrinking shape is
+  the difference.
+
+### C6. volitatio - zigzag oscillator
+
+From `hover2`. Over a live buffer, read forward and back from a zero crossing
+around a location, then output the same read inverted, so every read becomes
+a symmetrical, zero-centred waveform.
+
+- FRQ becomes V/OCT; LOC, FRQ RAND, LOC RAND, NORMALISE.
+- Any recording becomes a pitched oscillator with its own timbre.
+- Overlap watch: closer to the existing wavetable-from-audio oscillators than
+  C1 to C5 are to anything; medium novelty.
+
+### C7. vacillatio - packet phasing
+
+From `phasor`. Two to eight copies of the signal, offset in time (up to
+500 ms), each one shifting pitch up to 12 semitones and back inside every
+packet at PHASFRQ. Wishart's own note: not to be compared with a standard
+phaser.
+
+- Poly output, one channel per stream, into pavo.
+- Weakest of the seven.
+
+### C8. waver - harmonic to inharmonic and back (extends S5)
+
+`strange waver`: the spectrum oscillates between its harmonic state and a
+stretched, inharmonic one at VIBFRQ, above BOTFRQ. S5 with an LFO built in.
+
+### C9. tunevary - spectrum onto a pitch template (extends S4)
+
+`tunevary` and `spectune`: spectral frequencies replaced by harmonics of the
+given pitch(es), with focus, clarity and trace controls; spectune also snaps
+the most prominent pitch to 12-TET, a tuning set, or a pedal and its
+harmonics. A poly V/OCT input makes S4 a chord-driven spectral tuner.
+
+### C10. caltrain, drunk, weave - time blurs (extends S6)
+
+`caltrain` time-blurs only the partials above a frequency, leaving the bass
+sharp. `blur drunk` takes a drunken walk among recent analysis windows,
+`blur weave` steps through them by a repeating pattern. Modes for S6.
+
+### C11. speculate - change ringing on spectral channels (extends 1. campanae)
+
+`speculate` permutes spectral channel data step by step with the Plain Bob
+sequence from English change ringing. The same permutation engine as
+campanae, applied to a spectrum instead of a sequence.
+
+### C12. specsphinx, spectwin, specenv, combine - cross-synthesis (E1, E3)
+
+`specsphinx` (amplitudes of B on frequencies of A, with balances),
+`spectwin` (frequency and envelope dominance of B), `specenv` (spectral
+envelope transfer), `combine max / mean / diff`. Erbe sweep E1 and E3
+territory; take modes from here rather than a further module.
+
+### C13. a spectral toolbox (S0 modes)
+
+`specfold` (fold, invert or randomize part of the spectrum), `strange invert`,
+`focus exag` (widen troughs or peaks), `blur scatter` (keep N random blocks),
+`blur suppress` / `hilite trace` (drop or keep the N loudest partials). Good
+as modes on whichever spectral module ships first, not as modules.
+
+### Dropped in this sweep
+
+- **Multichannel spatial** (crumble, crystal, spin, tesselate, panorama,
+  madrid, flutter): built for 8 to 16 loudspeakers and text data files.
+- **Speech with time marks** (envspeak, stutter, distmore, flatten).
+- **FOF processing** (tweet, iterfof): need pitch tracking per period.
+- **Synthesis**: multiosc, chirikov and logistic maps, synspline; saturated
+  corners of the library.
+- **texture**: driven by note lists.
+- **ceracu**: polyrhythmic loops, tabes and olim territory.
+
 ## Considered and dropped
 
 - **Chase Bliss Mood mk2 / Lost + Found / Bad Mood**: worst case on both axes
