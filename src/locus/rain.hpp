@@ -74,7 +74,7 @@ struct Rain : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[6] = {1.25f, 2.35f, 3.f, 3.1f, 2.75f, 0.1f};
+        static const float t[6] = {0.721f, 1.47f, 1.67f, 1.69f, 1.63f, 0.0627f};
         return t[variant];
     }
     enum { LEAVES, METAL, ASPHALT, GLASS, PUDDLES, TENT };

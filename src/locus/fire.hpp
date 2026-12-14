@@ -34,7 +34,7 @@ struct Fire : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {0.4f, 0.75f, 0.27f};
+        static const float t[3] = {0.201f, 0.383f, 0.14f};
         return t[variant];
     }
 

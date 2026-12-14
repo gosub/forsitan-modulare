@@ -1,6 +1,7 @@
 // locus - a field recording in a box. Procedural environments: one engine
 // per synthesis mechanism (rain, running water, wind, fire, insects...),
-// AMOUNT and DISTANCE shared by all, four knobs of the engine's own.
+// AMOUNT shared by all, four knobs of the engine's own, VARIANT for what the
+// engine sounds through (a surface, a place, a species).
 // The engines live in src/locus/ and need no Rack; this file is the module.
 #include "forsitan.hpp"
 #include "locus/core.hpp"
@@ -33,13 +34,13 @@ struct Locus : Module {
         P2_PARAM,
         P3_PARAM,
         P4_PARAM,
-        DISTANCE_PARAM,
+        VARIANT_PARAM,
         AMOUNT_ATT_PARAM,
         P1_ATT_PARAM,
         P2_ATT_PARAM,
         P3_ATT_PARAM,
         P4_ATT_PARAM,
-        DISTANCE_ATT_PARAM,
+        VARIANT_ATT_PARAM,
         LEVEL_PARAM,
         PARAMS_LEN
     };
@@ -49,7 +50,7 @@ struct Locus : Module {
         P2_INPUT,
         P3_INPUT,
         P4_INPUT,
-        DISTANCE_INPUT,
+        VARIANT_INPUT,
         INPUTS_LEN
     };
     enum OutputId {
@@ -66,16 +67,41 @@ struct Locus : Module {
     };
 
     locus::Core core;
-    int variant[locus::kEngineCount] = {};
     bool fixedSeed = false;
     uint32_t seed = 1;
     int quality = 1;
     float width = 1.f;
-    bool diffuserOn = true;
     // the engine the parameter names were last written for (UI thread)
     int labelledEngine = -1;
     // a reseed asked for from the menu, done by process()
     std::atomic<bool> reseedRequest{false};
+
+    // VARIANT's tooltip names the variant the knob points at; typing a
+    // variant's name, or its number, sets it.
+    struct VariantQuantity : ParamQuantity {
+        const locus::Engine* engine() {
+            Locus* m = reinterpret_cast<Locus*>(module);
+            return m ? m->core.engines[m->engineIndex()] : nullptr;
+        }
+        std::string getDisplayValueString() override {
+            const locus::Engine* en = engine();
+            if (!en || !en->variantCount()) return "none";
+            return en->variantName(variantAt(getValue(), en->variantCount()));
+        }
+        void setDisplayValueString(std::string s) override {
+            const locus::Engine* en = engine();
+            if (!en || !en->variantCount()) return;
+            int n = en->variantCount();
+            for (int v = 0; v < n; v++) {
+                if (string::lowercase(en->variantName(v)) == string::lowercase(s)) {
+                    setValue((v + 0.5f) / n);
+                    return;
+                }
+            }
+            int k = std::atoi(s.c_str());
+            if (k >= 1 && k <= n) setValue((k - 0.5f) / n);
+        }
+    };
 
     dsp::PulseGenerator eventPulse;
     float meterL = 0.f, meterR = 0.f;
@@ -89,20 +115,20 @@ struct Locus : Module {
         configParam(P2_PARAM, 0.f, 1.f, 0.5f, "P2", "%", 0.f, 100.f);
         configParam(P3_PARAM, 0.f, 1.f, 0.5f, "P3", "%", 0.f, 100.f);
         configParam(P4_PARAM, 0.f, 1.f, 0.5f, "P4", "%", 0.f, 100.f);
-        configParam(DISTANCE_PARAM, 0.f, 1.f, 0.3f, "Distance", "%", 0.f, 100.f);
+        configParam<VariantQuantity>(VARIANT_PARAM, 0.f, 1.f, 0.f, "Variant");
         configParam(AMOUNT_ATT_PARAM, -1.f, 1.f, 0.f, "Amount CV", "%", 0.f, 100.f);
         configParam(P1_ATT_PARAM, -1.f, 1.f, 0.f, "P1 CV", "%", 0.f, 100.f);
         configParam(P2_ATT_PARAM, -1.f, 1.f, 0.f, "P2 CV", "%", 0.f, 100.f);
         configParam(P3_ATT_PARAM, -1.f, 1.f, 0.f, "P3 CV", "%", 0.f, 100.f);
         configParam(P4_ATT_PARAM, -1.f, 1.f, 0.f, "P4 CV", "%", 0.f, 100.f);
-        configParam(DISTANCE_ATT_PARAM, -1.f, 1.f, 0.f, "Distance CV", "%", 0.f, 100.f);
+        configParam(VARIANT_ATT_PARAM, -1.f, 1.f, 0.f, "Variant CV", "%", 0.f, 100.f);
         configParam<LevelQuantity>(LEVEL_PARAM, 0.f, 1.f, 0.70710678f, "Level", " dB");
         configInput(AMOUNT_INPUT, "Amount CV");
         configInput(P1_INPUT, "P1 CV");
         configInput(P2_INPUT, "P2 CV");
         configInput(P3_INPUT, "P3 CV");
         configInput(P4_INPUT, "P4 CV");
-        configInput(DISTANCE_INPUT, "Distance CV");
+        configInput(VARIANT_INPUT, "Variant CV");
         configOutput(EVENT_OUTPUT, "Event trigger");
         configOutput(OUT_L_OUTPUT, "Left (mono sum when right is unpatched)");
         configOutput(OUT_R_OUTPUT, "Right");
@@ -116,11 +142,9 @@ struct Locus : Module {
 
     void onReset(const ResetEvent& e) override {
         Module::onReset(e);
-        for (int i = 0; i < locus::kEngineCount; i++) variant[i] = 0;
         fixedSeed = false;
         quality = 1;
         width = 1.f;
-        diffuserOn = true;
     }
 
     // Applied on load and when the seed changes from the menu. A fixed seed
@@ -134,6 +158,16 @@ struct Locus : Module {
         return clamp((int)std::round(params[ENGINE_PARAM].getValue()), 0, locus::kEngineCount - 1);
     }
 
+    // VARIANT covers its whole travel whatever the engine's count: the
+    // knob's range is cut into that many equal parts.
+    static int variantAt(float v, int count) {
+        return count > 0 ? clamp((int)(v * count), 0, count - 1) : 0;
+    }
+    int variantIndex() {
+        int n = core.engines[engineIndex()]->variantCount();
+        return variantAt(control(VARIANT_PARAM, VARIANT_ATT_PARAM, VARIANT_INPUT), n);
+    }
+
     float control(int param, int att, int input) {
         float v = params[param].getValue();
         if (inputs[input].isConnected()) v += params[att].getValue() * inputs[input].getVoltage() / 10.f;
@@ -143,10 +177,9 @@ struct Locus : Module {
     void process(const ProcessArgs& args) override {
         if (reseedRequest.exchange(false)) core.reseed(seed);
         int e = engineIndex();
-        core.select(e, variant[e]);
+        core.select(e, variantIndex());
         core.quality = quality;
         core.width = width;
-        core.diffuserOn = diffuserOn;
         core.level = levelGain(params[LEVEL_PARAM].getValue());
 
         locus::Controls c;
@@ -155,7 +188,6 @@ struct Locus : Module {
         c.p[1] = control(P2_PARAM, P2_ATT_PARAM, P2_INPUT);
         c.p[2] = control(P3_PARAM, P3_ATT_PARAM, P3_INPUT);
         c.p[3] = control(P4_PARAM, P4_ATT_PARAM, P4_INPUT);
-        c.distance = control(DISTANCE_PARAM, DISTANCE_ATT_PARAM, DISTANCE_INPUT);
 
         float l, r;
         bool ev;
@@ -179,32 +211,21 @@ struct Locus : Module {
 
     json_t* dataToJson() override {
         json_t* root = json_object();
-        json_t* vs = json_array();
-        for (int i = 0; i < locus::kEngineCount; i++) json_array_append_new(vs, json_integer(variant[i]));
-        json_object_set_new(root, "variants", vs);
         json_object_set_new(root, "fixedSeed", json_boolean(fixedSeed));
         json_object_set_new(root, "seed", json_integer(seed));
         json_object_set_new(root, "quality", json_integer(quality));
         json_object_set_new(root, "width", json_real(width));
-        json_object_set_new(root, "diffuser", json_boolean(diffuserOn));
         return root;
     }
 
     void dataFromJson(json_t* root) override {
-        json_t* vs = json_object_get(root, "variants");
-        if (vs) {
-            for (int i = 0; i < locus::kEngineCount && i < (int)json_array_size(vs); i++)
-                variant[i] = (int)json_integer_value(json_array_get(vs, i));
-        }
         json_t* j;
         if ((j = json_object_get(root, "fixedSeed"))) fixedSeed = json_boolean_value(j);
         if ((j = json_object_get(root, "seed"))) seed = (uint32_t)json_integer_value(j);
         if ((j = json_object_get(root, "quality"))) quality = clamp((int)json_integer_value(j), 0, 2);
         if ((j = json_object_get(root, "width"))) width = clamp((float)json_number_value(j), 0.f, 1.f);
-        if ((j = json_object_get(root, "diffuser"))) diffuserOn = json_boolean_value(j);
         // the engine and variant are known now; start from the saved seed
-        int e = engineIndex();
-        core.select(e, variant[e]);
+        core.select(engineIndex(), variantIndex());
         core.cur = core.want;
         core.curVariant = core.wantVariant;
         applySeed();
@@ -243,7 +264,7 @@ struct LocusDisplay : TransparentWidget {
             int e = module->engineIndex();
             const locus::Engine* en = module->core.engines[e];
             top = en->name();
-            bottom = en->variantCount() ? en->variantName(clamp(module->variant[e], 0, en->variantCount() - 1)) : "";
+            bottom = en->variantCount() ? en->variantName(module->variantIndex()) : "";
         }
         nvgFontFaceId(args.vg, font->handle);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -257,7 +278,7 @@ struct LocusDisplay : TransparentWidget {
 };
 
 // The name of one knob, which changes with the engine: AMOUNT (k = 0),
-// P1-P4 (1-4), DISTANCE (5).
+// P1-P4 (1-4), VARIANT (5), which shows the variant's name.
 struct KnobLabel : TransparentWidget {
     Locus* module = nullptr;
     int k = 0;
@@ -266,11 +287,13 @@ struct KnobLabel : TransparentWidget {
         if (layer != 1) return;
         std::shared_ptr<Font> font = displayFont();
         if (!font) return;
-        static const char* fallback[6] = {"intensity", "drop", "hard", "patter", "wind", "distance"};
+        static const char* fallback[6] = {"intensity", "drop", "hard", "patter", "wind", "Leaves"};
         std::string t = fallback[k];
-        if (module && k < 5) {
+        if (module) {
             const locus::Engine* en = module->core.engines[module->engineIndex()];
-            t = k == 0 ? en->amountLabel() : en->paramLabel(k - 1);
+            if (k == 0) t = en->amountLabel();
+            else if (k < 5) t = en->paramLabel(k - 1);
+            else t = en->variantCount() ? en->variantName(module->variantIndex()) : "-";
         }
         nvgFontFaceId(args.vg, font->handle);
         nvgFontSize(args.vg, 10.f);
@@ -317,19 +340,19 @@ struct LocusWidget : ModuleWidget {
 // @elem P2_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem P3_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem P4_PARAM RoundBigBlackKnob 7.62 param "" 0.0
-// @elem DISTANCE_PARAM RoundBigBlackKnob 7.62 param "" 0.0
+// @elem VARIANT_PARAM RoundBigBlackKnob 7.62 param "" 0.0
 // @elem AMOUNT_ATT_PARAM Trimpot 3.03 param "" 0.0
 // @elem P1_ATT_PARAM Trimpot 3.03 param "" 0.0
 // @elem P2_ATT_PARAM Trimpot 3.03 param "" 0.0
 // @elem P3_ATT_PARAM Trimpot 3.03 param "" 0.0
 // @elem P4_ATT_PARAM Trimpot 3.03 param "" 0.0
-// @elem DISTANCE_ATT_PARAM Trimpot 3.03 param "" 0.0
+// @elem VARIANT_ATT_PARAM Trimpot 3.03 param "" 0.0
 // @elem AMOUNT_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem P1_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem P2_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem P3_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem P4_INPUT PJ301MPort 4.01 input "" 0.0
-// @elem DISTANCE_INPUT PJ301MPort 4.01 input "" 0.0
+// @elem VARIANT_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem LEVEL_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem EVENT_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem OUT_L_OUTPUT PJ301MPort 4.01 output "" 0.0
@@ -356,19 +379,19 @@ struct LocusWidget : ModuleWidget {
         addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 44.00f)), module, Locus::P2_PARAM));
         addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(16.50f, 79.00f)), module, Locus::P3_PARAM));
         addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 79.00f)), module, Locus::P4_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 79.00f)), module, Locus::DISTANCE_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 79.00f)), module, Locus::VARIANT_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 62.00f)), module, Locus::AMOUNT_ATT_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 62.00f)), module, Locus::P1_ATT_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 62.00f)), module, Locus::P2_ATT_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 97.00f)), module, Locus::P3_ATT_PARAM));
         addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 97.00f)), module, Locus::P4_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 97.00f)), module, Locus::DISTANCE_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 97.00f)), module, Locus::VARIANT_ATT_PARAM));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 62.00f)), module, Locus::AMOUNT_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 62.00f)), module, Locus::P1_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 62.00f)), module, Locus::P2_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 97.00f)), module, Locus::P3_INPUT));
         addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 97.00f)), module, Locus::P4_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 97.00f)), module, Locus::DISTANCE_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 97.00f)), module, Locus::VARIANT_INPUT));
         addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(14.00f, 109.00f)), module, Locus::LEVEL_PARAM));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(33.00f, 109.00f)), module, Locus::EVENT_OUTPUT));
         addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(52.00f, 109.00f)), module, Locus::OUT_L_OUTPUT));
@@ -428,11 +451,12 @@ struct LocusWidget : ModuleWidget {
         int e = m->engineIndex();
         const locus::Engine* en = m->core.engines[e];
         if (en->variantCount()) {
-            menu->addChild(createSubmenuItem("Variant", en->variantName(clamp(m->variant[e], 0, en->variantCount() - 1)), [=](Menu* sub) {
-                for (int v = 0; v < en->variantCount(); v++)
+            int n = en->variantCount();
+            menu->addChild(createSubmenuItem("Variant", en->variantName(m->variantIndex()), [=](Menu* sub) {
+                for (int v = 0; v < n; v++)
                     sub->addChild(createCheckMenuItem(en->variantName(v), "",
-                        [=]() { return m->variant[e] == v; },
-                        [=]() { m->variant[e] = v; }));
+                        [=]() { return m->variantIndex() == v; },
+                        [=]() { m->params[Locus::VARIANT_PARAM].setValue((v + 0.5f) / n); }));
             }));
         }
 
@@ -454,7 +478,6 @@ struct LocusWidget : ModuleWidget {
                     [=]() { return (int)std::round(m->width * 100.f) == w[i]; },
                     [=]() { m->width = w[i] / 100.f; }));
         }));
-        menu->addChild(createBoolPtrMenuItem("Diffuser (distance reflections)", "", &m->diffuserOn));
     }
 };
 

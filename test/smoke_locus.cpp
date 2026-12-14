@@ -4,7 +4,7 @@
 // The engines are measured by locus_probe, which needs no Rack. These are
 // the module's own checks: sound out of the box, the CV path and its
 // attenuverter, NaN at every input, the mono sum on L, the event jack, a
-// sample rate change, the engine knob and the menu's variant reaching the
+// sample rate change, the engine and variant knobs reaching the
 // core, and a saved patch with a fixed seed playing the same samples again.
 
 #include "smoke_harness.hpp"
@@ -48,7 +48,7 @@ static void testDefaults() {
     report("locus", "defaults_events", ev, ev > 0);
 }
 
-// Each engine from the knob, the variant from the menu field.
+// Each engine from its knob, its last variant from the VARIANT knob at the top.
 static void testEngines() {
     for (int e = 0; e < locus::kEngineCount; e++) {
         Locus m; long fr = 0;
@@ -56,7 +56,7 @@ static void testEngines() {
         patchOutputs(m);
         m.params[Locus::ENGINE_PARAM].setValue((float)e);
         int nv = std::max(1, m.core.engines[e]->variantCount());
-        m.variant[e] = nv - 1;
+        m.params[Locus::VARIANT_PARAM].setValue(1.f);
         run(m, fr, 0.2f);
         Stats l;
         run(m, fr, 3.f, &l);
@@ -64,6 +64,28 @@ static void testEngines() {
         snprintf(name, sizeof name, "engine_%d_heard", e);
         report("locus", name, l.rms(), m.core.cur == e && m.core.curVariant == nv - 1 && l.rms() > 0.02 && l.nans == 0);
     }
+}
+
+// VARIANT's CV: the knob at zero, +10 V through a full attenuverter picks
+// the engine's last variant, and Rain's six are spread over the travel.
+static void testVariantCv() {
+    Locus m; long fr = 0;
+    m.onSampleRateChange({SR, 1.f / SR});
+    patchOutputs(m);
+    m.params[Locus::ENGINE_PARAM].setValue(0.f);
+    m.params[Locus::VARIANT_PARAM].setValue(0.f);
+    m.params[Locus::VARIANT_ATT_PARAM].setValue(1.f);
+    m.inputs[Locus::VARIANT_INPUT].channels = 1;
+    int seen = 0, last = -1, changes = 0;
+    for (int k = 0; k <= 20; k++) {
+        m.inputs[Locus::VARIANT_INPUT].setVoltage(k * 0.5f);
+        run(m, fr, 0.1f);
+        int v = m.core.curVariant;
+        seen |= 1 << v;
+        if (v != last) changes++;
+        last = v;
+    }
+    report("locus", "variant_cv_spans", changes, seen == 0x3f && last == 5 && changes == 6);
 }
 
 // AMOUNT at zero, then full CV through a full attenuverter: louder.
@@ -93,9 +115,9 @@ static void testNan() {
     m.onSampleRateChange({SR, 1.f / SR});
     patchOutputs(m);
     const int ins[6] = {Locus::AMOUNT_INPUT, Locus::P1_INPUT, Locus::P2_INPUT, Locus::P3_INPUT,
-                        Locus::P4_INPUT, Locus::DISTANCE_INPUT};
+                        Locus::P4_INPUT, Locus::VARIANT_INPUT};
     const int atts[6] = {Locus::AMOUNT_ATT_PARAM, Locus::P1_ATT_PARAM, Locus::P2_ATT_PARAM,
-                         Locus::P3_ATT_PARAM, Locus::P4_ATT_PARAM, Locus::DISTANCE_ATT_PARAM};
+                         Locus::P3_ATT_PARAM, Locus::P4_ATT_PARAM, Locus::VARIANT_ATT_PARAM};
     Stats l;
     for (int e = 0; e < locus::kEngineCount; e++) {
         m.params[Locus::ENGINE_PARAM].setValue((float)e);
@@ -150,7 +172,7 @@ static void testFixedSeed() {
     a.onSampleRateChange({SR, 1.f / SR});
     patchOutputs(a);
     a.params[Locus::ENGINE_PARAM].setValue(3.f); // fire
-    a.variant[3] = 1;
+    a.params[Locus::VARIANT_PARAM].setValue(0.5f); // Brush, the second of three
     a.fixedSeed = true;
     a.seed = 12345;
     a.quality = 2;
@@ -162,6 +184,7 @@ static void testFixedSeed() {
         b.onSampleRateChange({SR, 1.f / SR});
         patchOutputs(b);
         b.params[Locus::ENGINE_PARAM].setValue(3.f);
+        b.params[Locus::VARIANT_PARAM].setValue(0.5f); // Rack restores params itself
         b.dataFromJson(saved);
         std::vector<float> got;
         for (int i = 0; i < 48000; i++) {
@@ -170,7 +193,7 @@ static void testFixedSeed() {
         }
         if (k == 0) {
             first = got;
-            report("locus", "json_restores", b.variant[3] + 10 * b.quality, b.variant[3] == 1 && b.quality == 2 && b.fixedSeed && b.seed == 12345);
+            report("locus", "json_restores", b.core.curVariant + 10 * b.quality, b.core.curVariant == 1 && b.quality == 2 && b.fixedSeed && b.seed == 12345);
         } else {
             long diff = 0;
             for (size_t i = 0; i < got.size(); i++) diff += got[i] != first[i];
@@ -180,4 +203,4 @@ static void testFixedSeed() {
     json_decref(saved);
 }
 
-SMOKE_MAIN(testDefaults, testEngines, testCv, testNan, testMono, testSampleRate, testFixedSeed)
+SMOKE_MAIN(testDefaults, testEngines, testVariantCv, testCv, testNan, testMono, testSampleRate, testFixedSeed)

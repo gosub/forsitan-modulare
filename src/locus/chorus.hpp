@@ -39,7 +39,7 @@ struct Chorus : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {5.f, 2.4f, 1.f, 4.6f};
+        static const float t[4] = {2.81f, 1.43f, 0.555f, 2.58f};
         return t[variant];
     }
     enum { FIELD, TREE, GRASS, CICADA };

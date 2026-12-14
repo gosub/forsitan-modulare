@@ -37,7 +37,7 @@ struct Water : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {4.f, 5.f, 0.7f};
+        static const float t[3] = {2.79f, 3.22f, 0.38f};
         return t[variant];
     }
 

@@ -1,5 +1,5 @@
 // locus - the core: every engine preallocated, the switch between them,
-// control-rate smoothing, the diffuser and the output stage. Rack-free; the
+// control-rate smoothing and the output stage. Rack-free; the
 // module and the probe both drive this.
 #pragma once
 
@@ -12,7 +12,6 @@ struct Core {
     Rng rng;
     Space space;
     Context ctx;
-    Diffuser diffuser;
     Bus bus;
     DcBlock dcL, dcR;
     Engine* engines[kEngineCount];
@@ -26,7 +25,7 @@ struct Core {
     float shown = 1.f;
     bool jump = true; // the smoothers take the next controls as they are
 
-    Smooth sm[6];       // amount, p1-p4, distance at control rate
+    Smooth sm[5];       // amount, p1-p4 at control rate
     float outL[kBlock], outR[kBlock];
     uint8_t outEvent[kBlock];
     int pos = kBlock;
@@ -34,7 +33,6 @@ struct Core {
     float sr = 48000.f;
     float level = 1.f;       // linear, set by the module
     float width = 1.f;       // 0..1
-    bool diffuserOn = true;
     int quality = 1;         // 0 Eco, 1 Normal, 2 High
 
     Core() {
@@ -53,8 +51,7 @@ struct Core {
         ctx.sr = s;
         dcL.setSampleRate(s);
         dcR.setSampleRate(s);
-        for (int i = 0; i < 6; i++) sm[i].setTime(s / kBlock, 0.03f);
-        diffuser.init(s, rng);
+        for (int i = 0; i < 5; i++) sm[i].setTime(s / kBlock, 0.03f);
         engines[cur]->reset(ctx, curVariant);
         fadeStep = 1.f / (0.025f * s / kBlock);
     }
@@ -62,7 +59,6 @@ struct Core {
     // Same seed, same output: reseeds and restarts the engine.
     void reseed(uint64_t seed) {
         rng.seed(seed);
-        diffuser.init(sr, rng);
         engines[cur]->reset(ctx, curVariant);
         dcL = DcBlock(); dcR = DcBlock();
         dcL.setSampleRate(sr); dcR.setSampleRate(sr);
@@ -100,14 +96,11 @@ struct Core {
         if (jump) {
             sm[0].jump(raw.amount);
             for (int i = 0; i < 4; i++) sm[1 + i].jump(raw.p[i]);
-            sm[5].jump(raw.distance);
             jump = false;
         }
         Controls c;
         c.amount = sm[0].step(raw.amount);
         for (int i = 0; i < 4; i++) c.p[i] = sm[1 + i].step(raw.p[i]);
-        c.distance = sm[5].step(raw.distance);
-        space.setDistance(c.distance);
 
         bus.clear();
         Engine* e = engines[cur];
@@ -121,11 +114,6 @@ struct Core {
         for (int i = 0; i < kBlock; i++) {
             float g = f0 + (f1 - f0) * (i + 1) / kBlock;
             float l = bus.l[i] * t, r = bus.r[i] * t;
-            if (diffuserOn) {
-                float dl, dr;
-                diffuser.step(bus.send[i] * t, dl, dr);
-                l += dl; r += dr;
-            }
             l *= g; r *= g;
             // width in M/S
             float m = 0.5f * (l + r), s = 0.5f * (l - r) * width;

@@ -5,11 +5,11 @@
 
 namespace locus {
 
-// The six knobs after CV, 0..1 each.
+// The five continuous knobs after CV, 0..1 each. (VARIANT is a choice,
+// handed to the core by select().)
 struct Controls {
     float amount = 0.5f;  // AMOUNT, the engine's main quantity
     float p[4] = {0.5f, 0.5f, 0.5f, 0.5f}; // P1-P4, engine specific
-    float distance = 0.3f; // DISTANCE, mostly consumed by the Space
 };
 
 struct Context {

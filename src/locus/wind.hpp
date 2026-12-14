@@ -30,7 +30,7 @@ struct Wind : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {1.25f, 1.2f, 1.25f, 1.75f};
+        static const float t[4] = {0.66f, 0.66f, 0.673f, 0.946f};
         return t[variant];
     }
 
