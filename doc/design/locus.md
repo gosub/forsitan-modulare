@@ -1,7 +1,10 @@
 # locus - design doc
 
-Status: design v0.2, 2026-12-14. Nothing built yet. Translated and revised
-from the user's Italian draft ("Genius Loci", same date).
+Status: design v0.2, 2026-12-14; phases 0 and 1 built the same day on
+branch `locus` (the core in `src/locus/`, Rain, Water, Wind, Fire, Chorus),
+audition pending. `doc/locus.md` is the manual; where the build departs
+from this doc, the section "As built" at the end says how. Translated and
+revised from the user's Italian draft ("Genius Loci", same date).
 
 locus generates environmental sound procedurally: a field recording in a
 box, with no samples and no loops. One module, a selectable engine, two
@@ -404,6 +407,30 @@ Settled 2026-12-14: four specific parameters, not six; the internal
 diffuser (early reflections, no tail, switchable); ITD on the emitters and
 the precedence effect in the diffuser's early reflections; the six European
 species; Snd's licence is compatible.
+
+## As built (phases 0 and 1)
+
+- **The switch is a dip, not a crossfade.** On an engine or variant change
+  the engine fades out over 25 ms, is reset, and fades in over 25 ms. One
+  engine runs at a time, so the CPU stays flat; for ambiences the dip is
+  not heard as one.
+- **Doppler is not there yet.** Nothing in phase 1 moves; the spatialiser
+  gets it with phase 3 (Buzz, Traffic, Train, Aircraft).
+- **The diffuser** is six early-reflection taps per channel between 2 and
+  30 ms, three allpasses per channel and a lowpass at 7 kHz; no separate
+  ground reflection.
+- **Distance** maps 0..1 onto 2..200 m; level (3/r)^0.6, unity at 3 m and
+  -21 dB at 200 m; air lowpass 20000 / (1 + r/35) Hz; diffuse share
+  r / (r + 20).
+- **Output calibration**: each engine and variant carries a trim to about
+  0.5 V RMS at the default knobs (`Engine::trim()`), measured with
+  `locus_probe wav`. Rain's surfaces are peakier and sit lower, so their
+  peaks stay under about 6 V.
+- **Rain's hard knob** is 0 soft, 0.5 ordinary rain, 1 hail, so every
+  knob's default of 0.5 is an ordinary setting.
+- **Determinism** holds after any history: `locus_probe measure` plays a
+  second of a different engine before each seeded run, which is what found
+  the state that resets forgot.
 
 ## References
 

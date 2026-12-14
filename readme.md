@@ -57,6 +57,7 @@ A collection of VCV Rack modules.
 | [fides](doc/fides.md) | Physically modelled piano: 88 keys as string states, a simulated hammer, dampers, the pedal with sympathetic resonance, a soundboard; no samples |
 | [lusor](doc/lusor.md) | A generative pianist: it writes phrases for two hands in sixteen styles, from chorale to blues and from toccata to ambient drift, and plays them in eleven manners with timing, loudness and pedal as polyphonic pitch, gate and velocity for a piano or any other voice; you steer how it plays (density, energy, rubato, register, key), not which notes |
 | [farrago](doc/farrago.md) | A hodgepodge of strange effects behind one set of knobs: wavecycle surgery after Wishart and CDP (repeat, omit, reverse, shuffle, reshape, fold into itself, bounce, hover as an oscillator), the wrong header after SoundHack (a sound encoded in one format and read as another), grains stacking at chord notes, the stereo pair as a point turned and folded, a delay read where the signal says, a loop found by listening for repeats, copies sliding in pitch packet by packet, spectral processes after CDP and SoundHack (accumulation, folding, arpeggios, self-similarity, learned filters, sieves, blur, stretching, bands rung in changes like church bells); MIX keeps dry and wet aligned whatever the engine's latency |
+| [locus](doc/locus.md) | A field recording in a box: rain on six surfaces, running water, pouring and boiling, wind in wires and cracks, fire and crickets, synthesised after Farnell's *Designing Sound* and placed at a distance with level, air, an interaural delay and early reflections; one layer per instance, a scene from several |
 
 ## Tools
 
@@ -134,6 +135,7 @@ Being Italian, giving the modules English names felt off, but Italian names woul
 | **fides** | the strings of a lyre, and trust - a piano made of its strings |
 | **lusor** | a player, one who plays, at a game or on an instrument - it plays the piano, you say how |
 | **farrago** | mixed fodder, a mash of grains for cattle; Juvenal calls his book of satires "nostri farrago libelli" - a hodgepodge of processes |
+| **locus** | a place - as in *genius loci*, the spirit of a place; it makes the sound of one |
 
 ## Author
 
