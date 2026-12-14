@@ -11,7 +11,7 @@ SMOKE_MODULES = draen rete ululo tabes lustro bulla perge vorax textor imber syl
                 guttur vespae quadrare vestigia antrum caligo raucus tundo \
                 cartilago scrupea viginti gradus materiae aether vates artifex \
                 radix olim nodi rubigo spira venefica libella \
-                cumuli medulla fides lusor farrago
+                cumuli medulla fides lusor farrago locus
 SMOKE_BINS = $(addprefix smoke_,$(SMOKE_MODULES))
 
 # Cross-module harnesses, run by `check` alongside the per-module ones.
@@ -225,6 +225,8 @@ smoke_fides: $(wildcard ../src/fides/*.hpp)
 
 smoke_lusor: $(wildcard ../src/lusor/*.hpp)
 smoke_farrago: $(wildcard ../src/farrago/*.hpp)
+
+smoke_locus: $(wildcard ../src/locus/*.hpp)
 
 # Not one module's harness: it exercises both users of src/imber/.
 smoke_oom: smoke_oom.cpp smoke_harness.hpp ../src/imber.cpp ../src/sylla.cpp \
