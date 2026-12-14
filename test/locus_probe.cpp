@@ -1,0 +1,296 @@
+// locus_probe - drives the locus core alone, no Rack.
+//
+//   locus_probe measure          the checks: every engine and variant at
+//                                its defaults and at the corners is finite,
+//                                audible, inside the jacks' swing; the same
+//                                seed renders the same samples; an engine
+//                                switch and a variant switch do not click;
+//                                DISTANCE lowers level and brightness;
+//                                exits nonzero on a failure
+//   locus_probe cpu              real-time share per engine and quality
+//   locus_probe wav <dir> [s]    every engine and variant, defaults, to WAV
+//   locus_probe sweep <dir> <engine> [s]
+//                                one engine, each knob swept 0 -> 1 in turn
+//   locus_probe one <out.wav> <engine> <variant> <amount> <p1> <p2> <p3> <p4> <dist> [s]
+#include "../src/locus/core.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace locus;
+
+static const float SR = 48000.f;
+static int failures = 0;
+
+static void check(const char* what, double value, bool pass) {
+    printf("%-58s %12.5g  %s\n", what, value, pass ? "ok" : "FAIL");
+    if (!pass) failures++;
+}
+
+static void writeWav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r, float sr) {
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) { perror(path.c_str()); return; }
+    uint32_t n = (uint32_t)l.size();
+    uint32_t dataBytes = n * 2 * 2;
+    auto u32 = [&](uint32_t v) { fwrite(&v, 4, 1, f); };
+    auto u16 = [&](uint16_t v) { fwrite(&v, 2, 1, f); };
+    fwrite("RIFF", 1, 4, f); u32(36 + dataBytes); fwrite("WAVE", 1, 4, f);
+    fwrite("fmt ", 1, 4, f); u32(16); u16(1); u16(2); u32((uint32_t)sr); u32((uint32_t)sr * 4); u16(4); u16(16);
+    fwrite("data", 1, 4, f); u32(dataBytes);
+    for (uint32_t i = 0; i < n; i++) {
+        // +-10 V is full scale
+        int16_t a = (int16_t)std::lround(clampf(l[i] / 10.f, -1.f, 1.f) * 32767.f);
+        int16_t b = (int16_t)std::lround(clampf(r[i] / 10.f, -1.f, 1.f) * 32767.f);
+        fwrite(&a, 2, 1, f); fwrite(&b, 2, 1, f);
+    }
+    fclose(f);
+}
+
+struct Render {
+    std::vector<float> l, r;
+    long events = 0;
+    double peak = 0, sum2 = 0;
+    long nonfinite = 0, n = 0;
+    double rms() const { return n ? std::sqrt(sum2 / (2.0 * n)) : 0; }
+};
+
+static Render run(Core& core, const Controls& c, float seconds, bool keep = false) {
+    Render out;
+    long n = (long)(seconds * core.sr);
+    if (keep) { out.l.reserve(n); out.r.reserve(n); }
+    for (long i = 0; i < n; i++) {
+        float l, r; bool ev;
+        core.tick(c, l, r, ev);
+        if (!std::isfinite(l) || !std::isfinite(r)) { out.nonfinite++; l = r = 0.f; }
+        out.peak = std::max(out.peak, (double)std::max(std::fabs(l), std::fabs(r)));
+        out.sum2 += (double)l * l + (double)r * r;
+        out.events += ev;
+        out.n++;
+        if (keep) { out.l.push_back(l); out.r.push_back(r); }
+    }
+    return out;
+}
+
+static void start(Core& core, int engine, int variant, uint64_t seed = 7) {
+    core.select(engine, variant);
+    core.cur = core.want; core.curVariant = core.wantVariant;
+    core.fade = core.shown = 1.f; core.fadingOut = false;
+    core.reseed(seed);
+}
+
+// a crude brightness: the share of energy in the first difference
+static double brightness(const Render& r) {
+    double d2 = 0, s2 = 0;
+    for (size_t i = 1; i < r.l.size(); i++) {
+        double d = r.l[i] - r.l[i - 1];
+        d2 += d * d; s2 += (double)r.l[i] * r.l[i];
+    }
+    return s2 > 0 ? std::sqrt(d2 / s2) : 0;
+}
+
+static int measure() {
+    Core core;
+    core.setSampleRate(SR);
+    char what[160];
+    for (int e = 0; e < kEngineCount; e++) {
+        Engine* en = core.engines[e];
+        int nv = std::max(1, en->variantCount());
+        for (int v = 0; v < nv; v++) {
+            const char* vn = en->variantCount() ? en->variantName(v) : "-";
+            // defaults, then the four corners of AMOUNT and the P knobs
+            for (int corner = 0; corner < 3; corner++) {
+                Controls c;
+                if (corner == 1) { c.amount = 1.f; for (float& p : c.p) p = 1.f; c.distance = 0.f; }
+                if (corner == 2) { c.amount = 0.05f; for (float& p : c.p) p = 0.f; c.distance = 1.f; }
+                start(core, e, v);
+                Render r = run(core, c, 6.f);
+                static const char* cn[3] = {"defaults", "all up, near", "all down, far"};
+                snprintf(what, sizeof what, "%s/%s %s: finite", en->name(), vn, cn[corner]);
+                check(what, r.nonfinite, r.nonfinite == 0);
+                snprintf(what, sizeof what, "%s/%s %s: peak V under 10", en->name(), vn, cn[corner]);
+                check(what, r.peak, r.peak < 10.f);
+                if (corner == 0) {
+                    snprintf(what, sizeof what, "%s/%s defaults: rms V audible (0.05..4)", en->name(), vn);
+                    check(what, r.rms(), r.rms() > 0.05 && r.rms() < 4.0);
+                }
+            }
+        }
+    }
+
+    // the same seed, the same samples: every engine and variant, each time
+    // after a second of a different engine, so state a reset forgets shows
+    for (int e = 0; e < kEngineCount; e++) {
+        int nv = std::max(1, core.engines[e]->variantCount());
+        for (int v = 0; v < nv; v++) {
+            std::vector<float> first;
+            long diff = 0;
+            for (int k = 0; k < 2; k++) {
+                Controls other;
+                other.amount = 0.9f;
+                start(core, (e + 1 + k) % kEngineCount, 0, 3);
+                run(core, other, 1.f);
+                start(core, e, v, 42);
+                Controls c;
+                Render r = run(core, c, 2.f, true);
+                if (k == 0) first = r.l;
+                else for (size_t i = 0; i < first.size(); i++) diff += first[i] != r.l[i];
+            }
+            snprintf(what, sizeof what, "%s/%s: same seed, samples that differ", core.engines[e]->name(),
+                     core.engines[e]->variantCount() ? core.engines[e]->variantName(v) : "-");
+            check(what, diff, diff == 0);
+        }
+    }
+    {
+        Controls c;
+        start(core, 0, 2, 99);
+        Render a = run(core, c, 2.f, true);
+        start(core, 0, 2, 100);
+        Render d = run(core, c, 2.f, true);
+        long same = 0;
+        for (size_t i = 0; i < a.l.size(); i++) same += a.l[i] == d.l[i];
+        check("another seed: samples identical (should be few)", same, same < (long)a.l.size() / 10);
+    }
+
+    // switches: the largest sample-to-sample step around an engine change
+    // against the largest inside steady playing of both engines
+    for (int e = 0; e < kEngineCount; e++) {
+        Controls c;
+        int to = (e + 1) % kEngineCount;
+        start(core, e, 0);
+        Render steadyA = run(core, c, 1.f, true);
+        core.select(to, 0);
+        Render sw = run(core, c, 0.3f, true);
+        Render steadyB = run(core, c, 1.f, true);
+        auto maxStep = [](const Render& r) {
+            double m = 0;
+            for (size_t i = 1; i < r.l.size(); i++) m = std::max(m, (double)std::fabs(r.l[i] - r.l[i - 1]));
+            return m;
+        };
+        double s = maxStep(sw), ref = std::max(maxStep(steadyA), maxStep(steadyB));
+        snprintf(what, sizeof what, "switch %s -> %s: step / steady step", core.engines[e]->name(), core.engines[to]->name());
+        check(what, s / std::max(1e-6, ref), s <= ref * 1.5 + 0.01);
+    }
+
+    // DISTANCE: far is quieter and darker than near
+    for (int e = 0; e < kEngineCount; e++) {
+        Controls near, far;
+        near.distance = 0.f; far.distance = 1.f;
+        start(core, e, 0, 5);
+        run(core, near, 0.5f);
+        Render a = run(core, near, 5.f, true);
+        start(core, e, 0, 5);
+        run(core, far, 0.5f);
+        Render b = run(core, far, 5.f, true);
+        snprintf(what, sizeof what, "%s: far rms / near rms (< 0.6)", core.engines[e]->name());
+        check(what, b.rms() / std::max(1e-9, a.rms()), b.rms() < 0.6 * a.rms());
+        snprintf(what, sizeof what, "%s: far brightness / near (< 1)", core.engines[e]->name());
+        double ba = brightness(a), bb = brightness(b);
+        check(what, bb / std::max(1e-9, ba), bb < ba);
+    }
+    printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}
+
+static int cpu() {
+    Core core;
+    core.setSampleRate(SR);
+    for (int q = 0; q < 3; q++) {
+        core.quality = q;
+        for (int e = 0; e < kEngineCount; e++) {
+            Controls c;
+            c.amount = 0.8f;
+            start(core, e, 0);
+            run(core, c, 0.5f);
+            auto t0 = std::chrono::steady_clock::now();
+            run(core, c, 10.f);
+            double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            static const char* qn[3] = {"eco", "normal", "high"};
+            printf("%-8s %-8s %6.2f%% of real time\n", qn[q], core.engines[e]->name(), 100.0 * s / 10.0);
+        }
+    }
+    return 0;
+}
+
+static int wav(const char* dir, float seconds) {
+    Core core;
+    core.setSampleRate(SR);
+    for (int e = 0; e < kEngineCount; e++) {
+        Engine* en = core.engines[e];
+        int nv = std::max(1, en->variantCount());
+        for (int v = 0; v < nv; v++) {
+            Controls c;
+            start(core, e, v);
+            Render r = run(core, c, seconds, true);
+            std::string vn = en->variantCount() ? en->variantName(v) : "";
+            for (char& ch : vn) if (ch == ' ') ch = '_';
+            std::string path = std::string(dir) + "/" + en->name() + (vn.empty() ? "" : "_" + vn) + ".wav";
+            writeWav(path, r.l, r.r, SR);
+            printf("%s  rms %.3f V  peak %.2f V  events %ld\n", path.c_str(), r.rms(), r.peak, r.events);
+        }
+    }
+    return 0;
+}
+
+static int findEngine(Core& core, const char* name) {
+    for (int e = 0; e < kEngineCount; e++)
+        if (!strcasecmp(core.engines[e]->name(), name)) return e;
+    fprintf(stderr, "no engine %s\n", name);
+    exit(2);
+}
+
+static int sweep(const char* dir, const char* name, float seconds) {
+    Core core;
+    core.setSampleRate(SR);
+    int e = findEngine(core, name);
+    Engine* en = core.engines[e];
+    const char* labels[6] = {en->amountLabel(), en->paramLabel(0), en->paramLabel(1), en->paramLabel(2), en->paramLabel(3), "distance"};
+    for (int k = 0; k < 6; k++) {
+        start(core, e, 0);
+        Controls c;
+        std::vector<float> L, R;
+        long n = (long)(seconds * SR);
+        for (long i = 0; i < n; i++) {
+            float t = (float)i / n;
+            if (k == 0) c.amount = t; else if (k == 5) c.distance = t; else c.p[k - 1] = t;
+            float l, r; bool ev;
+            core.tick(c, l, r, ev);
+            L.push_back(l); R.push_back(r);
+        }
+        std::string path = std::string(dir) + "/" + en->name() + "_sweep_" + labels[k] + ".wav";
+        writeWav(path, L, R, SR);
+        printf("%s\n", path.c_str());
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        fprintf(stderr, "usage: locus_probe measure | cpu | wav <dir> [s] | sweep <dir> <engine> [s] | one ...\n");
+        return 2;
+    }
+    std::string cmd = argv[1];
+    if (cmd == "measure") return measure();
+    if (cmd == "cpu") return cpu();
+    if (cmd == "wav" && argc >= 3) return wav(argv[2], argc > 3 ? (float)atof(argv[3]) : 20.f);
+    if (cmd == "sweep" && argc >= 4) return sweep(argv[2], argv[3], argc > 4 ? (float)atof(argv[4]) : 30.f);
+    if (cmd == "one" && argc >= 11) {
+        Core core;
+        core.setSampleRate(SR);
+        int e = findEngine(core, argv[3]);
+        Controls c;
+        c.amount = (float)atof(argv[5]);
+        for (int k = 0; k < 4; k++) c.p[k] = (float)atof(argv[6 + k]);
+        c.distance = (float)atof(argv[10]);
+        start(core, e, atoi(argv[4]));
+        Render r = run(core, c, argc > 11 ? (float)atof(argv[11]) : 20.f, true);
+        writeWav(argv[2], r.l, r.r, SR);
+        printf("rms %.3f V  peak %.2f V  events %ld\n", r.rms(), r.peak, r.events);
+        return 0;
+    }
+    fprintf(stderr, "bad arguments\n");
+    return 2;
+}

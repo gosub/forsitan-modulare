@@ -27,7 +27,7 @@ all: draen_sweep perge_render guttur_probe vespae_probe antrum_probe \
      scrupea_probe viginti_probe materiae_probe materiae_presets materiae_random \
      aether_probe vates_probe artifex_probe radix_probe olim_probe nodi_probe \
      rubigo_probe spira_probe venefica_probe medulla_probe fides_probe \
-     lusor_probe farrago_probe $(SMOKE_BINS) $(CROSS_BINS)
+     lusor_probe farrago_probe locus_probe $(SMOKE_BINS) $(CROSS_BINS)
 
 # Every one of the 150 programs at the defaults: level, DC, centroid, CV OUT
 # and the nearest other program, flagging silent and duplicate ones. It drives
@@ -83,6 +83,14 @@ lusor_probe: lusor_probe.cpp $(wildcard ../src/lusor/*.hpp)
 farrago_probe: farrago_probe.cpp $(wildcard ../src/farrago/*.hpp)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
+# The field-recording engines: `measure` checks every engine and variant at
+# its defaults and corners (finite, audible, inside the swing), the same seed
+# giving the same samples after any history, engine switches without a
+# click, and DISTANCE lowering level and brightness; `cpu` per engine and
+# quality; `wav <dir>`, `sweep <dir> <engine>` and `one ...` to listen.
+# Drives the headers alone; `measure` exits nonzero on a failed check.
+locus_probe: locus_probe.cpp $(wildcard ../src/locus/*.hpp)
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 # One circle's laps (each SPIRAL times the last, the converging one ending at
 # the sum of its laps, TAPE's speed), FADE per first-lap length, the #22
 # click measure over every lap mode, HOLD's loop, RATE and REACH, a fuzz, and
@@ -285,6 +293,6 @@ clean:
 	      caligo_probe raucus_probe tundo_probe cartilago_probe \
 	      textor_probe scrupea_probe viginti_probe aether_probe nodi_probe \
 	      rubigo_probe spira_probe venefica_probe medulla_probe \
-	      lusor_probe $(SMOKE_BINS) $(CROSS_BINS)
+	      lusor_probe locus_probe $(SMOKE_BINS) $(CROSS_BINS)
 
 .PHONY: all check clean
