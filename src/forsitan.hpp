@@ -55,3 +55,4 @@ extern Model* modelMedulla;
 extern Model* modelFides;
 extern Model* modelLusor;
 extern Model* modelFarrago;
+extern Model* modelLocus;

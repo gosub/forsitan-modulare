@@ -533,6 +533,17 @@
         "Distortion",
         "Granular"
       ]
+    },
+    {
+      "slug": "locus",
+      "name": "locus",
+      "description": "A field recording in a box: rain, water, wind, fire and insects, synthesised, placed at a distance.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/locus.md",
+      "tags": [
+        "Noise",
+        "Random",
+        "Physical modeling"
+      ]
     }
   ]
 }
