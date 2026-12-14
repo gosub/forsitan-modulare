@@ -1,12 +1,12 @@
 # locus - design doc
 
-Status: design v0.1, 2026-12-14. Nothing built yet. Translated and revised
+Status: design v0.2, 2026-12-14. Nothing built yet. Translated and revised
 from the user's Italian draft ("Genius Loci", same date).
 
 locus generates environmental sound procedurally: a field recording in a
 box, with no samples and no loops. One module, a selectable engine, two
-shared controls (AMOUNT and DISTANCE) plus six engine-specific ones, a stereo
-output. Complex scenes come from several instances in the same patch.
+shared controls (AMOUNT and DISTANCE) plus four engine-specific ones, a
+stereo output. Complex scenes come from several instances in the same patch.
 
 ## Goals and decisions
 
@@ -75,7 +75,7 @@ from the text and diagrams.
 
 ## The module's interface
 
-The panel has an engine selector, eight knobs each with CV input and
+The panel has an engine selector, six knobs each with CV input and
 attenuverter, a display and a stereo output. The width is whatever it takes:
 it is not squeezed at the cost of legibility.
 
@@ -85,15 +85,15 @@ it is not squeezed at the cost of legibility.
 | --- | --- | --- |
 | Engine | encoder or stepped knob | Steps through the engines in family order; the change crossfades over about 50 ms, no click |
 | AMOUNT | knob 0-1 | The engine's main quantity: intensity, density, number of individuals |
-| P1-P6 | knobs 0-1 | Meaning depends on the engine; the name and unit in the tooltip (ParamQuantity) change with the engine |
+| P1-P4 | knobs 0-1 | Meaning depends on the engine; the name and unit in the tooltip (ParamQuantity) change with the engine |
 | DISTANCE | knob 0-1 | Shared by every engine, see Spatialiser |
-| CV x8 | inputs ±5 V | Added to the knob through a dedicated attenuverter |
+| CV x6 | inputs ±5 V | Added to the knob through a dedicated attenuverter |
 | Level | knob | Output level, before the soft limiter |
-| Display | text widget | Engine name, variant, the six short labels of P1-P6 |
+| Display | text widget | Engine name, variant, the short labels of AMOUNT and P1-P4 |
 | Out L / Out R | audio outputs | ±5 V nominal; with only L patched, L carries the mono sum |
 | Event | trigger output | 1 ms pulse on every discrete event: a call, a drop, a passing car |
 
-The panel's own labels are baked paths, so P1-P6 carry generic labels on the
+The panel's own labels are baked paths, so P1-P4 carry generic labels on the
 panel; the display shows the engine's names beside them. Changing the
 ParamQuantity labels on an engine change is all the tooltips need.
 
@@ -101,8 +101,11 @@ ParamQuantity labels on an engine change is all the tooltips need.
 
 - **AMOUNT is always the main quantity** of the engine.
 - **DISTANCE is always distance**, so instances mix coherently.
-- P1-P6 are specific to the engine. Every parameter maps through a
+- P1-P4 are specific to the engine. Every parameter maps through a
   perceptual curve, not a linear one, documented in the code.
+- Four is a ceiling, not a quota. An engine that has only two things worth
+  turning uses two, and the other knobs show `-`. A knob that does nothing
+  audible is worse than a missing one.
 - Discrete choices (species, surface, vehicle type) live in the context menu
   as **Variant**. Where a continuous morph between variants makes sense, it
   goes on a knob instead.
@@ -115,11 +118,12 @@ ParamQuantity labels on an engine change is all the tooltips need.
   sounds the same every time it is opened.
 - Quality: Eco, Normal, High. Caps the number of active voices and emitters.
 - Stereo width: 0-100%.
+- Diffuser: on (default) or off.
 
 ### Persistence
 
 The patch JSON stores engine, variant, seed mode and value, quality and
-width. No audio buffers.
+width, diffuser. No audio buffers.
 
 ## DSP architecture
 
@@ -152,61 +156,87 @@ continuous bed.
   the same fractional delay line. DISTANCE shifts the distance distribution
   of every emitter, and with it how sharp the image is: near emitters are
   placed precisely, far ones blur into the diffuse part.
+- **Diffuser.** One per instance, fed by every emitter through a send that
+  grows with its distance. A ground reflection and a few early reflections
+  (a tapped delay, 1-30 ms: the precedence effect, so the direct sound keeps
+  the position and the reflections only add space), into a short allpass
+  diffusion. No tail: it decays within about 300 ms. See "Why an internal
+  diffuser".
 - **Continuous bed.** Non-event layers, decorrelated in stereo with two
   independent sources or an allpass network.
 - **Output.** Sum, width in M/S, Level, DC blocker, soft limiter.
 
+### Why an internal diffuser
+
+Without one, DISTANCE can only make a source quieter and darker, and that
+reads as a lowpass, not as far away. The ear judges distance mostly from the
+ratio of direct to reflected sound and from the gap between them (Farnell
+chapter 5, outdoor acoustics, and chapter 6, distance). Those cues have to
+be per emitter and follow DISTANCE, so an external reverb after the module
+cannot supply them: it receives the scene already mixed.
+
+The diffuser makes space, not a room. Outdoors there is ground and little
+else, so the reflections are few and the tail short; for a hall or a cave,
+antrum or caligo go after the module, and they sit better on a signal that
+already has its distance cues. A context-menu switch turns the diffuser off
+for whoever wants their own reverb to do all of it, and then DISTANCE is
+level and filter alone.
+
+One diffuser per instance rather than per emitter keeps the cost flat: the
+emitters cost a send each.
+
 ## Engine catalogue
 
 20 engines in five families. Parameter names are provisional: they get
-validated by listening to each engine's prototype. Every engine also has
-AMOUNT (named in the table) and DISTANCE. Chapter numbers are Farnell's
+validated by listening to each engine's prototype, and an engine may drop
+the ones that do nothing. Every engine also has AMOUNT (named in the table)
+and DISTANCE. Chapter numbers are Farnell's
 practicals.
 
 ### Fluids
 
-| Engine | AMOUNT | P1-P6 | Variant | Basis |
+| Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
-| Rain | Intensity | Drop size, Hardness (water to hail), Patter (near impacts vs bed), Wind, Surface tone, Drip | Leaves, Metal roof, Asphalt, Glass, Puddles, Tent | Farnell 38; PhISEM particles, van den Doel bubbles |
-| Water | Flow (drops to cascade) | Turbulence, Bubble size, Splash, Width, Depth, Gurgle | Stream, Pour, Boiling | Farnell 35, 36, 37; van den Doel |
-| Surf | Swell | Period, Break, Foam, Undertow, Shingle, Spread | Sand, Pebbles, Rocks | Periodic wave envelopes over noise (Farnell 41 methods) + particles for the backwash (Farnell 38) |
+| Rain | Intensity | Drop size, Hardness (water to hail), Patter (near impacts vs bed), Wind | Leaves, Metal roof, Asphalt, Glass, Puddles, Tent | Farnell 38; PhISEM particles, van den Doel bubbles |
+| Water | Flow (drops to cascade) | Turbulence, Bubble size, Splash, Width | Stream, Pour, Boiling | Farnell 35, 36, 37; van den Doel |
+| Surf | Swell | Period, Break, Foam, Undertow | Sand, Pebbles, Rocks | Periodic wave envelopes over noise (Farnell 41 methods) + particles for the backwash (Farnell 38) |
 
 ### Air and fire
 
-| Engine | AMOUNT | P1-P6 | Variant | Basis |
+| Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
-| Wind | Speed | Gustiness, Turbulence, Whistle, Obstacle size, Howl, Squall | Open, Wires, Cracks, Building edges | Farnell 41; Selfridge's aeolian, cavity and edge tones for detail |
-| Foliage | Wind | Density, Leaf size, Dryness, Gust coupling, Stiffness, Spread | Leaves, Grass, Pines, Dry leaves on the ground | A crackle texture (Farnell 34) driven by an internal wind (Farnell 41) |
-| Fire | Size | Crackle, Pop, Hiss, Roar, Flicker, Embers | Wood, Brush, Fireplace | Farnell 34 |
-| Thunder | Rate | Intensity, Rumble length, Crack, Echo, Roll, Ground | none | Farnell 40; Reiss and Fineberg for the signal-based variants |
+| Wind | Speed | Gustiness, Turbulence, Whistle, Obstacle size | Open, Wires, Cracks, Building edges | Farnell 41; Selfridge's aeolian, cavity and edge tones for detail |
+| Foliage | Wind | Density, Leaf size, Dryness, Gust coupling | Leaves, Grass, Pines, Dry leaves on the ground | A crackle texture (Farnell 34) driven by an internal wind (Farnell 41) |
+| Fire | Size | Crackle, Pop, Hiss, Roar | Wood, Brush, Fireplace | Farnell 34 |
+| Thunder | Rate | Intensity, Rumble length, Crack, Echo | none | Farnell 40; Reiss and Fineberg for the signal-based variants |
 
 ### Structures
 
-| Engine | AMOUNT | P1-P6 | Variant | Basis |
+| Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
-| Creak | Activity | Tension, Size, Material (wood to metal), Damping, Groan, Ratchet | Floor, Door, Hull, Rope, Steel beam, Ice | Farnell 32; SDT friction as a reference only |
+| Creak | Activity | Tension, Size, Material (wood to metal), Damping | Floor, Door, Hull, Rope, Steel beam, Ice | Farnell 32; SDT friction as a reference only |
 
 ### Animals
 
-| Engine | AMOUNT | P1-P6 | Variant | Basis |
+| Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
-| Birds | Count | Activity, Diversity, Size spread, Response, Song length, Spread | Single species + Mix | Farnell 51; frequency and amplitude envelopes on sinusoids (CLM), see Birds |
-| Chorus | Count | Temperature, Sync, Pitch, Pulse shape, Chirp, Spread | Field cricket, Tree cricket, Grasshopper, Cicada | Farnell 50; pulse trains, Sync with coupled oscillators (Kuramoto); Temperature moves rate and pitch together (Dolbear's law) |
-| Buzz | Count | Wingbeat, Erratic, Fly-by, Texture, Hover, Landing | Mosquito, Fly, Bee, Swarm | Farnell 50; wingbeat oscillator + trajectories in the spatialiser |
-| Frogs | Count | Activity, Sync, Pitch, Response, Call length, Spread | Species from animals.scm | animals.scm models (CLM) |
+| Birds | Count | Activity, Diversity, Size spread, Response | Single species + Mix | Farnell 51; frequency and amplitude envelopes on sinusoids (CLM), see Birds |
+| Chorus | Count | Temperature, Sync, Pitch, Pulse shape | Field cricket, Tree cricket, Grasshopper, Cicada | Farnell 50; pulse trains, Sync with coupled oscillators (Kuramoto); Temperature moves rate and pitch together (Dolbear's law) |
+| Buzz | Count | Wingbeat, Erratic, Fly-by, Texture | Mosquito, Fly, Bee, Swarm | Farnell 50; wingbeat oscillator + trajectories in the spatialiser |
+| Frogs | Count | Activity, Sync, Pitch, Response | Species from animals.scm | animals.scm models (CLM) |
 
 ### City and machines
 
-| Engine | AMOUNT | P1-P6 | Variant | Basis |
+| Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
-| Traffic | Density | Speed, Mix (cars to trucks and motorbikes), Wet road, Lanes, Tyres, Flow (free to stop-and-go) | Urban street, Ring road, Country road | Farnell 45 per vehicle (engine + tyre on asphalt), Doppler |
-| Train | Rate | Speed, Length, Brakes, Enclosure (open to tunnel), Joints, Squeal | Train, Tram, Metro | Rail-joint rhythm from speed and bogie pitch; Farnell 44 for the traction |
-| Aircraft | Rate | Altitude, Speed, Thrust, Atmosphere, Blades, Path | Jet, Propeller, Helicopter | Farnell 47, 48: jet noise or rotor pulse train + propagation |
-| Footsteps | People | Pace, Weight, Irregularity, Hardness, Scuff, Path | Asphalt, Gravel, Wood, Grass, Snow, Puddles | Farnell 49, including its crunchy surfaces |
-| Motor | RPM | Load, Cylinders, Exhaust, Roughness, Misfire, Body | Generator, Idling car, Marine diesel, Two-stroke | Farnell 44, 45; Baldan and Doerfler-Wyse for ideas on the pulse train |
-| Machinery | Speed | Load, Polyrhythm, Impact hardness, Rattle, Hum, Wear | Factory, Workshop, Pump, Clockwork, Press | Farnell 43, 44: rotating cycles with synchronised impacts |
-| Fan | Speed | Blades, Turbulence, Duct resonance, Imbalance, Motor hum, Inertia | Fan, Air conditioner, Duct, Extractor | Farnell 46: blade-pass frequency + broadband noise + duct resonances |
-| Electric | Intensity | Harmonics, Buzz, Instability, Crackle, Arc, Sizzle | Mains 50 Hz, Mains 60 Hz, Neon, Transformer, Radio static | Farnell 39: mains harmonics + magnetostriction + discharges |
+| Traffic | Density | Speed, Mix (cars to trucks and motorbikes), Wet road, Lanes | Urban street, Ring road, Country road | Farnell 45 per vehicle (engine + tyre on asphalt), Doppler |
+| Train | Rate | Speed, Length, Brakes, Enclosure (open to tunnel) | Train, Tram, Metro | Rail-joint rhythm from speed and bogie pitch; Farnell 44 for the traction |
+| Aircraft | Rate | Altitude, Speed, Thrust, Atmosphere | Jet, Propeller, Helicopter | Farnell 47, 48: jet noise or rotor pulse train + propagation |
+| Footsteps | People | Pace, Weight, Irregularity, Hardness | Asphalt, Gravel, Wood, Grass, Snow, Puddles | Farnell 49, including its crunchy surfaces |
+| Motor | RPM | Load, Cylinders, Exhaust, Roughness | Generator, Idling car, Marine diesel, Two-stroke | Farnell 44, 45; Baldan and Doerfler-Wyse for ideas on the pulse train |
+| Machinery | Speed | Load, Polyrhythm, Impact hardness, Rattle | Factory, Workshop, Pump, Clockwork, Press | Farnell 43, 44: rotating cycles with synchronised impacts |
+| Fan | Speed | Blades, Turbulence, Duct resonance, Imbalance | Fan, Air conditioner, Duct, Extractor | Farnell 46: blade-pass frequency + broadband noise + duct resonances |
+| Electric | Intensity | Harmonics, Buzz, Instability, Crackle | Mains 50 Hz, Mains 60 Hz, Neon, Transformer, Radio static | Farnell 39: mains harmonics + magnetostriction + discharges |
 
 ### On hold
 
@@ -229,24 +259,29 @@ optional partials or noise. Species are data, not code.
 - **European species**: our own transcription with the same technique. A
   sonogram of a recording, then frequency and amplitude breakpoints.
 
-If Snd's licence turns out not to be compatible, its data is not imported:
-the species we want are transcribed anew from recordings, as for the
-European ones.
+Snd's licence (`COPYING` in the Snd source) is permissive, in the Tcl
+style: use, copy, modify and distribute for any purpose, no notice
+required. It is compatible with GPL-3, so bird.scm and animals.scm data can
+be imported. Credit Schottstaedt in the doc and in the generated headers
+anyway.
 
-### Proposed European species
+### European species
 
-Six species, chosen for variety of gesture and feasibility with sinusoids:
+Six species, confirmed 2026-12-14, chosen for variety of gesture and
+feasibility with sinusoids:
 
 | Species | Gesture |
 | --- | --- |
 | European robin | Long, variable melodic phrases |
 | Blackbird | Articulated fluted phrases |
-| House sparrow | Short, repetitive chirps |
+| House sparrow | Short, repetitive chirps (already in animals.scm, no transcription needed) |
 | Cuckoo | Two notes, very recognisable |
 | Collared dove | Three soft rhythmic notes |
 | Scops owl | A single regular whistle, nocturnal |
 
-Crow and gull need noisy or FM components: deferred.
+Crow needs noisy or FM components: deferred. animals.scm also has a few
+species found in Europe that come for free: Barn owl, Long-eared owl and
+Common gull, worth adding to a night or a coast pool.
 
 ### Data pipeline
 
@@ -269,8 +304,6 @@ Crow and gull need noisy or FM components: deferred.
 
 ### To check before importing
 
-- The Snd package's licence, for shipping data derived from bird.scm and
-  animals.scm in a distributed plugin.
 - The licence of every recording used for the European species (xeno-canto,
   for instance, licenses each recording separately under Creative Commons;
   prefer CC BY or CC0, many are CC BY-NC).
@@ -306,13 +339,13 @@ struct EngineContext {
 
 struct Controls {
     float amount;   // AMOUNT, the main quantity
-    float p[6];     // P1-P6, engine specific
+    float p[4];     // P1-P4, engine specific
     float distance; // DISTANCE, mostly consumed by the spatialiser
 };
 
 struct Engine {
     virtual const char* name() const = 0;
-    virtual const char* paramLabel(int i) const = 0;    // P1-P6, 0..5
+    virtual const char* paramLabel(int i) const = 0;    // P1-P4, 0..3; "-" if unused
     virtual const char* amountLabel() const = 0;        // e.g. "Intensity"
     virtual int variantCount() const { return 0; }
     virtual const char* variantName(int v) const { return ""; }
@@ -358,14 +391,14 @@ can read them without Rack.
 
 ## Open questions
 
-- [ ] DISTANCE: a light internal diffuser (early reflections), or filter and
-      level only, leaving reverb to external modules (antrum, caligo)?
-- [ ] ITD only (under 1 ms), or also a precedence-effect early reflection
-      (1-30 ms) tied to DISTANCE?
-- [ ] Confirm the six European species.
-- [ ] Snd licence (bird data): import, or transcribe our own.
-- [ ] Panel width with eight knob/CV/attenuverter triangles, and a background
-      illustration.
+- [ ] Panel width and layout: six knob/CV/attenuverter triangles, the
+      engine selector and the display. Plain panel in the standard grammar
+      for the first version; a background illustration can come later.
+
+Settled 2026-12-14: four specific parameters, not six; the internal
+diffuser (early reflections, no tail, switchable); ITD on the emitters and
+the precedence effect in the diffuser's early reflections; the six European
+species; Snd's licence is compatible.
 
 ## References
 
