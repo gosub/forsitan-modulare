@@ -410,18 +410,19 @@ species; Snd's licence is compatible.
 
 ## As built (phases 0 and 1)
 
+- **No DISTANCE, no diffuser.** Removed after the first listen: DISTANCE
+  did little that a lowpass gate and a reverb after the module cannot. The
+  placing inside a layer stays (pan, ITD, each emitter's depth around a
+  fixed nominal distance of 8 m), and VARIANT took the knob, with CV and
+  attenuverter, its travel cut into as many parts as the engine has
+  variants. The sections above on distance and the diffuser are the
+  design as first drawn.
 - **The switch is a dip, not a crossfade.** On an engine or variant change
   the engine fades out over 25 ms, is reset, and fades in over 25 ms. One
   engine runs at a time, so the CPU stays flat; for ambiences the dip is
   not heard as one.
 - **Doppler is not there yet.** Nothing in phase 1 moves; the spatialiser
   gets it with phase 3 (Buzz, Traffic, Train, Aircraft).
-- **The diffuser** is six early-reflection taps per channel between 2 and
-  30 ms, three allpasses per channel and a lowpass at 7 kHz; no separate
-  ground reflection.
-- **Distance** maps 0..1 onto 2..200 m; level (3/r)^0.6, unity at 3 m and
-  -21 dB at 200 m; air lowpass 20000 / (1 + r/35) Hz; diffuse share
-  r / (r + 20).
 - **Output calibration**: each engine and variant carries a trim to about
   0.5 V RMS at the default knobs (`Engine::trim()`), measured with
   `locus_probe wav`. Rain's surfaces are peakier and sit lower, so their

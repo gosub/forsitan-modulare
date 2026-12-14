@@ -2,7 +2,7 @@
 
 ![locus](../img/locus.png)
 
-**A field recording in a box: rain, running water, wind, fire and insects, synthesised and placed at a distance.**
+**A field recording in a box: rain, running water, wind, fire and insects, synthesised, every event placed in the stereo field.**
 
 *locus* is Latin for "place", as in *genius loci*, the spirit of a place.
 The module makes the sound of somewhere, procedurally: no samples, no loops,
@@ -18,16 +18,16 @@ control signals. They are plausible rather than exact, and sometimes a
 little strange; that is intended.
 
 ```
- AMOUNT  P1-P4                       DISTANCE
-    │      │                             │
-    v      v                             v
- ┌─────────────────┐   events   ┌──────────────────┐
- │ behaviour       │──────────> │ each event placed │──> direct ──┐
- │ (when, where)   │            │ pan + ITD, level, │             │
- │ generators      │            │ air, send         │──> diffuser ┤
- │ (what it sounds)│──> beds ──>│ beds spread wide  │             │
- └─────────────────┘            └──────────────────┘             v
-                                         width, level, DC block, limit ──> L R
+ AMOUNT  P1-P4  VARIANT
+    │      │       │
+    v      v       v
+ ┌─────────────────┐   events   ┌──────────────────────┐
+ │ behaviour       │──────────> │ each event placed:   │
+ │ (when, where)   │            │ pan + ITD, and depth │
+ │ generators      │            │ (level, air, width)  │──┐
+ │ (what it sounds)│──> beds ──>│ beds spread wide     │  │
+ └─────────────────┘            └──────────────────────┘  v
+                                width, level, DC block, limit ──> L R
 ```
 
 ## Controls
@@ -37,7 +37,7 @@ little strange; that is intended.
 | **engine** | Picks the engine; the display shows it and its variant. The change fades the old engine out and the new one in over about 50 ms. |
 | **AMOUNT** (top left) | The engine's main quantity: rain intensity, water flow, wind speed, fire size, number of insects. Its name is under the knob. |
 | **P1-P4** | The engine's own controls. Their names are drawn under the knobs and follow the engine, and the tooltips follow too. |
-| **DISTANCE** (bottom right) | How far away the scene is, 2 m to 200 m. See *Distance*. |
+| **VARIANT** (bottom right) | What the engine sounds through: a surface, a place, a species. The knob is cut into as many parts as the engine has variants, and its name is the variant's; a change dips like an engine change. |
 | trimpot + jack under each knob | CV added to the knob through the attenuverter: with the trimpot full right, 10 V sweeps the whole knob. |
 | **level** | Output level, 0 dB at the default, +6 dB at the top. |
 | **event** | A 1 ms trigger at every discrete event: a near raindrop, a loud crackle or pop, a cricket's chirp, a pour starting, a strong gust. |
@@ -49,8 +49,7 @@ browser they show Rain's.
 ## Context menu
 
 - **Engine**: the full list, grouped by family.
-- **Variant**: what the engine sounds through (a surface, a place, a
-  species). Each engine remembers its own variant.
+- **Variant**: the list, which moves the VARIANT knob to the one picked.
 - **Seed**: *Random at every load* gives a new performance each time the
   patch opens; *Fixed* plays the same patch the same way every time. *New
   seed now* draws another.
@@ -58,12 +57,11 @@ browser they show Rain's.
   once (crackles, drops, insects, bubbles). Normal is fine for most scenes;
   Eco halves it, High doubles it.
 - **Stereo width**: 0 to 100%.
-- **Diffuser**: on by default. See *Distance*.
 
 ## Engines
 
-Every engine has AMOUNT and DISTANCE. The table gives the four knobs
-between them, in panel order.
+Every engine has AMOUNT and VARIANT. The table gives the four knobs
+between them, in panel order, and the variants in VARIANT's order.
 
 | Engine | AMOUNT | P1 | P2 | P3 | P4 | Variants |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -162,28 +160,18 @@ changes now and then. Every animal rests from time to time.
 - **pitch**: the carrier, 0.7 to 1.4 times.
 - **pulse**: soft rounded pulses to sharp clicks.
 
-## Distance
+## Placing
 
-Every sound an engine makes is placed: an angle and a distance for each
-event, a spread for the beds. The ear judges distance mostly from the
-balance of direct to reflected sound, so DISTANCE moves four things at once:
+Every sound an engine makes is placed inside the layer: each event gets a
+direction, a constant-power pan plus an interaural time difference of up to
+0.66 ms on the far channel, and a depth. An engine scatters its emitters
+around a nominal distance, and the nearer ones come out louder, brighter and
+wider than the far ones, so a field of crickets has crickets close by and
+crickets further off. The beds are spread across the field.
 
-- **level**: a softened inverse law, unity at 3 m, about -21 dB at 200 m
-  (the true 1/r would be -36 dB, which leaves the far end of the knob
-  unusable);
-- **air**: a lowpass from 20 kHz near to about 3 kHz at 200 m;
-- **reflections**: the share sent to the diffuser grows with distance;
-- **image**: near sources are placed sharply, with an interaural time
-  difference of up to 0.66 ms on the far channel as well as the pan; far
-  ones narrow toward the middle.
-
-The **diffuser** is the module's own space: a few early reflections
-between 2 and 30 ms, each channel its own (the precedence window, so the
-direct sound keeps its position and the reflections only add space), into a
-short allpass diffusion, gone within about 300 ms. It makes space, not a
-room. For a hall or a cave put a reverb after the module: it will sit better
-on a signal that already carries its distance. Switch the diffuser off when
-you want your reverb to do all of it; DISTANCE is then level and air alone.
+How far away the whole layer sits is left to the patch: a lowpass gate for
+level and air, a reverb for the room. The module adds no reverb of its own,
+so it takes yours without a second room under it.
 
 ## Notes
 
