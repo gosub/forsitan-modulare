@@ -1,0 +1,214 @@
+{
+  "about": [
+    "Species for locus Birds and Frogs, converted by tools/locus/gen_birds.py into src/locus/birds_data.hpp.",
+    "A note is a sinusoid with partials under a frequency envelope and an amplitude envelope (x 0..1 over the note, y in Hz or 0..1).",
+    "A note marked scm takes its envelopes, partials and random generators from that function in Bill Schottstaedt's animals.scm (Snd); the rest of its fields say how they are wired, read off the function by hand.",
+    "A phrase is a seq of [note, pitch ratio, level, gap after in s]. A bout is boutMin..boutMax phrases, gapMin..gapMax s apart, then a rest of about rest s.",
+    "density: the share of Count that is this species (a few cuckoos, a crowd of sparrows). repeat: chance the next phrase is the same one (the rest drawn by weight). stretch: +- time scale per song. wobble: +- pitch per note."
+  ],
+  "birds": [
+    {
+      "id": "ROBIN", "density": 0.6, "name": "Robin",
+      "source": "written from descriptions of the song: thin high clear notes 2.5-7.5 kHz, phrases of 1.5-3 s mixing drawn-out whistles, fast slurs and trills, rarely repeated, pauses of 2-5 s",
+      "partials": [[1, 1], [2, 0.06]],
+      "notes": {
+        "whistle": {"dur": 0.28, "freq": [0, 5600, 0.3, 6000, 0.8, 6100, 1, 5800], "amp": [0, 0, 0.15, 0.8, 0.5, 1, 0.85, 0.7, 1, 0]},
+        "seep":    {"dur": 0.22, "freq": [0, 7200, 1, 6900], "amp": [0, 0, 0.2, 0.9, 0.8, 0.8, 1, 0]},
+        "slur":    {"dur": 0.12, "freq": [0, 7400, 0.3, 6200, 1, 3600], "amp": [0, 0, 0.1, 1, 0.7, 0.6, 1, 0]},
+        "rise":    {"dur": 0.10, "freq": [0, 3200, 1, 5600], "amp": [0, 0, 0.2, 1, 0.8, 0.7, 1, 0]},
+        "trill":   {"dur": 0.36, "freq": [0, 4400, 1, 5000], "amp": [0, 0, 0.1, 1, 0.8, 0.9, 1, 0],
+                    "pulse": {"rate": 28, "duty": 0.6, "env": [0, 0, 0.3, 1, 1, 0]}},
+        "warble":  {"dur": 0.22, "freq": [0, 3800, 0.25, 4700, 0.5, 3700, 0.75, 4900, 1, 4100], "amp": [0, 0, 0.1, 1, 0.9, 0.8, 1, 0]},
+        "tick":    {"dur": 0.04, "freq": [0, 7800, 1, 6400], "amp": [0, 0, 0.2, 1, 1, 0]},
+        "liquid":  {"dur": 0.16, "freq": [0, 2700, 0.4, 3200, 1, 2500], "amp": [0, 0, 0.2, 0.9, 0.7, 1, 1, 0]},
+        "chirp":   {"dur": 0.08, "freq": [0, 3000, 0.5, 6200, 1, 3800], "amp": [0, 0, 0.3, 1, 1, 0]},
+        "buzz":    {"dur": 0.20, "freq": [0, 5200, 1, 4800], "amp": [0, 0, 0.15, 1, 0.8, 0.8, 1, 0], "fm": [0, 70, 500]}
+      },
+      "phrases": [
+        {"seq": [["whistle", 1, 0.7, 0.06], ["whistle", 1.04, 0.8, 0.08], ["slur", 1, 1, 0.02], ["trill", 1, 0.9, 0.05], ["warble", 1, 1, 0.03], ["chirp", 1, 0.8, 0.02], ["tick", 1, 0.6, 0.02], ["tick", 0.97, 0.5, 0]]},
+        {"seq": [["seep", 1, 0.6, 0.1], ["liquid", 1, 1, 0.03], ["liquid", 1.1, 0.9, 0.03], ["rise", 1, 1, 0.01], ["slur", 1, 0.9, 0.04], ["buzz", 1, 0.8, 0.05], ["tick", 1, 0.6, 0.03], ["seep", 0.95, 0.5, 0]]},
+        {"seq": [["whistle", 0.93, 0.7, 0.1], ["warble", 1, 1, 0.02], ["warble", 1.08, 0.9, 0.02], ["chirp", 1, 1, 0.02], ["chirp", 1.05, 0.9, 0.02], ["chirp", 1.1, 0.8, 0.04], ["slur", 1, 0.9, 0.05], ["liquid", 0.9, 0.8, 0]]},
+        {"seq": [["tick", 1, 0.6, 0.03], ["tick", 1, 0.6, 0.03], ["seep", 1, 0.8, 0.07], ["trill", 0.9, 1, 0.04], ["rise", 1, 0.9, 0.01], ["slur", 1, 1, 0.03], ["warble", 0.95, 0.8, 0.04], ["whistle", 1.08, 0.6, 0]]},
+        {"seq": [["liquid", 1, 0.9, 0.02], ["rise", 1, 0.9, 0.01], ["slur", 1.05, 1, 0.02], ["liquid", 1.15, 0.8, 0.02], ["buzz", 1.05, 0.9, 0.06], ["chirp", 1, 0.8, 0.02], ["tick", 1, 0.7, 0.02], ["tick", 1.03, 0.6, 0.02], ["tick", 1.06, 0.5, 0]]},
+        {"seq": [["whistle", 1.1, 0.7, 0.08], ["seep", 1, 0.8, 0.05], ["trill", 1.1, 0.9, 0.03], ["trill", 0.95, 0.8, 0.05], ["slur", 1, 0.9, 0.02], ["warble", 1, 0.8, 0]]}
+      ],
+      "bout": [4, 12], "gap": [1.8, 4.0], "rest": 15, "repeat": 0.05, "stretch": 0.1, "wobble": 0.04, "level": 0.7
+    },
+    {
+      "id": "BLACKBIRD", "density": 0.5, "name": "Blackbird",
+      "source": "written from descriptions of the song: slow mellow fluted phrases at 1.5-3 kHz, 2-4 s long, ending in a quieter high squeaky twitter at 5-8 kHz, pauses of 3-5 s",
+      "partials": [[1, 1], [2, 0.12], [3, 0.03]],
+      "notes": {
+        "flute":   {"dur": 0.34, "freq": [0, 1950, 0.25, 2300, 0.7, 2250, 1, 2050], "amp": [0, 0, 0.12, 0.8, 0.4, 1, 0.85, 0.75, 1, 0]},
+        "fall":    {"dur": 0.26, "freq": [0, 2700, 0.3, 2600, 1, 1900], "amp": [0, 0, 0.1, 1, 0.7, 0.7, 1, 0]},
+        "inflect": {"dur": 0.40, "freq": [0, 2100, 0.3, 2500, 0.55, 2000, 0.8, 2350, 1, 1800], "amp": [0, 0, 0.1, 0.9, 0.5, 1, 0.9, 0.6, 1, 0]},
+        "turn":    {"dur": 0.18, "freq": [0, 2200, 0.33, 2750, 0.66, 2300, 1, 2550], "amp": [0, 0, 0.15, 1, 0.8, 0.8, 1, 0]},
+        "low":     {"dur": 0.30, "freq": [0, 1550, 0.4, 1800, 1, 1500], "amp": [0, 0, 0.2, 0.8, 0.6, 1, 1, 0]},
+        "rise":    {"dur": 0.20, "freq": [0, 1800, 1, 2600], "amp": [0, 0, 0.15, 0.9, 0.8, 1, 1, 0]},
+        "squeak":  {"dur": 0.07, "freq": [0, 5200, 0.5, 7600, 1, 5600], "amp": [0, 0, 0.3, 1, 1, 0], "rough": [0.3, 300]},
+        "sweep":   {"dur": 0.13, "freq": [0, 7000, 1, 4600], "amp": [0, 0, 0.15, 1, 0.8, 0.5, 1, 0]},
+        "twitter": {"dur": 0.25, "freq": [0, 6000, 1, 6600], "amp": [0, 0, 0.1, 1, 1, 0.3],
+                    "pulse": {"rate": 32, "duty": 0.5, "env": [0, 0, 0.4, 1, 1, 0]}}
+      },
+      "phrases": [
+        {"seq": [["flute", 1, 0.9, 0.08], ["fall", 1, 1, 0.06], ["inflect", 1, 0.9, 0.12], ["squeak", 1, 0.45, 0.03], ["squeak", 1.05, 0.4, 0.03], ["sweep", 1, 0.4, 0]]},
+        {"seq": [["low", 1, 0.8, 0.08], ["flute", 1.05, 1, 0.07], ["turn", 1, 0.9, 0.05], ["turn", 1.06, 0.8, 0.1], ["twitter", 1, 0.4, 0]]},
+        {"seq": [["rise", 1, 0.9, 0.05], ["flute", 1.1, 1, 0.06], ["fall", 1, 0.9, 0.05], ["low", 1, 0.8, 0.15], ["sweep", 1, 0.45, 0.02], ["squeak", 1, 0.4, 0]]},
+        {"seq": [["inflect", 1, 1, 0.06], ["flute", 0.95, 0.9, 0.07], ["flute", 1.03, 0.9, 0.06], ["fall", 1.05, 0.8, 0.14], ["twitter", 1.05, 0.4, 0.02], ["squeak", 1, 0.4, 0]]},
+        {"seq": [["turn", 1, 0.9, 0.04], ["low", 1, 1, 0.06], ["rise", 1, 0.9, 0.04], ["inflect", 1.05, 0.9, 0.12], ["sweep", 1, 0.4, 0.02], ["sweep", 1.1, 0.35, 0]]}
+      ],
+      "bout": [3, 10], "gap": [2.5, 5.5], "rest": 20, "repeat": 0.08, "stretch": 0.1, "wobble": 0.03, "level": 1.0
+    },
+    {
+      "id": "SPARROW", "density": 1.0, "name": "House sparrow",
+      "source": "animals.scm, house-sparrow-1 (Bill Schottstaedt); phrases of repeated chirps written from descriptions of the song",
+      "notes": {
+        "chirp": {"scm": "house-sparrow-1", "dur": "dur", "freq": "frqf", "amp": "ampf",
+                  "partials": [[1, 1], [2, 0.12], [3, 0.08]],
+                  "why_partials": "gen1-3 are oscils at 1, 2 and 3 times frq under ampf1-3; their mean levels",
+                  "jitter": "rnd", "rough": {"gen": "rnd1", "depth": 0.35}}
+      },
+      "phrases": [
+        {"seq": [["chirp", 1, 1, 0.2], ["chirp", 0.96, 0.9, 0.25], ["chirp", 1.03, 1, 0.22], ["chirp", 1, 0.9, 0]]},
+        {"seq": [["chirp", 1, 1, 0.3], ["chirp", 1.05, 0.9, 0]]},
+        {"seq": [["chirp", 0.97, 1, 0.18], ["chirp", 1.02, 0.9, 0.2], ["chirp", 0.95, 0.9, 0.24], ["chirp", 1, 1, 0.2], ["chirp", 1.04, 0.8, 0]]}
+      ],
+      "bout": [2, 6], "gap": [0.2, 0.6], "rest": 6, "repeat": 0.3, "stretch": 0.08, "wobble": 0.05, "level": 0.8
+    },
+    {
+      "id": "CUCKOO", "density": 0.15, "name": "Cuckoo",
+      "source": "written from descriptions of the song: a soft falling two-note cu-coo, about 700 then 580 Hz, a major third, repeated about once a second in long series",
+      "partials": [[1, 1], [2, 0.06], [3, 0.02]],
+      "notes": {
+        "cu":  {"dur": 0.17, "freq": [0, 715, 0.3, 705, 1, 690], "amp": [0, 0, 0.12, 1, 0.6, 0.8, 1, 0]},
+        "koo": {"dur": 0.30, "freq": [0, 590, 0.2, 585, 1, 565], "amp": [0, 0, 0.1, 0.95, 0.5, 0.8, 1, 0]}
+      },
+      "phrases": [
+        {"seq": [["cu", 1, 1, 0.13], ["koo", 1, 0.85, 0]]},
+        {"weight": 0.08, "seq": [["cu", 1, 1, 0.1], ["cu", 1, 0.9, 0.13], ["koo", 1, 0.85, 0]]}
+      ],
+      "bout": [6, 18], "gap": [0.45, 0.6], "rest": 25, "repeat": 0.9, "stretch": 0.04, "wobble": 0.01, "level": 0.9
+    },
+    {
+      "id": "DOVE", "density": 0.35, "name": "Collared dove",
+      "source": "written from descriptions of the song: three soft hoarse coos, the middle one long and stressed (coo-COOO-coo), around 450-520 Hz, repeated a few times",
+      "partials": [[1, 1], [2, 0.3], [3, 0.1], [4, 0.04]],
+      "notes": {
+        "coo1": {"dur": 0.20, "freq": [0, 470, 0.5, 490, 1, 460], "amp": [0, 0, 0.25, 1, 0.7, 0.8, 1, 0], "rough": [0.15, 70]},
+        "coo2": {"dur": 0.55, "freq": [0, 500, 0.2, 520, 0.7, 505, 1, 470], "amp": [0, 0, 0.1, 1, 0.8, 0.85, 1, 0], "rough": [0.15, 70]},
+        "coo3": {"dur": 0.30, "freq": [0, 450, 1, 430], "amp": [0, 0, 0.2, 0.9, 0.7, 0.7, 1, 0], "rough": [0.15, 70]}
+      },
+      "phrases": [
+        {"seq": [["coo1", 1, 0.7, 0.08], ["coo2", 1, 1, 0.12], ["coo3", 1, 0.75, 0]]}
+      ],
+      "bout": [3, 9], "gap": [0.7, 1.1], "rest": 30, "repeat": 1, "stretch": 0.05, "wobble": 0.015, "level": 1.0
+    },
+    {
+      "id": "SCOPS", "density": 0.25, "name": "Scops owl",
+      "source": "written from descriptions of the song: one short soft whistle, tyu, about 1.2 kHz, repeated every 2.5 s with clockwork regularity through the night",
+      "partials": [[1, 1], [2, 0.04]],
+      "notes": {
+        "tyu": {"dur": 0.17, "freq": [0, 1180, 0.35, 1260, 1, 1170], "amp": [0, 0, 0.25, 1, 0.6, 0.85, 1, 0]}
+      },
+      "phrases": [ {"seq": [["tyu", 1, 1, 0]]} ],
+      "bout": [15, 40], "gap": [2.25, 2.45], "rest": 40, "repeat": 1, "stretch": 0.03, "wobble": 0.01, "level": 0.9
+    },
+    {
+      "id": "LONGEARED", "density": 0.2, "name": "Long-eared owl",
+      "source": "animals.scm, long-eared-owl (Bill Schottstaedt); the spacing of the hoots written from descriptions of the song",
+      "notes": {
+        "hoo": {"scm": "long-eared-owl", "dur": "dur", "freq": "frqf", "amp": "ampf", "carrier": "gen1"}
+      },
+      "phrases": [ {"seq": [["hoo", 1, 1, 0]]} ],
+      "bout": [8, 25], "gap": [2.2, 3.2], "rest": 30, "repeat": 1, "stretch": 0.05, "wobble": 0.02, "level": 1.0
+    },
+    {
+      "id": "BARNOWL", "density": 0.15, "name": "Barn owl",
+      "source": "animals.scm, barn-owl (Bill Schottstaedt), its noisy screech part only; the formant bank as one band",
+      "notes": {
+        "screech": {"scm": "barn-owl", "dur": "dur", "amp": "ampf", "carrier": "gen1",
+                    "jitter": "rnd", "rough": {"gen": "trem", "depth": 0.6}, "tract": [2800, 3, 0.5],
+                    "why": "gen1 at its own 1110 Hz, frequency-modulated by rnd scaled by rndf (1 until the end); its closing gen2 part left out"}
+      },
+      "phrases": [ {"seq": [["screech", 1, 1, 0]]} ],
+      "bout": [1, 3], "gap": [1.5, 4.0], "rest": 20, "repeat": 1, "stretch": 0.12, "wobble": 0.03, "level": 0.7
+    },
+    {
+      "id": "GULL", "density": 0.7, "name": "Common gull",
+      "source": "animals.scm, common-gull (Bill Schottstaedt); rcos and rxycos written as their first partials, the formant bank as one band; series written from descriptions of the call",
+      "notes": {
+        "kee": {"scm": "common-gull", "dur": "dur", "freq": "frqf", "amp": "ampf", "carrier": "gen1",
+                "partials": [[1, 1], [2, 0.5], [3, 0.25], [4, 0.12], [1.5, 0.12], [2.5, 0.08]],
+                "jitter": "rnd2", "rough": [0.3, 800], "tract": [2300, 2, 0.5]}
+      },
+      "phrases": [
+        {"seq": [["kee", 1, 1, 0.15], ["kee", 1.03, 0.9, 0.2], ["kee", 0.98, 0.85, 0]]},
+        {"seq": [["kee", 1, 1, 0]]},
+        {"seq": [["kee", 1, 1, 0.1], ["kee", 1.05, 1, 0.1], ["kee", 1.02, 0.9, 0.12], ["kee", 0.97, 0.8, 0]]}
+      ],
+      "bout": [1, 4], "gap": [0.6, 1.5], "rest": 12, "repeat": 0.3, "stretch": 0.08, "wobble": 0.04, "level": 0.6
+    }
+  ],
+  "mix": ["ROBIN", "BLACKBIRD", "SPARROW", "DOVE", "CUCKOO", "GULL", "SCOPS", "LONGEARED", "BARNOWL"],
+  "frogs": [
+    {
+      "id": "PEEPER", "density": 1.0, "name": "Spring peeper",
+      "source": "animals.scm, spring-peeper (Bill Schottstaedt); call rate written from descriptions of the call",
+      "notes": {
+        "peep":  {"scm": "spring-peeper", "dur": "dur", "freq": "frqf", "amp": "ampf", "carrier": "gen1",
+                  "fm": [1, 0, 435], "why": "index (290 Hz) times 1.5 on gen2a at the carrier frequency; the 0.2 at half of it left out"},
+        "catch": {"scm": "spring-peeper", "dur": "dur2", "freq": "frqf2", "amp": "ampf2", "carrier": "gen3", "gain": 0.4,
+                  "fm": [0.5, 0, 290]}
+      },
+      "phrases": [
+        {"seq": [["peep", 1, 1, 0]]},
+        {"weight": 0.1, "seq": [["peep", 1, 1, 0.23], ["catch", 1, 1, 0]]}
+      ],
+      "bout": [10, 40], "gap": [0.6, 1.0], "rest": 15, "repeat": 0.8, "stretch": 0.05, "wobble": 0.02, "level": 0.6
+    },
+    {
+      "id": "TREEFROG", "density": 1.0, "name": "Green tree frog",
+      "source": "animals.scm, green-tree-frog (Bill Schottstaedt); poly2 (at 3.1 times the pitch) folded into the partials; gen2770 and gen7479 left out",
+      "notes": {
+        "quonk": {"scm": "green-tree-frog", "dur": "dur", "freq": "frqf", "amp": "ampf", "carrier": "poly",
+                  "partials": [[3, 0.234], [8, 0.156], [9, 0.156], [10, 0.702], [11, 0.78], [12, 0.39], [3.1, 0.1], [12.4, 0.075]],
+                  "pulse": {"env": "pulsef", "rate": "pitch", "duty": 1}}
+      },
+      "phrases": [ {"seq": [["quonk", 1, 1, 0]]} ],
+      "bout": [8, 30], "gap": [0.6, 1.0], "rest": 20, "repeat": 1, "stretch": 0.06, "wobble": 0.02, "level": 0.8
+    },
+    {
+      "id": "TOAD", "density": 0.5, "name": "American toad",
+      "source": "animals.scm, american-toad (Bill Schottstaedt) at dur 8 s; trill spacing written from descriptions of the call",
+      "args": {"dur": 8},
+      "notes": {
+        "trill": {"scm": "american-toad", "dur": "dur", "freq": "pulse-frqf", "amp": "ampf",
+                  "partials": [[1, 0.94], [2, 0.03], [3, 0.01], [4, 0.003], [5, 0.005], [7, 0.002]],
+                  "pulse": {"env": "pulsef", "rate": 22.222, "duty": 0.5333, "freq": "frqf"}}
+      },
+      "phrases": [ {"seq": [["trill", 1, 1, 0]]} ],
+      "bout": [1, 3], "gap": [4, 12], "rest": 30, "repeat": 1, "stretch": 0.4, "wobble": 0.02, "level": 0.7
+    },
+    {
+      "id": "BULLFROG", "density": 0.4, "name": "Bullfrog",
+      "source": "animals.scm, bullfrog (Bill Schottstaedt); its rxyk!cos pairs written as partials on 100 Hz, the formant bank as one band",
+      "notes": {
+        "rumm": {"scm": "bullfrog", "dur": "dur", "freq": "frqf", "base": 100, "amp": "ampf",
+                 "partials": [[2, 1], [3, 0.6], [4, 0.18], [2.3, 0.5], [3.3, 0.3], [13, 0.1], [14, 0.12], [15, 0.1]],
+                 "jitter": "rnd1", "rough": [0.25, 4000], "tract": [1100, 2.5, 0.5]}
+      },
+      "phrases": [ {"seq": [["rumm", 1, 1, 0]]} ],
+      "bout": [3, 7], "gap": [0.8, 1.6], "rest": 25, "repeat": 1, "stretch": 0.1, "wobble": 0.03, "level": 1.0
+    },
+    {
+      "id": "CHORUSFROG", "density": 1.0, "name": "Chorus frog",
+      "source": "animals.scm, pacific-chorus-frog (Bill Schottstaedt); call rate written from descriptions of the call",
+      "notes": {
+        "ribbit": {"scm": "pacific-chorus-frog", "dur": "dur", "freq": "frqf", "amp": "ampf", "carrier": "gen1", "jitter": "rnd"}
+      },
+      "phrases": [ {"seq": [["ribbit", 1, 1, 0]]} ],
+      "bout": [10, 30], "gap": [0.5, 0.9], "rest": 15, "repeat": 1, "stretch": 0.05, "wobble": 0.03, "level": 0.8
+    }
+  ],
+  "pond": ["CHORUSFROG", "PEEPER", "TREEFROG", "BULLFROG", "TOAD"]
+}
