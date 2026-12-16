@@ -296,7 +296,11 @@ struct KnobLabel : TransparentWidget {
             else t = en->variantCount() ? en->variantName(module->variantIndex()) : "-";
         }
         nvgFontFaceId(args.vg, font->handle);
+        // shrink a long name (a variant like "Air conditioner") to the strip
         nvgFontSize(args.vg, 10.f);
+        float w = nvgTextBounds(args.vg, 0.f, 0.f, t.c_str(), NULL, NULL);
+        float room = box.size.x - 4.f;
+        if (w > room) nvgFontSize(args.vg, 10.f * room / w);
         nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgFillColor(args.vg, k == 0 || k == 5 ? kYellow : kGrey);
         nvgText(args.vg, box.size.x * 0.5f, box.size.y * 0.55f, t.c_str(), NULL);
