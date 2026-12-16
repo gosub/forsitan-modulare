@@ -48,9 +48,9 @@ struct Creak : Engine {
     }
     enum { FLOOR, DOOR, HULL, ROPE, BEAM, ICE };
 
-    static const int kSrc = 6;
-    static const int kModes = 8;
-    static const int kChirps = 8;
+    enum { kSrc = 6 };
+    enum { kModes = 8 };
+    enum { kChirps = 8 };
 
     struct Kind {
         float fund;          // body fundamental at the size knob's centre, Hz
@@ -210,7 +210,7 @@ struct Creak : Engine {
         if (std::fabs(size - tunedSize) > 1e-3f || std::fabs(material - tunedMat) > 1e-3f ||
             std::fabs(damping - tunedDamp) > 1e-3f) tune(ctx);
         nsrc = std::min(k.sources, ctx.cap(k.sources * 2) );
-        nsrc = std::max(1, std::min(nsrc, kSrc));
+        nsrc = std::max(1, std::min<int>(nsrc, kSrc));
         // how hard the movers are pushed: past 1 the force saturates and
         // the slips run together into a squeal
         float push = lerpf(0.62f, 1.25f, tension);

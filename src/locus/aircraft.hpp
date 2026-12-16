@@ -88,7 +88,7 @@ struct Aircraft : Engine {
         float chopG = 0.f, slapG = 0.f, tailG = 0.f, gearG = 0.f, washG = 0.f;
         float weight() const { return mv.weight(); }
     };
-    static const int kMax = 4;
+    enum { kMax = 4 };
     Craft crafts[kMax];
 
     int variant = 0;

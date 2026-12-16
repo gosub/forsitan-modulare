@@ -58,7 +58,7 @@ struct Train : Engine {
     }
     enum { TRAIN, TRAM, METRO };
 
-    static const int kAxles = 64, kJoints = 4;
+    enum { kAxles = 64, kJoints = 4 };
     struct Joint {
         Spot spot;
         Mode m[3];
@@ -111,7 +111,7 @@ struct Train : Engine {
     Rake rk[2];
 
     // the enclosure: a four-line FDN
-    static const int kRev = 16384;
+    enum { kRev = 16384 };
     Ring<kRev> rev[4];
     OnePole revDamp[4];
     float revLen[4], revG[4];

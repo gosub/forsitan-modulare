@@ -81,7 +81,7 @@ struct Fan : Engine {
         return k[std::min(std::max(i, 0), 8)];
     }
 
-    static const int kDuct = 16384; // 42 ms at 384 kHz
+    enum { kDuct = 16384 }; // 42 ms at 384 kHz
     Ring<kDuct> duct;
     OnePole ductLp, ductHp;
     Svf bladeBand, whistleBand;

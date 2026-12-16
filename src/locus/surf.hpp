@@ -79,7 +79,7 @@ struct Surf : Engine {
         float weight() const { return b.weight(); }
     };
 
-    static const int kWaves = 6, kPops = 16;
+    enum { kWaves = 6, kPops = 16 };
     Pool<Wave, kWaves> waves;
     Pool<Pop, kPops> pops;
     Pink seaL, seaR;

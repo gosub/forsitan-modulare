@@ -35,7 +35,7 @@ namespace locus {
 
 // A sine table read with linear interpolation, phase 0..1.
 struct BirdsSine {
-    static const int N = 2048;
+    enum { N = 2048 };
     static const float* table() {
         static float t[N + 1];
         static bool done = false;
@@ -217,7 +217,7 @@ struct Birds : Engine {
         static const char* l[4] = {"activity", "diversity", "size", "response"};
         return l[i];
     }
-    static const int kVariants = birdsdata::kBirdCount + 1;
+    enum { kVariants = birdsdata::kBirdCount + 1 };
     int variantCount() const override { return kVariants; }
     const char* variantName(int v) const override {
         return v < birdsdata::kBirdCount ? birdsdata::kSpecies[v].name : "Mix";
@@ -227,7 +227,7 @@ struct Birds : Engine {
         return t[variant];
     }
 
-    static const int kMax = 24;
+    enum { kMax = 24 };
     BirdsSinger bird[kMax];
     const float* sine = BirdsSine::table();
     int variant = 0;

@@ -49,10 +49,10 @@ struct Buzz : Engine {
     }
     enum { MOSQUITO, FLY, BEE, SWARM };
 
-    static const int kMax = 24;
-    static const int kHarm = 10;
-    static const int kHarm2 = 5;     // the second wing's harmonics
-    static const int kLine = 8192;   // the Doppler line, 170 ms at 48 kHz
+    enum { kMax = 24 };
+    enum { kHarm = 10 };
+    enum { kHarm2 = 5 };     // the second wing's harmonics
+    enum { kLine = 8192 };   // the Doppler line, 170 ms at 48 kHz
 
     // sin(2 pi x), a parabola refined once: error about 0.001
     static float sinTurn(float x) {
@@ -254,7 +254,7 @@ struct Buzz : Engine {
         int mc = maxCount();
         if (variant == SWARM) count = 2 + (int)(c.amount * (std::min(cap, mc) - 2) + 0.5f);
         else count = 1 + (int)(c.amount * c.amount * (mc - 1) + 0.5f);
-        count = std::min(count, std::min(cap, kMax));
+        count = std::min<int>(count, std::min<int>(cap, kMax));
         float tex = c.p[3];
         bool texMoved = std::fabs(tex - texture) > 1e-4f;
         wing = c.p[0]; erratic = c.p[1]; flyby = c.p[2]; texture = tex;

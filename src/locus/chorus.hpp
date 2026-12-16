@@ -44,7 +44,7 @@ struct Chorus : Engine {
     }
     enum { FIELD, TREE, GRASS, CICADA };
 
-    static const int kMax = 24;
+    enum { kMax = 24 };
     struct Animal {
         float theta = 0.f;      // call cycle phase, 0..1
         float omega = 1.f;      // own rate, cycles per second

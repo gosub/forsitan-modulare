@@ -81,7 +81,7 @@ struct Electric : Engine {
         return s[v];
     }
 
-    static const int kHarm = 48;
+    enum { kHarm = 48 };
     float a[kHarm + 1];
     int nHarm = 40;
     double hPh = 0.0;
@@ -93,7 +93,7 @@ struct Electric : Engine {
     Bed corona;
     OnePole coronaHp, coronaHpR;
     // the comb on the arcing
-    static const int kComb = 16384;
+    enum { kComb = 16384 };
     Ring<kComb> comb;
     OnePole combLp;
     float combD = 600.f;
@@ -121,7 +121,7 @@ struct Electric : Engine {
         float weight() const { return env; }
     };
     Pool<Sferic, 8> sferics;
-    static const int kWhistles = 3;
+    enum { kWhistles = 3 };
     float wPh[kWhistles], wHz[kWhistles], wBase[kWhistles], wAmp[kWhistles];
     Drift wDrift[kWhistles];
     float storm = 0.5f;
@@ -194,7 +194,7 @@ struct Electric : Engine {
         float slope = lerpf(s.slopeHi, s.slopeLo, harmonics);
         // partials up to 3.5 kHz and well under Nyquist, tapered at the top
         float top = std::min(3500.f + 4000.f * harmonics, 0.42f * sr);
-        nHarm = std::min(kHarm, (int)(top / s.mains));
+        nHarm = std::min<int>(kHarm, (int)(top / s.mains));
         float sum = 0.f;
         a[0] = 0.f;
         for (int k = 1; k <= kHarm; k++) {

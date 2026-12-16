@@ -50,7 +50,7 @@ struct Machinery : Engine {
         return t[variant];
     }
 
-    static const int kMechs = 6, kHits = 8, kSub = 3;
+    enum { kMechs = 6, kHits = 8, kSub = 3 };
 
     // one strike point of a mechanism's turn
     struct Hit { float at, amp, fmul; };
@@ -238,7 +238,7 @@ struct Machinery : Engine {
     Spot motorSpot;
     OnePole motorLp;
     // the housing
-    static const int kHouse = 32768; // 85 ms at 384 kHz
+    enum { kHouse = 32768 }; // 85 ms at 384 kHz
     Ring<kHouse> hA, hB;
     PdBp hBandA, hBandB;
     OnePole houseHp;

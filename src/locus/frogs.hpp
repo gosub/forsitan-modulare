@@ -38,7 +38,7 @@ struct Frogs : Engine {
         static const char* l[4] = {"activity", "sync", "pitch", "response"};
         return l[i];
     }
-    static const int kVariants = birdsdata::kFrogCount + 1;
+    enum { kVariants = birdsdata::kFrogCount + 1 };
     int variantCount() const override { return kVariants; }
     const char* variantName(int v) const override {
         return v < birdsdata::kFrogCount ? birdsdata::kSpecies[birdsdata::kFrogFirst + v].name : "Pond";
@@ -48,7 +48,7 @@ struct Frogs : Engine {
         return t[variant];
     }
 
-    static const int kMax = 32;
+    enum { kMax = 32 };
     struct Frog {
         BirdsSinger s;
         float theta = 0.f;     // call cycle, 0..1

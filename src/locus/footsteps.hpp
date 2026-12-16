@@ -48,10 +48,10 @@ struct Footsteps : Engine {
     }
     enum { ASPHALT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES };
 
-    static const int kWalkers = 8;
-    static const int kGrains = 24;
-    static const int kBody = 6;
-    static const int kBubbles = 6;
+    enum { kWalkers = 8 };
+    enum { kGrains = 24 };
+    enum { kBody = 6 };
+    enum { kBubbles = 6 };
 
     // the book's GRF pulse, peak about 1 at x = 0.39
     static float grfPulse(float x) {
@@ -193,7 +193,7 @@ struct Footsteps : Engine {
         Rng& rng = *ctx.rng;
         float dt = kBlock / ctx.sr;
         people = c.amount; pace = c.p[0]; weight = c.p[1]; irregular = c.p[2]; hard = c.p[3];
-        int cap = std::min(kWalkers, ctx.cap(kWalkers));
+        int cap = std::min<int>(kWalkers, ctx.cap(kWalkers));
         slots = std::min(cap, 1 + (int)(people * people * 5.f + 0.5f));
         // steps a second: a stroll at the bottom, a run at the top
         stepRate = expmap(pace, 1.3f, 3.2f);

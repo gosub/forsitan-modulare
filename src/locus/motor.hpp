@@ -83,7 +83,7 @@ struct Motor : Engine {
         return k[std::min(std::max(i, 0), 7)];
     }
 
-    static const int kPipe = 16384; // 32 ms at 384 kHz, longer than any loop
+    enum { kPipe = 16384 }; // 32 ms at 384 kHz, longer than any loop
     Ring<kPipe> pipe;
     Spot blockSpot, tailSpot;
     Bed body;

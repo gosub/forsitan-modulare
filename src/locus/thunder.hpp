@@ -125,12 +125,12 @@ struct Thunder : Engine {
         float weight() const { return gain * pw * std::exp(-t / std::max(0.5f, L)); }
     };
 
-    static const int kStrikes = 6;
+    enum { kStrikes = 6 };
     Pool<Strike, kStrikes> strikes;
 
     // the shared echo line, decimated to fsd <= 16 kHz
-    static const int kEcho = 65536;
-    static const int kTaps = 16;
+    enum { kEcho = 65536 };
+    enum { kTaps = 16 };
     float echoBuf[kEcho];
     int ew = 0, ds = 3, dcount = 0;
     float fsd = 16000.f, dacc = 0.f;

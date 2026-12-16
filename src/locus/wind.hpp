@@ -35,7 +35,7 @@ struct Wind : Engine {
     }
 
     // the speed history, one entry per block: 2.5 s at 384 kHz
-    static const int kHist = 32768;
+    enum { kHist = 32768 };
     float hist[kHist];
     int hw = 0;
     float blockRate = 1500.f;
@@ -44,7 +44,7 @@ struct Wind : Engine {
         return hist[(hw - 1 - d) & (kHist - 1)];
     }
 
-    static const int kWhistles = 4, kHowls = 2;
+    enum { kWhistles = 4, kHowls = 2 };
     struct Whistle {
         PdBp band;
         Spot spot;

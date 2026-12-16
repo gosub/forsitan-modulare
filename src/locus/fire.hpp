@@ -53,7 +53,7 @@ struct Fire : Engine {
         Spot spot;
         float weight() const { return amp * e; }
     };
-    static const int kGens = 4;
+    enum { kGens = 4 };
     struct Gen {
         OnePole hissHp, slow, lapHp1, lapHp2;
         PdBp lap, colour;

@@ -81,7 +81,7 @@ struct Traffic : Engine {
         Svf hissBand;
         float weight() const { return mv.weight(); }
     };
-    static const int kMax = 10;
+    enum { kMax = 10 };
     Pool<Vehicle, kMax> cars;
 
     Bed bed;
@@ -173,7 +173,7 @@ struct Traffic : Engine {
     }
 
     Vehicle* freeSlot(int cap) {
-        cap = std::min(cap, kMax);
+        cap = std::min<int>(cap, kMax);
         for (int i = 0; i < cap; i++)
             if (!cars.v[i].on) return &cars.v[i];
         return nullptr;

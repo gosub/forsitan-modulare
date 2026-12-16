@@ -67,7 +67,7 @@ struct Foliage : Engine {
     }
 
     // the speed history, one entry per block: 2.7 s at 384 kHz
-    static const int kHist = 32768;
+    enum { kHist = 32768 };
     float hist[kHist];
     int hw = 0;
     float blockRate = 1500.f;
@@ -76,7 +76,7 @@ struct Foliage : Engine {
         return hist[(hw - 1 - d) & (kHist - 1)];
     }
 
-    static const int kClumps = 8, kGrains = 32, kSkitters = 6;
+    enum { kClumps = 8, kGrains = 32, kSkitters = 6 };
     struct Clump {
         float delay = 0.f, az = 0.f, fac = 1.f, hpHz = 1000.f;
         OnePole inert;       // block rate

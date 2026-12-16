@@ -41,7 +41,7 @@ struct Water : Engine {
         return t[variant];
     }
 
-    static const int kStreams = 16;
+    enum { kStreams = 16 };
     struct Stream {
         WaterFlow src;
         Spot spot;

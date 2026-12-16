@@ -35,7 +35,7 @@
 namespace locus {
 
 struct Mover {
-    static const int kLine = 32768;   // 0.17 s at 192 kHz
+    enum { kLine = 32768 };   // 0.17 s at 192 kHz
     float line[kLine];
     int w = 0;
 
