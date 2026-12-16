@@ -136,7 +136,7 @@ static void testNan() {
 static void testMono() {
     Locus m; long fr = 0;
     m.onSampleRateChange({SR, 1.f / SR});
-    m.params[Locus::ENGINE_PARAM].setValue(2.f); // wind, a wide bed
+    m.params[Locus::ENGINE_PARAM].setValue(3.f); // wind, a wide bed
     patchOutputs(m, true);
     run(m, fr, 1.f);
     double diff = 0;
@@ -171,7 +171,7 @@ static void testFixedSeed() {
     Locus a; long fa = 0;
     a.onSampleRateChange({SR, 1.f / SR});
     patchOutputs(a);
-    a.params[Locus::ENGINE_PARAM].setValue(3.f); // fire
+    a.params[Locus::ENGINE_PARAM].setValue(5.f); // fire
     a.params[Locus::VARIANT_PARAM].setValue(0.5f); // Brush, the second of three
     a.fixedSeed = true;
     a.seed = 12345;
@@ -183,7 +183,7 @@ static void testFixedSeed() {
         Locus b; long fb = 0;
         b.onSampleRateChange({SR, 1.f / SR});
         patchOutputs(b);
-        b.params[Locus::ENGINE_PARAM].setValue(3.f);
+        b.params[Locus::ENGINE_PARAM].setValue(5.f);
         b.params[Locus::VARIANT_PARAM].setValue(0.5f); // Rack restores params itself
         b.dataFromJson(saved);
         std::vector<float> got;

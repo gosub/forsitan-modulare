@@ -7,7 +7,7 @@
 //                                switch and a variant switch do not click;
 //                                exits nonzero on a failure
 //   locus_probe cpu              real-time share per engine and quality
-//   locus_probe wav <dir> [s]    every engine and variant, defaults, to WAV
+//   locus_probe wav <dir> [s] [engine]  every engine (or one) and variant, defaults, to WAV
 //   locus_probe sweep <dir> <engine> [s]
 //                                one engine, each knob swept 0 -> 1 in turn
 //   locus_probe one <out.wav> <engine> <variant> <amount> <p1> <p2> <p3> <p4> [s]
@@ -211,11 +211,14 @@ static int cpu() {
     return 0;
 }
 
-static int wav(const char* dir, float seconds) {
+static int findEngine(Core& core, const char* name);
+
+static int wav(const char* dir, float seconds, const char* only) {
     Core core;
     core.setSampleRate(SR);
     for (int e = 0; e < kEngineCount; e++) {
         Engine* en = core.engines[e];
+        if (only && e != findEngine(core, only)) continue;
         int nv = std::max(1, en->variantCount());
         for (int v = 0; v < nv; v++) {
             Controls c;
@@ -265,13 +268,13 @@ static int sweep(const char* dir, const char* name, float seconds) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: locus_probe measure | cpu | wav <dir> [s] | sweep <dir> <engine> [s] | one ...\n");
+        fprintf(stderr, "usage: locus_probe measure | cpu | wav <dir> [s] [engine] | sweep <dir> <engine> [s] | one ...\n");
         return 2;
     }
     std::string cmd = argv[1];
     if (cmd == "measure") return measure();
     if (cmd == "cpu") return cpu();
-    if (cmd == "wav" && argc >= 3) return wav(argv[2], argc > 3 ? (float)atof(argv[3]) : 20.f);
+    if (cmd == "wav" && argc >= 3) return wav(argv[2], argc > 3 ? (float)atof(argv[3]) : 20.f, argc > 4 ? argv[4] : nullptr);
     if (cmd == "sweep" && argc >= 4) return sweep(argv[2], argv[3], argc > 4 ? (float)atof(argv[4]) : 30.f);
     if (cmd == "one" && argc >= 10) {
         Core core;
