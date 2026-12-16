@@ -135,10 +135,17 @@ struct Pink {
 };
 
 // Brown noise: leaky integrated white, rescaled to about unit RMS.
+// Leaky-integrated white noise. The leak corner (38 Hz) and the level per
+// hertz do not depend on the sample rate; the defaults are 48 kHz's.
 struct Brown {
-    float y = 0.f;
+    float y = 0.f, a = 0.995f, g = 0.1f;
+    void setSampleRate(float sr) {
+        a = std::exp(-kTwoPi * 38.2f / sr);
+        g = 0.1f * std::sqrt(48000.f / sr);
+    }
+    void reset() { y = 0.f; }
     float step(float white) {
-        y = 0.995f * y + 0.1f * white;
+        y = a * y + g * white;
         return y * 1.6f;
     }
 };

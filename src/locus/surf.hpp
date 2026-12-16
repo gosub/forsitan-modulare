@@ -101,7 +101,7 @@ struct Surf : Engine {
         nk = std::sqrt(sr / 48000.f);
         waves.clear();
         pops.clear();
-        for (int i = 0; i < kWaves; i++) clearWave(waves.v[i]);
+        for (int i = 0; i < kWaves; i++) { clearWave(waves.v[i]); waves.v[i].brown.setSampleRate(sr); }
         for (int i = 0; i < kPops; i++) { pops.v[i].b = Bubble(); pops.v[i].spot.reset(); }
         seaL = Pink(); seaR = Pink();
         sea1L.setFreq(sr, 900.f); sea2L.setFreq(sr, 900.f);
@@ -116,7 +116,7 @@ struct Surf : Engine {
 
     static void clearWave(Wave& w) {
         w.on = false;
-        w.brown = Brown(); w.pink = Pink();
+        w.brown.reset(); w.pink = Pink();
         w.ap1.reset(); w.ap2.reset(); w.aph.reset(); w.body1.reset(); w.body2.reset();
         w.crash.reset(); w.thump.reset(); w.kick = Parabola();
         w.fhpL.reset(); w.fhpR.reset(); w.flpL.reset(); w.flpR.reset();

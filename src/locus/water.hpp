@@ -88,7 +88,8 @@ struct Water : Engine {
         bedBand.reset();
         rumbleL.setFreq(sr, 180.f); rumbleR.setFreq(sr, 180.f);
         rumbleL.reset(); rumbleR.reset();
-        brownL = Brown(); brownR = Brown();
+        brownL.setSampleRate(sr); brownR.setSampleRate(sr);
+        brownL.reset(); brownR.reset();
         for (int i = 0; i < 4; i++) pipe[i].reset();
         pourSpot.reset();
         pourAmp.setFreq(sr, 0.5f); pourAmp.reset();
