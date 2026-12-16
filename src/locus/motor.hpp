@@ -214,7 +214,6 @@ struct Motor : Engine {
 
     void fire(Context& ctx, Bus& bus, int n) {
         Rng& rng = *ctx.rng;
-        const Spec& s = spec(variant);
         float amp = (1.f + 0.25f * rough * cylGain[cyl]) * (0.55f + 0.9f * load);
         // the mixture reaching this cylinder
         amp *= clampf(1.f + rough * 1.6f * fuel, 0.3f, 1.8f);
