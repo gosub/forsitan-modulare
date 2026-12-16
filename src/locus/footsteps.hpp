@@ -75,6 +75,7 @@ struct Footsteps : Engine {
     };
     struct Walker {
         bool walking = false;
+        bool first = false;   // the first walk after a reset starts partway in
         float idle = 1.f;
         // the path: closest point (cx, cy), direction (dx, dy), s along it
         float cx = 0.f, cy = 4.f, dx = 1.f, dy = 0.f, s = 0.f, half = 10.f;
@@ -125,6 +126,7 @@ struct Footsteps : Engine {
             // the first walker is on its way at once, the others follow
             a.idle = i == 0 ? rng.range(0.f, 0.3f) : rng.range(0.5f, 6.f);
             a.walking = false;
+            a.first = i == 0;
         }
     }
 
@@ -135,11 +137,13 @@ struct Footsteps : Engine {
         // mostly across, some toward or away
         float th = rng.range(-0.6f, 0.6f) + (rng.chance(0.5f) ? kPi : 0.f);
         a.dx = std::cos(th); a.dy = std::sin(th);
-        float d = rng.range(2.5f, 12.f);
+        float d = a.first ? rng.range(2.5f, 6.f) : rng.range(2.5f, 12.f);
         a.cx = -a.dy * d; a.cy = a.dx * d;
         if (a.cy < 0.f) { a.cx = -a.cx; a.cy = -a.cy; } // in front, mostly
         a.half = rng.range(8.f, 15.f);
         a.s = -a.half;
+        // past the fade-in, so a layer never starts silent
+        if (a.first) { a.s = -a.half * rng.range(0.3f, 0.6f); a.first = false; }
         a.paceMul = rng.range(0.9f, 1.1f);
         a.level = rng.range(0.7f, 1.15f);
         a.hardOwn = rng.bi() * 0.25f;
