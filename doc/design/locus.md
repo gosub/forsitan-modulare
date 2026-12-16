@@ -1,10 +1,10 @@
 # locus - design doc
 
-Status: design v0.2, 2026-12-14; phases 0 and 1 built the same day on
-branch `locus` (the core in `src/locus/`, Rain, Water, Wind, Fire, Chorus),
-audition pending. `doc/locus.md` is the manual; where the build departs
-from this doc, the section "As built" at the end says how. Translated and
-revised from the user's Italian draft ("Genius Loci", same date).
+Status: design v0.2, 2026-12-14. Phases 0 and 1 built that day, phases 2
+to 4 (all twenty engines) on 2026-12-16, on branch `locus`; audition
+pending. `doc/locus.md` is the manual; where the build departs from this
+doc, the section "As built" at the end says how. Translated and revised
+from the user's Italian draft ("Genius Loci", same date).
 
 locus generates environmental sound procedurally: a field recording in a
 box, with no samples and no loops. One module, a selectable engine, two
@@ -408,7 +408,7 @@ diffuser (early reflections, no tail, switchable); ITD on the emitters and
 the precedence effect in the diffuser's early reflections; the six European
 species; Snd's licence is compatible.
 
-## As built (phases 0 and 1)
+## As built
 
 - **No DISTANCE, no diffuser.** Removed after the first listen: DISTANCE
   did little that a lowpass gate and a reverb after the module cannot. The
@@ -421,8 +421,21 @@ species; Snd's licence is compatible.
   the engine fades out over 25 ms, is reset, and fades in over 25 ms. One
   engine runs at a time, so the CPU stays flat; for ambiences the dip is
   not heard as one.
-- **Doppler is not there yet.** Nothing in phase 1 moves; the spatialiser
-  gets it with phase 3 (Buzz, Traffic, Train, Aircraft).
+- **Movers have their own spatialiser.** `src/locus/mover.hpp` solves the
+  travel time on a straight path per block, makes the Doppler sweep with a
+  delay line near the listener and hands the rest to the source as a pitch
+  ratio far away; it adds a read per ear and a ground reflection. Traffic,
+  Train and Aircraft use it; Buzz has a smaller one of its own.
+- **The panel**: ENGINE with a small VARIANT knob under it on the left;
+  AMOUNT and P1-P4 on big knobs in the other five places.
+- **Birds** has ten variants: the six European species, then the long-eared
+  owl, barn owl and common gull from animals.scm, then Mix. The species not
+  in animals.scm are written from descriptions of their songs, not
+  transcribed from recordings, so no recording licence is involved.
+  **Frogs** has five animals.scm species and a pond of all five.
+- **Sparse engines sit lower.** Footsteps, Creak, country roads, trams and
+  clockwork are trimmed by their peaks, down to about 0.2 V RMS at the
+  defaults, rather than to 0.5 V.
 - **Output calibration**: each engine and variant carries a trim to about
   0.5 V RMS at the default knobs (`Engine::trim()`), measured with
   `locus_probe wav`. Rain's surfaces are peakier and sit lower, so their
