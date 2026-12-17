@@ -1,21 +1,58 @@
-// locus - Birds, song from breakpoint tables (Farnell ch. 51; CLM).
+// locus - Birds, song from breakpoint tables voiced by Farnell's syrinx.
 //
-// Farnell treats birdsong as an AM/FM syrinx: a sinusoidal source whose
-// frequency and amplitude the bird steers, a pulse gate for trills, a
-// resonance for the trachea. He also says where the difficulty is: not the
-// source but the control data, "the huge amount of control data needed to
-// run it", and proposes breakpoint parameter lists. That is what this engine
-// is: one song model, and the species are data (src/locus/birds_data.hpp,
-// written by tools/locus/gen_birds.py).
-//
-// A note is a sum of up to eight partials under a frequency envelope and an
-// amplitude envelope, with optional random line segments on the frequency
-// (jitter) and on the level (roughness), FM, a pulse gate whose own
-// envelope repeats each period, and one resonance for the tract. Where a
-// species comes from Bill Schottstaedt's animals.scm (house sparrow,
+// The voice of every note is a port of Andy Farnell's avian syrinx model
+// from Designing Sound (MIT Press 2010, chapter 51), the patches
+// avian-syrinx-model.pd, vposc.pd and trachea.pd as bird2.pd wires them:
+//   vposc      the pulse oscillator, 1 / (1 + (pw cos 2 pi f t)^2); its
+//              pulses come twice a cycle, so it runs at half the pitch heard
+//   bronchi    two vposc (b1, b2) at the bronchial pulse rates
+//   ring       (b1 + b2) rm + b1 b2 (1 - rm), the crossfaded ring modulator
+//   syrinx     vposc at base + mod * ring, width pw: the AM/FM source
+//   trachea    two vcf~ in parallel (Pd's complex one-pole resonator,
+//              reproduced with its gain law), centres tf1 and tf2, one Q
+//   beak       the book's "final-stage attenuator and high pass": amp, then
+//              a hip~ 100; the pulses' DC (bird2 passes it) is taken off
+//              exactly before the trachea, by their known mean; twice, under the lowest partial, for a note without
+//              its first (the barn owl's screech)
+// Farnell says where the difficulty is: not the source but "the huge amount
+// of control data needed to run it", and proposes breakpoint parameter
+// lists. That is what the species are (src/locus/birds_data.hpp, written by
+// tools/locus/gen_birds.py); a note's breakpoints drive the patch's eleven
+// controls like this:
+//   base       half the note's frequency envelope (fOff + fScale env, plus
+//              the jitter segments and the per-pulse sweep), times pitch
+//   mod, b1    the note's FM: b1 a vposc of width 1 at half the FM rate
+//              (fmRate + fmRatio f), rm 1, mod 2 fmHz so the heard pitch
+//              swings fmHz each way; base lowered by mod times b1's mean so
+//              the note keeps its pitch. Without FM, mod 0 and the bronchi
+//              rest. b2 is not driven by any note (the data has no second
+//              pulse train for it)
+//   pw         the partials' richness: the syrinx pulse has harmonics in a
+//              geometric series of ratio r, and r is fitted to the share of
+//              the weights above the first partial, r 0.1 to 0.61, pw 0.7 to
+//              4 (the book's 1 to 4, a little lower for pure whistles); the
+//              level is normalised by the series' AC RMS so the amplitude
+//              envelope means the same at any pw
+//   tf1, tf2   the two strongest partials, following the frequency envelope
+//              (bird2's own formant tables move through the call); a note
+//              with a tract band (barn owl, gull) puts tf2 on it, fixed
+//   Q          the book's range 2 to 5: 4, or the note's tract Q, or 5
+//              for a note without its first partial
+//   amp        the amplitude envelope, the pulse gate and the roughness
+//              segments, as the tracheal muscles
+// Where a species comes from Bill Schottstaedt's animals.scm (house sparrow,
 // long-eared owl, barn owl, common gull) the envelopes are his, taken from
 // sonograms; the others (robin, blackbird, cuckoo, collared dove, scops owl)
 // are written from published descriptions of the songs.
+//
+// Frogs (frogs.hpp) use the same machinery in Farnell's frog form, from the
+// "frog" and "frog2" patches in the insects collection (insectsall.pd): a
+// one-sided pulse 1 / (1 + (42 wrap(phi))^2) at the call's pitch into three
+// vcf~ formants, Q 60 at full level and Q 80 and 40 at 0.45, hip~ 10. The
+// formants sit on the three strongest partials at the note's mean pitch (an
+// outer one only as strong as its partial, at most 0.45) and stay there
+// while the pulse rate moves, so the harmonics sweep through them as in
+// Farnell's croak.
 //
 // A phrase is a sequence of notes; a bout is a run of phrases with the
 // species' gaps, then a rest. Per individual: a direction and a depth, a
@@ -33,7 +70,7 @@
 
 namespace locus {
 
-// A sine table read with linear interpolation, phase 0..1.
+// A sine table read with linear interpolation, phase 0..1 (cos = phase + 0.25).
 struct BirdsSine {
     enum { N = 2048 };
     static const float* table() {
@@ -54,21 +91,65 @@ struct BirdsSine {
     }
 };
 
-// One note playing: the breakpoint synthesis.
+// Pd's vcf~ band-pass outlet: a complex one-pole resonator, radius
+// 1 - w / Q, input scaled by (2 - 2 / (Q + 2)) (1 - r). Coefficients are
+// set by the caller at control rate.
+struct BirdsVcf {
+    float re = 0.f, im = 0.f, cr = 0.f, ci = 0.f, g = 0.f, qinv = 0.f, amp = 1.f;
+    void setQ(float q) { qinv = q > 0.f ? 1.f / q : 0.f; amp = 2.f - 2.f / (q + 2.f); }
+    void setFreq(float sr, float hz) {
+        float w = std::max(0.f, hz) * kTwoPi / sr;
+        float r = qinv > 0.f ? std::max(0.f, 1.f - w * qinv) : 0.f;
+        cr = r * std::cos(w);
+        ci = r * std::sin(w);
+        g = amp * (1.f - r);
+    }
+    float step(float x) {
+        float re2 = re;
+        re = g * x + cr * re2 - ci * im;
+        im = ci * re2 + cr * im;
+        return re;
+    }
+    void reset() { re = im = 0.f; }
+};
+
+// Pd's hip~ (0.44 on): coef = 1 - 2 pi f / sr, output scaled by (1 + coef) / 2
+struct BirdsHip {
+    float last = 0.f, coef = 0.f, norm = 1.f;
+    void set(float sr, float hz) { coef = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f); norm = 0.5f * (1.f + coef); }
+    float step(float x) { float n = x + coef * last; float y = norm * (n - last); last = n; return y; }
+    void reset() { last = 0.f; }
+};
+
+// One note playing: the breakpoints driving the syrinx (or the frog).
 struct BirdsVoice {
+    enum { kCtl = 16 };              // samples between filter updates
     const birdsdata::Note* n = nullptr;
     bool on = false;
+    bool frog = false;               // Farnell's frog form, set by Frogs
     float t = 0.f, dt = 0.f;
     int iF = 0, iA = 0, iP = 0, iPF = 0;
-    float ph[birdsdata::kMaxPartials];
-    float fmPh = 0.f, pulsePh = 0.f, pulseRate = 0.f;
+    float syrPh = 0.f, bPh = 0.f, pulsePh = 0.f, pulseRate = 0.f;
     float jA = 0.f, jB = 0.f, jPh = 0.f; // jitter segment
     float rA = 0.f, rB = 0.f, rPh = 0.f; // roughness segment
     float pitch = 1.f, level = 1.f;
-    float w[birdsdata::kMaxPartials];    // weights, zeroed above Nyquist
-    Svf tract;
+    float pw = 1.f, norm = 1.f, dcS = 0.f; // syrinx pulse width, its level, its mean
+    float mod = 0.f, bMean = 0.f;    // bronchial FM
+    float m1 = 1.f, m2 = 2.f, m3 = 3.f; // formants, as multiples of the pitch
+    float fixed2 = 0.f;              // a fixed tract band, Hz (0: none)
+    float fMean = 0.f;               // the note's mean pitch, for the frog
+    float g2 = 0.45f, g3 = 0.45f;    // the frog's outer formants
+    int ctl = 0;
+    BirdsVcf tr1, tr2, tr3;
+    BirdsHip beak, beak2;
+    bool lowCut = false;             // the note has no first partial
 
-    void reset() { on = false; tract.reset(); }
+    void reset() {
+        on = false;
+        tr1.reset(); tr2.reset(); tr3.reset(); beak.reset(); beak2.reset();
+        syrPh = bPh = pulsePh = 0.f;
+        ctl = 0;
+    }
 
     static float env(const birdsdata::Env& e, float x, int& i) {
         using namespace birdsdata;
@@ -80,6 +161,21 @@ struct BirdsVoice {
         float f = d > 0.f ? clampf((x - X[i]) / d, 0.f, 1.f) : 1.f;
         return Y[i] + (Y[i + 1] - Y[i]) * f;
     }
+    // the envelope's mean over the note, by its breakpoints
+    static float envMean(const birdsdata::Env& e) {
+        using namespace birdsdata;
+        if (e.n == 0) return 1.f;
+        if (e.n == 1) return kY[e.at];
+        const float* X = kX + e.at;
+        const float* Y = kY + e.at;
+        float s = 0.f, w = 0.f;
+        for (int k = 0; k + 1 < e.n; k++) {
+            float d = X[k + 1] - X[k];
+            s += d * 0.5f * (Y[k] + Y[k + 1]);
+            w += d;
+        }
+        return w > 0.f ? s / w : Y[0];
+    }
 
     void start(float sr, Rng& rng, const birdsdata::Note& note, float p, float lv, float stretch) {
         n = &note;
@@ -87,8 +183,6 @@ struct BirdsVoice {
         t = 0.f;
         dt = 1.f / std::max(1.f, note.dur * stretch * sr);
         iF = iA = iP = iPF = 0;
-        for (int k = 0; k < birdsdata::kMaxPartials; k++) ph[k] = 0.f;
-        fmPh = 0.f;
         pulsePh = 0.f;
         // a pulse rate in the audio band is timbre and follows the pitch
         pulseRate = note.pulseRate > 100.f ? note.pulseRate * p : note.pulseRate / stretch;
@@ -96,16 +190,71 @@ struct BirdsVoice {
         rA = rng.bi(); rB = rng.bi(); rPh = 0.f;
         pitch = p;
         level = lv * note.gain;
-        // the highest frequency the note reaches, for the Nyquist guard
-        float fmax = 0.f;
-        for (int k = 0; k < note.freq.n; k++) fmax = std::max(fmax, std::fabs(birdsdata::kY[note.freq.at + k]));
-        float top = std::fabs(note.fOff) + std::fabs(note.fScale) * (note.freq.n ? fmax : 0.f) + note.jitterHz +
-                    note.fmHz + std::fabs(note.pulseFreqScale);
-        for (int k = 0; k < birdsdata::kMaxPartials; k++)
-            w[k] = (k < note.np && note.mult[k] * top * p < 0.45f * sr) ? note.weight[k] : 0.f;
-        if (note.tractMix > 0.f) {
-            tract.reset();
-            tract.set(sr, note.tractHz * std::sqrt(p), note.tractQ);
+        ctl = 0;
+        fMean = note.fOff + (note.freq.n ? note.fScale * envMean(note.freq) : 0.f);
+        if (note.pulseFreq.n) fMean += note.pulseFreqScale * envMean(note.pulseFreq);
+        fMean *= p;
+        // the strongest partials, for the formants
+        int o[3] = {0, -1, -1};
+        for (int k = 1; k < note.np; k++) {
+            float wk = note.weight[k];
+            if (wk > note.weight[o[0]]) { o[2] = o[1]; o[1] = o[0]; o[0] = k; }
+            else if (o[1] < 0 || wk > note.weight[o[1]]) { o[2] = o[1]; o[1] = k; }
+            else if (o[2] < 0 || wk > note.weight[o[2]]) o[2] = k;
+        }
+        m1 = note.np ? note.mult[o[0]] : 1.f;
+        m2 = o[1] >= 0 ? note.mult[o[1]] : 2.f * m1;
+        m3 = o[2] >= 0 ? note.mult[o[2]] : 3.f * m1;
+        // frog.pd's outer formants are at 0.45; one the call's partials do
+        // not have is left out, a weak one is as weak as its partial
+        float w1 = note.np ? std::max(1e-6f, note.weight[o[0]]) : 1.f;
+        g2 = o[1] >= 0 ? std::min(0.45f, note.weight[o[1]] / w1) : 0.f;
+        g3 = o[2] >= 0 ? std::min(0.45f, note.weight[o[2]] / w1) : 0.f;
+        if (note.tractMix > 0.f) g2 = 0.45f;
+        fixed2 = note.tractMix > 0.f ? note.tractHz * std::sqrt(p) : 0.f;
+        lowCut = false;
+        if (frog) {
+            // frog.pd: the unscaled formant is the Q 60 one, the two at 0.45
+            // are Q 80 and Q 40
+            tr1.setQ(60.f); tr2.setQ(80.f); tr3.setQ(40.f);
+            float fm = std::max(20.f, std::fabs(fMean));
+            tr1.setFreq(sr, std::min(m1 * fm, 0.45f * sr));
+            tr2.setFreq(sr, fixed2 > 0.f ? fixed2 : std::min(m2 * fm, 0.45f * sr));
+            tr3.setFreq(sr, std::min(m3 * fm, 0.45f * sr));
+            beak.set(sr, 10.f);
+            syrPh = 0.f; bPh = 0.f;
+        } else {
+            // pw from the partials: the share of the weights above the first
+            float e1 = 0.f, eu = 0.f;
+            for (int k = 0; k < note.np; k++) {
+                float w2 = note.weight[k] * note.weight[k];
+                if (note.mult[k] <= 1.01f) e1 += w2; else eu += w2;
+            }
+            float r = clampf(std::sqrt(eu / std::max(1e-9f, e1 + eu)), 0.1f, 0.61f);
+            float a = 2.f * r / (1.f + r * r);
+            pw = std::sqrt(2.f * a / (1.f - a));
+            dcS = 1.f / std::sqrt(1.f + pw * pw);
+            // the pulse's AC RMS: harmonics 2 C r^n, C = 1 / (sqrt(1 - a^2) (1 + pw^2 / 2))
+            float C = 1.f / (std::sqrt(1.f - a * a) * (1.f + 0.5f * pw * pw));
+            norm = std::sqrt(1.f - r * r) / (2.f * C * r * 1.41421356f);
+            // the bronchus: vposc of width 1 swings 0.5..1, mean 1 / sqrt 2
+            mod = note.fmHz > 0.f ? 2.f * note.fmHz * p : 0.f;
+            bMean = 0.70710678f;
+            // the beak's high pass; a note whose partials start above the
+            // first (barn owl) gets it twice, just under its lowest partial,
+            // as the syrinx pulse always carries the first
+            float mlo = 1e9f;
+            for (int k = 0; k < note.np; k++) mlo = std::min(mlo, note.mult[k]);
+            lowCut = note.np > 0 && mlo > 1.4f;
+            float cut = lowCut ? 0.9f * mlo * std::max(50.f, std::fabs(fMean)) : 100.f;
+            // the trachea's Q: the book's 2 to 5, 4 or the note's tract Q;
+            // the top of the range where the first partial must go
+            float q = note.tractMix > 0.f ? clampf(note.tractQ, 2.f, 5.f) : 4.f;
+            if (lowCut) q = 5.f;
+            tr1.setQ(q); tr2.setQ(q);
+            beak.set(sr, std::min(cut, 0.4f * sr));
+            beak2.set(sr, std::min(cut, 0.4f * sr));
+            syrPh = 0.f; bPh = 0.f;
         }
     }
 
@@ -117,7 +266,7 @@ struct BirdsVoice {
         float isr = 1.f / sr;
         float f = N.fOff + (N.freq.n ? N.fScale * env(N.freq, t, iF) : 0.f);
         float gate = 1.f;
-        if (pulseRate > 0.f) {
+        if (pulseRate > 0.f && !(frog && N.pulseRate > 100.f)) {
             float x = pulsePh / N.pulseDuty;
             if (x < 1.f) {
                 if (N.pulse.n) gate = env(N.pulse, x, iP);
@@ -134,27 +283,57 @@ struct BirdsVoice {
             if (jPh >= 1.f) { jPh -= (float)(int)jPh; jA = jB; jB = rng.bi(); }
             f += N.jitterHz * pitch * (jA + (jB - jA) * jPh);
         }
-        if (N.fmHz > 0.f) {
-            f += N.fmHz * pitch * BirdsSine::at(sine, fmPh);
-            fmPh += (N.fmRatio * f + N.fmRate) * isr;
-            fmPh -= (float)(int)fmPh;
-            if (fmPh < 0.f) fmPh += 1.f;
+        float y;
+        lowCut = false;
+        if (frog) {
+            // frog.pd: 1 / (1 + (42 wrap(phi))^2), three formants, hip~ 10
+            syrPh += std::max(0.f, f) * isr;
+            if (N.fmHz > 0.f) {
+                float b = BirdsSine::at(sine, bPh + 0.25f);
+                bPh += (N.fmRatio * f + N.fmRate) * isr;
+                bPh -= std::floor(bPh);
+                syrPh += N.fmHz * pitch * b * isr;
+            }
+            syrPh -= std::floor(syrPh);
+            float x = 42.f * syrPh;
+            // less its mean, atan(42) / 42, so no DC reaches the level
+            float pulse = 1.f / (1.f + x * x) - 0.03683f;
+            y = tr1.step(pulse) + g2 * tr2.step(pulse) + g3 * tr3.step(pulse);
+            y *= 2.2f;
+        } else {
+            // the bronchus, then the syrinx at base + mod * ring
+            float base = 0.5f * f;
+            if (mod > 0.f) {
+                float c = BirdsSine::at(sine, bPh + 0.25f);
+                float b1 = 1.f / (1.f + c * c);
+                bPh += 0.5f * (N.fmRatio * f + N.fmRate * pitch) * isr;
+                bPh -= std::floor(bPh);
+                base += mod * (b1 - bMean);
+            }
+            if (ctl == 0) {
+                // the trachea follows the note
+                float fh = std::fabs(f);
+                tr1.setFreq(sr, std::min(m1 * fh, 0.45f * sr));
+                tr2.setFreq(sr, fixed2 > 0.f ? fixed2 : std::min(m2 * fh, 0.45f * sr));
+            }
+            syrPh += std::max(0.f, base) * isr;
+            syrPh -= (float)(int)syrPh;
+            float c = pw * BirdsSine::at(sine, syrPh + 0.25f);
+            // less its mean, 1 / sqrt(1 + pw^2): no DC under the level
+            float s = 1.f / (1.f + c * c) - dcS;
+            y = (tr1.step(s) + tr2.step(s)) * norm * 0.5f;
         }
-        float y = 0.f;
-        float inc = std::max(0.f, f) * isr;
-        for (int k = 0; k < N.np; k++) {
-            y += w[k] * BirdsSine::at(sine, ph[k]);
-            ph[k] += N.mult[k] * inc;
-            ph[k] -= (float)(int)ph[k];
-        }
+        if (++ctl >= kCtl) ctl = 0;
         float a = env(N.amp, t, iA) * gate * level;
         if (N.rough > 0.f) {
             rPh += N.roughRate * isr;
             if (rPh >= 1.f) { rPh -= (float)(int)rPh; rA = rB; rB = rng.bi(); }
             a *= 1.f - N.rough + N.rough * std::fabs(rA + (rB - rA) * rPh);
         }
-        y *= a;
-        if (N.tractMix > 0.f) y = (1.f - N.tractMix) * y + N.tractMix * tract.bpNorm(y);
+        // the beak last: after the attenuator, so the level's movements do
+        // not modulate the pulses' DC into the low end
+        y = beak.step(y * a);
+        if (lowCut) y = beak2.step(y);
         t += dt;
         if (t >= 1.f) on = false;
         return y;
@@ -223,7 +402,7 @@ struct Birds : Engine {
         return v < birdsdata::kBirdCount ? birdsdata::kSpecies[v].name : "Mix";
     }
     float trim() const override {
-        static const float t[kVariants] = {0.61f, 0.44f, 1.13f, 0.63f, 0.73f, 1.07f, 0.83f, 2.5f, 1.88f, 0.56f};
+        static const float t[kVariants] = {1.09f, 0.85f, 1.88f, 1.92f, 1.27f, 2.66f, 2.08f, 4.49f, 1.43f, 1.11f};
         return t[variant];
     }
 
