@@ -1,28 +1,49 @@
-// locus - Buzz, flying insects after Farnell chapter 50.
+// locus - Buzz, flying insects: Farnell's patches for the wings, the
+// flight on top.
 //
-// The book's analysis of a fly's wing (Bennet-Clark and Ewing): a fast
-// upstroke and a slower, pressure-making downstroke, heard as a sawtooth-like
-// spectrum with the second harmonic the strongest. A steady wingbeat sounds
-// nothing like a fly; what makes it one is the beat frequency wandering by up
-// to 20% at a few hertz, both wings from one common source, the second wing
-// a touch off the first so the two drift in and out of phase, and the insect
-// moving about. So each insect here is:
-//   wing     the stroke's spectrum built directly, ten harmonics summed by
-//            the Chebyshev recurrence on one cosine (the book's fly table for
-//            Fly, a thinner whine for Mosquito, a fuller hum for Bee), the
-//            second wing a few harmonics a percent or so away; Texture tilts
-//            the spectrum and roughens each stroke
-//   warble   a smoothed random walk on the beat frequency, a few hertz
-//   flight   a point that wanders round a resting place on a damped spring,
-//            with darts (Erratic), and lands now and then (flies, bees) and
-//            falls silent, taking off with the pitch rising into the beat
-//   fly-by   now and then one leaves its place on a line that passes close
-//            to the listener and settles on the far side: a moving source,
-//            heard through a delay whose length follows the distance
-//            (Doppler), a gain that rises steeply inside a metre and the Spot
-//            following the azimuth; the event fires at the closest point
-// Swarm is many bees round a cloud whose centre does the wandering and the
-// passing, so the whole hum moves.
+// The sound of each insect is a port of the signal flow of one of Andy
+// Farnell's Pure Data patches for Designing Sound (MIT Press 2010, chapter 50
+// and the insects collection that comes with it), with Pd's own objects
+// reproduced where the sound depends on them (lop~, hip~ and bp~ by Pd's
+// coefficient laws, phasor~, osc~ as a table cosine):
+//   Fly       buzzing-housefly.pd, the book's figure 50.14: two flywing.pd
+//             wings. One noise through two lop~ 4, * 700, + 220 Hz is the
+//             beat of both (the book: modulating each wing separately sounds
+//             completely wrong); a second noise through two lop~ 5 gives the
+//             wing resonance 5 + 40 n and the second wing's offset 3 n Hz.
+//             The wing (figure 50.13): a phasor bent into an asymmetric
+//             triangle, 12 min(0.2 p, 1 - p) - 1; the upstroke is its
+//             positive half to the fourth power, * 2; the downstroke its
+//             negative half plus half of itself times cos(2 pi wrap(res x)),
+//             the underdamped wobble; the sum through hip~ 700. Both wings
+//             * 0.1.
+//   Mosquito  "mosquito" from insectsall.pd: two phasor~ wings at 600 Hz plus
+//             3000 * lop~ 0.2 and 2000 * lop~ 1 of one noise, the second wing
+//             off the first by an osc~ whose frequency is that 2000 * lop~ 1;
+//             each wing a pulse, phasor > 0.97, through bp~ 8000 Q12; * 0.02
+//   Bee       "bee" from insectsall.pd: the mosquito's patch at 300 Hz plus
+//             5000 * lop~ 0.2 and 2000 * lop~ 1, through bp~ 6000 Q12
+//   Swarm     many bees round a cloud
+// Knobs onto the patches' own numbers: Wingbeat scales the base beat (220,
+// 600, 300 Hz) from 0.6 to 1.65 times; Erratic scales the noise depths
+// (700, 40 and 3 for the fly; 3000 and 2000 for mosquito and bee) from a
+// fifth to twice, and makes the flight darting; Texture is the fly's wing
+// resonance (5 + 40 n, times 0.4 to 2.5) and the pulse width of the
+// mosquito's and bee's wings (phasor > 0.97, 1.5% to 6%).
+// The noise into the lop~ chains is scaled by sqrt(sr / 48000), so the
+// wander is the patch's at 48 kHz at any rate. The patches' random on/off
+// gate (noise through two lop~ 0.2, its sign) and their fixed pan are left
+// to the flight below, which lands and places the insects.
+//
+// What is ours, the flight: each insect wanders round a resting place on a
+// damped spring, with darts (Erratic), lands now and then (flies, bees) and
+// falls silent, taking off with the beat rising into its own; its beat
+// rises a little with speed. Now and then one leaves its place on a line
+// that passes close to the listener and settles on the far side: a moving
+// source, heard through a delay whose length follows the distance
+// (Doppler), a gain that rises steeply inside a metre and the Spot following
+// the azimuth; the event fires at the closest point. Swarm is many bees round
+// a cloud whose centre does the wandering and the passing.
 #pragma once
 
 #include "engine.hpp"
@@ -44,23 +65,52 @@ struct Buzz : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {0.0588f, 0.0814f, 0.0676f, 0.062f};
+        static const float t[4] = {29.4f, 2.0f, 25.f, 26.f};
         return t[variant];
     }
     enum { MOSQUITO, FLY, BEE, SWARM };
 
     enum { kMax = 24 };
-    enum { kHarm = 10 };
-    enum { kHarm2 = 5 };     // the second wing's harmonics
     enum { kLine = 8192 };   // the Doppler line, 170 ms at 48 kHz
 
-    // sin(2 pi x), a parabola refined once: error about 0.001
-    static float sinTurn(float x) {
-        x -= (float)(int)x; // x >= 0 here
-        float t = 2.f * x - 1.f;
-        float y = 4.f * t * (1.f - std::fabs(t));
-        y = 0.225f * (y * std::fabs(y) - y) + y;
-        return -y;
+    // Pd's lop~: k = 2 pi f / sr, clipped to 0..1
+    struct Lop {
+        float y = 0.f, k = 0.f;
+        void set(float sr, float hz) { k = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += k * (x - y); return y; }
+    };
+    // Pd's hip~ (0.44 on): coef = 1 - 2 pi f / sr, output scaled by (1 + coef) / 2
+    struct Hip {
+        float last = 0.f, coef = 0.f, norm = 1.f;
+        void set(float sr, float hz) { coef = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f); norm = 0.5f * (1.f + coef); }
+        float step(float x) { float n = x + coef * last; float y = norm * (n - last); last = n; return y; }
+    };
+    // cos(2 pi x), as Pd's osc~ and cos~: a table read with interpolation
+    enum { kCos = 2048 };
+    static const float* cosTable() {
+        static float t[kCos + 1];
+        static bool done = false;
+        if (!done) {
+            for (int i = 0; i <= kCos; i++) t[i] = std::cos(kTwoPi * i / kCos);
+            done = true;
+        }
+        return t;
+    }
+    static float cosT(const float* t, float x) {
+        x -= std::floor(x);
+        float f = x * kCos;
+        int i = (int)f;
+        f -= (float)i;
+        i &= kCos - 1;
+        return t[i] + (t[i + 1] - t[i]) * f;
+    }
+    // flywing.pd: one wing, phase p, resonance res
+    static float flywing(const float* t, float p, float res) {
+        float w = 12.f * std::min(0.2f * p, 1.f - p) - 1.f;
+        float neg = std::min(w, 0.f), pos = std::max(w, 0.f);
+        float x = res * neg;
+        float up = pos * pos;
+        return 0.5f * neg * cosT(t, x) + neg + 2.f * up * up;
     }
 
     // A moving source: a fractional delay whose length is the distance over
@@ -113,12 +163,11 @@ struct Buzz : Engine {
         float amp = 0.f, lift = 1.f;       // smoothed level and takeoff pitch
         bool clean = true;                 // the line holds nothing stale
         // sound
-        float f0 = 220.f, level = 1.f, detune = 0.01f;
-        float ph1 = 0.f, ph2 = 0.f;
-        float warble = 0.f, warbleT = 0.f, warbleTimer = 0.f;
-        float split = 0.f, splitT = 0.f, splitTimer = 1.f;
-        float stroke = 1.f;
-        Svf raspHp;
+        float f0 = 220.f, level = 1.f;
+        float ph1 = 0.f, ph2 = 0.f, det = 0.f;
+        Lop la1, la2, lb1, lb2;  // fly: lop~ 4 x2, lop~ 5 x2; mosquito/bee: lop~ 0.2, lop~ 1
+        Hip h1, h2;              // the wings' hip~ 700
+        PdBp bp1, bp2;           // the wings' bp~
         BuzzMover mover;
     };
     Insect in[kMax];
@@ -131,16 +180,15 @@ struct Buzz : Engine {
     int variant = FLY;
     int count = 2;
     float wing = 0.5f, erratic = 0.5f, flyby = 0.5f, texture = 0.5f;
-    float beatMul = 1.f, warbleDepth = 0.08f, rough = 0.1f, raspAmt = 0.3f;
+    float beatMul = 1.f, depthMul = 1.f, resMul = 1.f, thresh = 0.97f;
+    const float* cs = cosTable();
     float passTimer = 5.f;
-    float amps1[kHarm], amps2[kHarm2];
     bool eventDue = false;
 
     // per variant
     struct Kind {
         float beat;       // wingbeat at the knob's centre, Hz
         float spread;     // individual spread of the beat, fraction
-        float warble;     // warble depth at Erratic 1
         float speed;      // a fly-by's speed, m/s
         float near;       // closest pass at fly-by 1, m
         float home0, home1; // resting places, m
@@ -151,38 +199,16 @@ struct Buzz : Engine {
     };
     const Kind& kind() const {
         static const Kind k[4] = {
-            {560.f, 0.06f, 0.10f, 0.7f, 0.12f, 1.2f, 3.5f, 0.6f, 30.f, 3.f, 2.0f, 0.8f},
-            {210.f, 0.10f, 0.20f, 2.5f, 0.25f, 1.5f, 5.0f, 1.6f, 8.f, 4.f, 3.0f, 1.f},
-            {235.f, 0.05f, 0.12f, 3.5f, 0.3f, 2.0f, 6.0f, 1.0f, 10.f, 3.f, 3.0f, 1.f},
-            {240.f, 0.07f, 0.10f, 1.4f, 0.6f, 4.0f, 9.0f, 1.4f, 0.f, 0.f, 2.5f, 1.f},
+            {600.f, 0.06f, 0.7f, 0.12f, 1.2f, 3.5f, 0.6f, 30.f, 3.f, 2.0f, 0.8f},
+            {220.f, 0.10f, 2.5f, 0.25f, 1.5f, 5.0f, 1.6f, 8.f, 4.f, 3.0f, 1.f},
+            {300.f, 0.05f, 3.5f, 0.3f, 2.0f, 6.0f, 1.0f, 10.f, 3.f, 3.0f, 1.f},
+            {300.f, 0.07f, 1.4f, 0.6f, 4.0f, 9.0f, 1.4f, 0.f, 0.f, 2.5f, 1.f},
         };
         return k[variant];
     }
     int maxCount() const {
         static const int m[4] = {6, 6, 10, 24};
         return m[variant];
-    }
-
-    void spectrum() {
-        // the book's fly table (fig. 50.3), a thin whine, a full hum
-        static const float base[3][kHarm] = {
-            {1.f, 0.62f, 0.42f, 0.30f, 0.21f, 0.15f, 0.10f, 0.07f, 0.05f, 0.035f},
-            {0.877f, 1.f, 0.503f, 0.2f, 0.216f, 0.066f, 0.044f, 0.039f, 0.029f, 0.013f},
-            {1.f, 0.85f, 0.62f, 0.48f, 0.36f, 0.27f, 0.2f, 0.15f, 0.11f, 0.08f},
-        };
-        // signs keep the summed cosines from all peaking together
-        static const float sign[kHarm] = {1.f, -1.f, -1.f, 1.f, 1.f, -1.f, 1.f, -1.f, -1.f, 1.f};
-        const float* b = base[variant == MOSQUITO ? 0 : (variant == FLY ? 1 : 2)];
-        float tilt = expmap(texture, 0.55f, 1.5f);
-        float g = 1.f, e = 0.f;
-        for (int k = 0; k < kHarm; k++) {
-            amps1[k] = b[k] * g * sign[k];
-            e += amps1[k] * amps1[k];
-            g *= tilt;
-        }
-        float norm = 1.f / std::sqrt(e);
-        for (int k = 0; k < kHarm; k++) amps1[k] *= norm;
-        for (int k = 0; k < kHarm2; k++) amps2[k] = amps1[k] * 0.55f;
     }
 
     void place(Rng& rng, float& px, float& py, float r0, float r1) {
@@ -209,11 +235,17 @@ struct Buzz : Engine {
             a.amp = 0.f;
             a.f0 = k.beat * (1.f + k.spread * rng.bi());
             a.level = rng.range(0.6f, 1.f);
-            a.detune = rng.range(0.006f, 0.02f) * (rng.chance(0.5f) ? 1.f : -1.f);
-            a.ph1 = rng.uni(); a.ph2 = rng.uni();
-            a.raspHp.reset();
-            a.warbleTimer = rng.uni() * 0.1f;
-            a.splitTimer = rng.expo(4.f);
+            // the wings start together, as the patch's two phasors do
+            a.ph1 = rng.uni(); a.ph2 = variant == FLY ? a.ph1 : rng.uni(); a.det = 0.f;
+            float sr = ctx.sr;
+            if (variant == FLY) {
+                a.la1.set(sr, 4.f); a.la2.set(sr, 4.f); a.lb1.set(sr, 5.f); a.lb2.set(sr, 5.f);
+            } else {
+                a.la1.set(sr, 0.2f); a.lb1.set(sr, 1.f);
+            }
+            a.h1.set(sr, 700.f); a.h2.set(sr, 700.f);
+            float bf = variant == MOSQUITO ? 8000.f : 6000.f;
+            a.bp1.set(sr, bf, 12.f); a.bp2.set(sr, bf, 12.f);
         }
         place(rng, cax, cay, k.home0, k.home1);
         cx = cax; cy = cay; cvx = cvy = 0.f;
@@ -221,7 +253,6 @@ struct Buzz : Engine {
         cPassing = cPassed = false;
         passTimer = rng.range(1.f, 4.f);
         eventDue = false;
-        spectrum();
     }
 
     // a line from (px, py) that grazes a circle of radius dmin round the
@@ -255,15 +286,12 @@ struct Buzz : Engine {
         if (variant == SWARM) count = 2 + (int)(c.amount * (std::min(cap, mc) - 2) + 0.5f);
         else count = 1 + (int)(c.amount * c.amount * (mc - 1) + 0.5f);
         count = std::min<int>(count, std::min<int>(cap, kMax));
-        float tex = c.p[3];
-        bool texMoved = std::fabs(tex - texture) > 1e-4f;
-        wing = c.p[0]; erratic = c.p[1]; flyby = c.p[2]; texture = tex;
-        if (texMoved) spectrum();
-        beatMul = expmap(wing, 0.6f, 1.65f);
-        warbleDepth = k.warble * (0.1f + 0.9f * erratic);
-        rough = 0.04f + 0.3f * texture;
-        static const float rasp[4] = {0.25f, 0.6f, 0.5f, 0.4f};
-        raspAmt = rasp[variant] * (0.15f + 1.7f * texture * texture);
+        wing = c.p[0]; erratic = c.p[1]; flyby = c.p[2]; texture = c.p[3];
+        // 1 at the centre of each knob: the patches' own numbers
+        beatMul = wing < 0.5f ? lerpf(0.6f, 1.f, wing * 2.f) : lerpf(1.f, 1.65f, wing * 2.f - 1.f);
+        depthMul = erratic < 0.5f ? expmap(erratic * 2.f, 0.2f, 1.f) : expmap(erratic * 2.f - 1.f, 1.f, 2.f);
+        resMul = texture < 0.5f ? expmap(texture * 2.f, 0.4f, 1.f) : expmap(texture * 2.f - 1.f, 1.f, 2.5f);
+        thresh = 1.f - 0.03f * (texture < 0.5f ? expmap(texture * 2.f, 0.5f, 1.f) : expmap(texture * 2.f - 1.f, 1.f, 2.f));
         float push = (0.5f + 6.f * erratic) * k.radius;
         float dmin = expmap(flyby, 1.8f, k.near);
 
@@ -386,18 +414,6 @@ struct Buzz : Engine {
             }
             a.mover.update(ctx, a.x, a.y, a.z, wasSilent);
 
-            // the warble: a smoothed random walk, a few hertz
-            a.warbleTimer -= dt;
-            if (a.warbleTimer <= 0.f) { a.warbleTimer = rng.expo(0.12f); a.warbleT = rng.bi(); }
-            a.warble += (1.f - std::exp(-dt / 0.06f)) * (a.warbleT - a.warble);
-            // a mosquito flips: one wing slows while the other speeds up
-            a.splitTimer -= dt;
-            if (a.splitTimer <= 0.f) {
-                a.splitTimer = rng.expo(1.f / std::max(0.05f, erratic * (variant == MOSQUITO ? 1.2f : 0.4f)));
-                a.splitT = erratic > 0.2f ? rng.bi() * 0.06f * erratic : 0.f;
-            }
-            a.splitT *= std::exp(-dt / 0.12f);
-            a.split += (1.f - std::exp(-dt / 0.02f)) * (a.splitT - a.split);
         }
     }
 
@@ -406,8 +422,8 @@ struct Buzz : Engine {
         Rng& rng = *ctx.rng;
         const Kind& k = kind();
         if (eventDue) { bus.event[0] = 1; eventDue = false; }
-        // a swarm's bees are many and blurred: fewer harmonics each
-        int nh1 = variant == SWARM ? 7 : kHarm, nh2 = variant == SWARM ? 3 : kHarm2;
+        const float* t = cs;
+        float nscale = std::sqrt(ctx.sr / 48000.f);
         for (int i = 0; i < kMax; i++) {
             Insect& a = in[i];
             if (a.amp <= 0.f) continue;
@@ -415,40 +431,32 @@ struct Buzz : Engine {
             // the beat rises a little with speed, falls when it lands
             float speed = std::sqrt(a.vx * a.vx + a.vy * a.vy);
             float effort = 1.f + 0.03f * std::min(2.f, speed / std::max(0.3f, k.speed));
-            float f = a.f0 * beatMul * effort * a.lift * (1.f + warbleDepth * a.warble);
-            float inc1 = f * isr;
-            float inc2 = f * (1.f + a.detune + a.split) * isr;
+            float base = a.f0 * beatMul * effort * a.lift;
             float lv = a.amp * a.level * k.level;
-            float ra = raspAmt * lv;
-            a.raspHp.set(ctx.sr, std::min(f * 5.f, 0.4f * ctx.sr), 0.6f);
             for (int n = 0; n < kBlock; n++) {
-                a.ph1 += inc1;
-                if (a.ph1 >= 1.f) { a.ph1 -= 1.f; a.stroke = 1.f + rough * rng.bi(); }
-                a.ph2 += inc2;
-                if (a.ph2 >= 1.f) a.ph2 -= 1.f;
-                // Chebyshev: T_k(cos t) = cos(k t)
-                float c = sinTurn(a.ph1 + 0.25f), c2 = 2.f * c;
-                float t0 = 1.f, t1 = c, y = amps1[0] * c;
-                for (int h = 1; h < nh1; h++) {
-                    float t2 = c2 * t1 - t0;
-                    y += amps1[h] * t2;
-                    t0 = t1; t1 = t2;
+                float out;
+                if (variant == FLY) {
+                    // buzzing-housefly.pd
+                    float na = a.la2.step(a.la1.step(rng.bi() * nscale));
+                    float nb = a.lb2.step(a.lb1.step(rng.bi() * nscale));
+                    float f = base + 700.f * depthMul * na * a.lift;
+                    float res = (5.f + 40.f * depthMul * nb) * resMul;
+                    a.ph1 += std::max(0.f, f) * isr; a.ph1 -= (float)(int)a.ph1;
+                    a.ph2 += std::max(0.f, f + 3.f * depthMul * nb) * isr; a.ph2 -= (float)(int)a.ph2;
+                    out = (a.h1.step(flywing(t, a.ph1, res)) + a.h2.step(flywing(t, a.ph2, res))) * 0.1f;
+                } else {
+                    // mosquito / bee from insectsall.pd
+                    float nz = rng.bi() * nscale;
+                    float slow = a.la1.step(nz), mid = a.lb1.step(nz);
+                    float f = base + ((variant == MOSQUITO ? 3000.f : 5000.f) * slow + 2000.f * mid) * depthMul * a.lift;
+                    a.det += 2000.f * depthMul * mid * isr; a.det -= std::floor(a.det);
+                    float f2 = f + cosT(t, a.det);
+                    a.ph1 += std::max(0.f, f) * isr; a.ph1 -= (float)(int)a.ph1;
+                    a.ph2 += std::max(0.f, f2) * isr; a.ph2 -= (float)(int)a.ph2;
+                    float p1 = a.ph1 > thresh ? 1.f : 0.f, p2 = a.ph2 > thresh ? 1.f : 0.f;
+                    out = (a.bp1.step(p1) + a.bp2.step(p2)) * 0.02f;
                 }
-                float d = sinTurn(a.ph2 + 0.25f), d2 = 2.f * d;
-                t0 = 1.f; t1 = d;
-                float w = amps2[0] * d;
-                for (int h = 1; h < nh2; h++) {
-                    float t2 = d2 * t1 - t0;
-                    w += amps2[h] * t2;
-                    t0 = t1; t1 = t2;
-                }
-                // the rasp: a band-limited saw above the fifth harmonic, the
-                // stroke's hard edge the ten harmonics leave out
-                float saw = 2.f * a.ph1 - 1.f;
-                if (a.ph1 < inc1) { float t = a.ph1 / inc1; saw -= t + t - t * t - 1.f; }
-                else if (a.ph1 > 1.f - inc1) { float t = (a.ph1 - 1.f) / inc1; saw -= t * t + t + t + 1.f; }
-                float r = a.raspHp.hp(saw);
-                float out = (y * a.stroke + w) * lv + r * a.stroke * ra;
+                out *= lv;
                 if (variant == SWARM) a.mover.putStill(out, bus, n);
                 else a.mover.put(out, bus, n);
             }
