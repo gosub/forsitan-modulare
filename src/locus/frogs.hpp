@@ -1,12 +1,19 @@
 // locus - Frogs, a chorus of callers from Bill Schottstaedt's animals.scm.
 //
-// Every species here is his CLM rendering, built from sonograms, read by
-// tools/locus/gen_birds.py into src/locus/birds_data.hpp and played by the
-// same breakpoint voice as Birds (see birds.hpp): partials under a
-// frequency and an amplitude envelope, a pulse gate whose own envelope
-// repeats each period (the toad's trill, the tree frog's buzz at its own
-// pitch), FM (the peeper), random segments on pitch and level, one tract
-// resonance (the bullfrog's formant bank as one band).
+// Every call is his CLM rendering, built from sonograms, read by
+// tools/locus/gen_birds.py into src/locus/birds_data.hpp. It is voiced by
+// Andy Farnell's frog (the "frog" and "frog2" patches in the insects
+// collection of Designing Sound, insectsall.pd), through the breakpoint
+// voice of Birds in its frog form (see birds.hpp): a narrow one-sided pulse
+// train, 1 / (1 + (42 wrap(phi))^2), at the call's pitch envelope, into
+// three vcf~ formants (Q 60 at full level, Q 80 and Q 40 at 0.45, as in
+// frog.pd) and hip~ 10. The vocal sac is the resonator: the formants sit on
+// the call's three strongest partials at its mean pitch and stay there
+// while the pulse rate moves, so the harmonics sweep through them, which is
+// how Farnell's croak works. The rest of the call data drives it as before:
+// the amplitude envelope, the pulse gate (the toad's trill), FM on the
+// pulse rate (the peeper), random segments on pitch and level, and the
+// bullfrog's formant band in place of its second formant.
 //   Spring peeper    a rising whistle at 2.4-3 kHz, about once a second
 //   Green tree frog  a nasal quonk, pulsed at its 277 Hz pitch
 //   American toad    a long musical trill, 22 pulses a second for seconds
@@ -44,7 +51,7 @@ struct Frogs : Engine {
         return v < birdsdata::kFrogCount ? birdsdata::kSpecies[birdsdata::kFrogFirst + v].name : "Pond";
     }
     float trim() const override {
-        static const float t[kVariants] = {0.45f, 1.0f, 0.56f, 1.9f, 1.05f, 0.79f};
+        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 8.0f};
         return t[variant];
     }
 
@@ -78,6 +85,7 @@ struct Frogs : Engine {
         for (int i = 0; i < kMax; i++) {
             Frog& f = frog[i];
             f.s.reset();
+            f.s.voice.frog = true;
             f.s.species = speciesOf(i);
             f.s.az = rng.bi();
             f.s.dist = rng.range(0.4f, 2.f);
