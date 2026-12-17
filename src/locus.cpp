@@ -287,7 +287,8 @@ struct KnobLabel : TransparentWidget {
         if (layer != 1) return;
         std::shared_ptr<Font> font = displayFont();
         if (!font) return;
-        static const char* fallback[6] = {"intensity", "drop", "hard", "patter", "wind", "Leaves"};
+        // the browser preview has no module: Rain's labels, as src/locus/rain.hpp names them
+        static const char* fallback[6] = {"intensity", "drop", "wash", "patter", "wind", "Leaves"};
         std::string t = fallback[k];
         if (module) {
             const locus::Engine* en = module->core.engines[module->engineIndex()];
