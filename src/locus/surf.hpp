@@ -38,9 +38,93 @@
 
 #include "engine.hpp"
 #include "gens.hpp"
-#include "water.hpp"
+#include "rain.hpp"
 
 namespace locus {
+
+// Farnell's running-water source and bubble (Designing Sound ch. 35-36:
+// waterflow, fig. 36.6, and the bubble factory's bubble, fig. 35.12), as
+// first ported for Water. Water now uses van den Doel's bubble model; the
+// rocks' drainage and the foam's pops keep these.
+struct PdWater {
+    typedef Rain::PdLop PdLop;
+
+    // bilexp: random 8192, the sign from its top bit, the magnitude
+    // exp(9 m) / 23000 for m the rest over 4096
+    static float bilexp(Rng& rng) {
+        int r = rng.below(8192);
+        float v = std::exp(9.f * (float)(r % 4096) / 4096.f) / 23000.f;
+        return r > 4096 ? v : -v;
+    }
+
+    // waterflow rate depth
+    struct Flow {
+        float timer = 0.f, f = 800.f, target = 800.f, step = 0.f, ph = 0.f;
+        int left = 0;
+        PdLop env;
+        // set per block: metro period ms, depth Hz, the 1600, slew ms
+        float period = 6.f, depth = 800.f, spread = 1600.f, slew = 2.689f;
+        float lastA = 0.f;
+        void init(float sr, Rng& rng) {
+            env.set(sr, 10.f); env.reset();
+            f = target = depth;
+            left = 0; step = 0.f;
+            ph = rng.uni();
+            // the metro's phase, from a fixed period so that it does not
+            // depend on the controls before a reset
+            period = 6.f;
+            timer = rng.uni() * period;
+            lastA = 0.f;
+        }
+        float tick(float sr, float ms, Rng& rng) {
+            timer -= ms;
+            if (timer <= 0.f) {
+                timer += period;
+                target = depth + spread * bilexp(rng);
+                left = std::max(1, (int)(slew * 0.001f * sr));
+                step = (target - f) / left;
+            }
+            float prev = f;
+            if (left > 0) { f += step; left--; }
+            // fexpr~ $x1 - $x1[-1], per sample at the 48 kHz of the reference
+            float rise = clampf((f - prev) * sr / 48000.f, 0.f, 1.f);
+            float a = env.step(rise) * 0.9f;
+            a *= a;
+            lastA = a;
+            ph += f / sr;
+            ph -= std::floor(ph);
+            return std::cos(kTwoPi * ph) * a * 0.3f;
+        }
+    };
+
+    // env4pow: a ramp that jumps to 1 and falls to 0 in `ms`; 1 - e^4 is the
+    // pitch curve, e^4 (pour) or e^8 (the factory) the level
+    struct Ramp {
+        float e = 0.f, dec = 0.f;
+        void fire(float sr, float ms) { e = 1.f; dec = ms > 0.f ? 1000.f / (ms * sr) : 1.f; }
+        void step() { e = std::max(0.f, e - dec); }
+    };
+
+    // the bubble factory's bubble: s the size; 90 s ms, 2000 (1 - e^4) +
+    // 100 + 300 (1 - s) Hz, lop~ 12 of e^8, times s + 0.1
+    struct Bubble {
+        bool on = false;
+        Ramp r;
+        PdLop lop;
+        Spot spot;
+        float ph = 0.f, base = 400.f, gain = 0.f;
+        float weight() const { return lop.y * gain + r.e; }
+        float step(float isr) {
+            float e2 = r.e * r.e, e4 = e2 * e2;
+            ph += (2000.f * (1.f - e4) + base) * isr;
+            ph -= std::floor(ph);
+            float a = lop.step(e4 * e4) * gain;
+            r.step();
+            if (r.e <= 0.f && a < 1e-5f) on = false;
+            return std::cos(kTwoPi * ph) * a;
+        }
+    };
+};
 
 struct Surf : Engine {
     const char* name() const override { return "Surf"; }
@@ -76,7 +160,7 @@ struct Surf : Engine {
         OnePole flpL, flpR;
         Svf bwL, bwR;
         Mode pebL[4], pebR[4];
-        Water::Flow flowL, flowR;
+        PdWater::Flow flowL, flowR;
         Rain::Drops foamL, foamR, sandL, sandR;
         Rain::PdHip fhpL, fhpR, khL, khR;
         Rain::CPulse knL, knR;
@@ -89,7 +173,7 @@ struct Surf : Engine {
         Bed bed;
         float weight() const { return A * (e1[0] + e1[1] + e1[2] + e1[3]); }
     };
-    typedef Water::Bubble Pop;
+    typedef PdWater::Bubble Pop;
 
     enum { kWaves = 6, kPops = 16 };
     Pool<Wave, kWaves> waves;
