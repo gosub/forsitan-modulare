@@ -1,35 +1,44 @@
-// locus - Electric, after Farnell chapter 39.
+// locus - Electric, a port of Andy Farnell's Pure Data patches for chapter
+// 39 of Designing Sound (MIT Press, 2010): `humandsparks.pd` and the
+// abstractions it uses (`chplz.pd`, `randgate.pd`, `snap.pd`,
+// `spark6formant.pd`, `comb1.pd`), `hum1.pd` and `sparks1.pd`.
 //
-// What Farnell models is a high-voltage transformer with bad insulation:
-// it hums, it arcs, and now and then it snaps.
-//   hum      the mains (exactly 50 or 60 Hz, a double-precision phase) and
-//            its harmonics, built additively by the sine recurrence so every
-//            partial is an exact multiple at any sample rate. Induction
-//            rectifies the vibration, so twice the mains leads; HARMONICS
-//            tilts the series from a dull hum to a bright one. Two copies of
-//            it, from two parts that slip in and out of phase (ch. 39: a
-//            slowly shifting spectrum) sit at two places; UNSTABLE moves
-//            the slip and Farnell's random LFO (lowpassed noise, squared)
-//            on the level. BUZZ drives it into a clip, laminations
-//            rattling.
-//   arcing   Farnell's chirp impulses: a reversed phasor at twice the mains,
-//            magnified by a slowly wandering factor so only its first part
-//            survives, squared and swept through a cosine, a few cycles of
-//            rising pitch per half cycle of the mains; switched by a random
-//            gate and by the hum's own swell, then through a short comb
-//            whose delay follows the LFO (BUZZ)
-//   snaps    a quartic burst of noise and a sine swept from 7 kHz down,
-//            through a four-band spark formant peaking at 720 Hz and a
-//            gentle band at 2.5 kHz. They come as the hum swells past a
-//            threshold (the relaxation cycle) and at random (CRACKLE); each
-//            is an event
-//   corona   along a line, noise that sizzles at the peaks of the voltage,
-//            a Bed around the listener (the mains variants)
-// Radio static is the same electricity heard through a receiver: band
-// limited hiss with slow fading, crackles of distant lightning (sferics,
-// their sizes spread by Farnell's bilinear exponential, the big ones are
-// events), heterodyne whistles drifting where stations beat, and the mains
-// hum breaking through.
+// humandsparks, a transformer with bad insulation:
+//   hum      a rising phasor at twice the mains plus 0.2 Hz and a falling one
+//            at twice the mains minus 0.2 Hz, summed, minus 1: a pulse whose
+//            width walks round at 0.4 Hz. Its level is a random flicker,
+//            500 (noise through lop~ 2 twice)^2, and it is clipped to
+//            -0.9 .. 0.1
+//   sparks   chplz: the falling phasor times 3 + 700 (noise, lop~ 0.1 twice,
+//            rectified); where the product is under 1 it is v, and the
+//            output v cos(2 pi 12 (v + 0.1)^2), hip~ 300: a short chirp at
+//            the end of every cycle. Through randgate 3 0.0008 (open while
+//            noise lowpassed twice at 3 Hz is over 0.0008, the edge smoothed
+//            at 30 Hz) and only while the hum, lowpassed twice at 15 Hz and
+//            times 500, is over 0.1; x 0.6
+//   snaps    threshold~ 0.03 on the hum: each crossing fires snap 1.8, an
+//            osc~ falling from 7020 Hz under a 10 ms line and noise under a
+//            500 ms line to the fourth power, through spark6formant (bp~
+//            1296 Q 8 x 2.5, 864 Q 7 x 1.2, 8280 Q 5 x 2, 12960 Q 5 x 2,
+//            then bp~ 2500 Q 0.5); x 0.05
+//   comb1    all three into a delay of 20 ms plus the flicker, fed back at
+//            0.2 through lop~ 3000
+// hum1 is the hum alone: both phasors rising, clipped to +-0.5, times the
+// flicker, through the same comb. sparks1 is the sparks alone: chplz on a
+// falling phasor at twice the mains, factor 4 + 700 (...), randgate, x 0.4.
+//
+// Variants: Mains 50 Hz and Mains 60 Hz are humandsparks at 100 and 120 Hz,
+// Arcing is sparks1, Transformer is hum1 (at 50 Hz). The phasors run in
+// double precision so the mains is exact at any rate.
+// Knobs: INTENSITY moves randgate's threshold (x4 .. x0.25 of 0.0008: more
+// arcing as it turns up), HARMONICS the comb's feedback (0 .. 0.4, the
+// patch's 0.2 at the middle), BUZZ the flicker's 500 (x0.25 .. x4),
+// UNSTABLE the phasors' 0.2 Hz slip (0 .. 0.4 Hz), CRACKLE the snaps' 0.05
+// (0 .. 0.1).
+// Pd's objects keep their formulas: lop~, hip~, bp~ with Pd's own cosine
+// (zero above a quarter of the rate), clip~, threshold~, vd~. The noise into
+// the slow lowpasses is scaled by sqrt(sr / 48 kHz) so the flicker and the
+// gates behave as at 48 kHz at any rate.
 #pragma once
 
 #include "engine.hpp"
@@ -45,409 +54,218 @@ struct Electric : Engine {
         static const char* l[4] = {"harmonics", "buzz", "unstable", "crackle"};
         return l[i];
     }
-    int variantCount() const override { return 5; }
+    int variantCount() const override { return 4; }
     const char* variantName(int v) const override {
-        static const char* n[5] = {"Mains 50 Hz", "Mains 60 Hz", "Neon", "Transformer", "Radio static"};
+        static const char* n[4] = {"Mains 50 Hz", "Mains 60 Hz", "Arcing", "Transformer"};
         return n[v];
     }
     float trim() const override {
-        static const float t[5] = {0.2f, 0.2f, 0.18f, 0.172f, 0.82f};
+        static const float t[4] = {4.f, 4.f, 3.3f, 18.5f};
         return t[variant];
     }
 
-    struct Spec {
-        float mains;
-        float fund, even, odd;   // weights of the fundamental, the even and odd harmonics
-        float slopeLo, slopeHi;  // spectral tilt at HARMONICS 1 and 0
-        float drive;             // clip drive at BUZZ 0.5
-        float arc;               // arcing level
-        float snapRate;          // random snaps per second at CRACKLE 0.5
-        float corona;
-        float spread;            // how far apart the two parts stand
-        float factor;
-        float flicker;
+    // Pd's lop~
+    struct Lop {
+        float y = 0.f, c = 0.f;
+        void set(float sr, float hz) { c = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += c * (x - y); return y; }
     };
-    static const Spec& spec(int v) {
-        static const Spec s[5] = {
-            {50.f, 0.35f, 1.f, 0.45f, 0.3f, 2.2f, 1.2f, 0.25f, 0.05f, 1.f, 0.35f, 1.3f, 0.f},
-            {60.f, 0.35f, 1.f, 0.45f, 0.3f, 2.2f, 1.2f, 0.25f, 0.05f, 1.f, 0.35f, 1.3f, 0.f},
-            // Neon: a sign's transformer, bright buzz, arcing, flicker
-            {50.f, 0.15f, 1.f, 0.9f, 0.15f, 1.4f, 2.2f, 1.f, 0.12f, 0.f, 0.08f, 0.8f, 1.f},
-            // Transformer: a substation, deep and even, very steady
-            {50.f, 0.12f, 1.f, 0.15f, 0.6f, 2.6f, 1.0f, 0.06f, 0.03f, 0.f, 0.3f, 1.1f, 0.f},
-            // Radio static: a receiver between stations
-            {50.f, 0.5f, 1.f, 0.7f, 0.5f, 1.8f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.9f, 0.f},
-        };
-        return s[v];
-    }
-
-    enum { kHarm = 48 };
-    float a[kHarm + 1];
-    int nHarm = 40;
-    double hPh = 0.0;
-    float slip = 0.f, slipK = 0.f;
-    Drift slipDrift, gateDrift, chirpDrift, flickDrift, fadeDrift;
-    OnePole lfoA, lfoB, gateSlew;
-    float lfo = 0.f;
-    Spot spotA, spotB, arcSpot;
-    Bed corona;
-    OnePole coronaHp, coronaHpR;
-    // the comb on the arcing
-    enum { kComb = 16384 };
-    Ring<kComb> comb;
-    OnePole combLp;
-    float combD = 600.f;
-    bool above = false;
-    float refractory = 0.f;
-    float snapTimer = 1.f;
-
-    struct Snap {
-        bool on = false;
-        float x = 0.f, inc = 0.f, amp = 0.f, ph = 0.f;
-        PdBp band[4];
-        Svf soft;
-        Spot spot;
-        float weight() const { return on ? amp * (1.f - x) : 0.f; }
+    // Pd's hip~ (0.44 and later)
+    struct Hip {
+        float last = 0.f, c = 1.f, norm = 1.f;
+        void set(float sr, float hz) {
+            c = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + c);
+        }
+        float step(float x) {
+            float n = x + c * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
     };
-    Pool<Snap, 4> snaps;
-
-    // radio
-    Svf radioBand, radioBand2;
-    OnePole radioLp, radioHp;
-    float sfericTimer = 0.f;
-    struct Sferic {
-        bool on = false;
-        float env = 0.f, dec = 0.f;
-        float weight() const { return env; }
+    // Pd's bp~ with its own cosine, which is 0 above a quarter of the rate
+    struct Bp {
+        float c1 = 0.f, c2 = 0.f, g = 0.f, y1 = 0.f, y2 = 0.f;
+        void set(float sr, float hz, float q) {
+            float w = hz * kTwoPi / sr;
+            float omr = q < 0.001f ? 1.f : std::min(1.f, w / q);
+            float r = 1.f - omr;
+            float qc = 0.f;
+            if (w <= 0.5f * kPi) {
+                float g2 = w * w;
+                qc = ((g2 * g2 * g2 * (-1.f / 720.f) + g2 * g2 * (1.f / 24.f)) - g2 * 0.5f) + 1.f;
+            }
+            c1 = 2.f * qc * r;
+            c2 = -r * r;
+            g = 2.f * omr * (omr + r * w);
+        }
+        float step(float x) {
+            float y = g * x + c1 * y1 + c2 * y2;
+            y2 = y1; y1 = y;
+            return y;
+        }
     };
-    Pool<Sferic, 8> sferics;
-    enum { kWhistles = 3 };
-    float wPh[kWhistles], wHz[kWhistles], wBase[kWhistles], wAmp[kWhistles];
-    Drift wDrift[kWhistles];
-    float storm = 0.5f;
+
+    // the comb's line, 100 ms at 384 kHz
+    enum { kComb = 65536 };
+    float comb[kComb];
+    int cw = 0;
+    Lop combLp;
+
+    double ph1 = 0.0, ph2 = 0.0;
+    Lop fl1, fl2;               // the flicker
+    Lop ch1, ch2;               // chplz's factor
+    Lop rg1, rg2, rgEdge;       // randgate
+    Lop hl1, hl2, hEdge;        // the hum's level, gating the sparks
+    Hip chHip;
+    // threshold~ and snap
+    bool armed = true;
+    float envA = 0.f, envB = 0.f, decA = 0.f, decB = 0.f, lastSnap = 1.f;
+    double oscPh = 0.0;
+    Bp f1, f2, f3, f4, fOut;
+    bool gateWasOpen = false;
+    Spot spot;
 
     int variant = 0;
-    float intensity = 0.5f, harmonics = 0.5f, buzz = 0.5f, unstable = 0.5f, crackle = 0.5f;
-    float level = 1.f, drive = 1.f, arcLevel = 0.f, flick = 1.f, flickTarget = 1.f;
-    float fade = 1.f;
+    float sr = 48000.f, isr = 1.f / 48000.f, nk = 1.f;
+    float thresh = 0.0008f, fb = 0.2f, buzz = 500.f, slip = 0.2f, snapG = 0.05f;
 
-    void reset(Context& ctx, int var) override {
-        variant = var;
-        float sr = ctx.sr;
+    void reset(Context& ctx, int v) override {
+        variant = v;
+        sr = ctx.sr;
+        isr = 1.f / sr;
+        nk = std::sqrt(sr / 48000.f);
         Rng& rng = *ctx.rng;
-        float br = sr / kBlock;
-        hPh = 0.0;
-        slip = 0.7f;
-        slipDrift.set(br, 2.f); slipDrift.reset(0.5f);
-        gateDrift.set(br, 0.05f); gateDrift.reset(0.f);
-        chirpDrift.set(br, 1.5f); chirpDrift.reset(0.5f);
-        flickDrift.set(br, 0.03f); flickDrift.reset(1.f);
-        fadeDrift.set(br, 1.2f); fadeDrift.reset(0.7f);
-        lfoA.reset(); lfoB.reset();
-        lfoA.setFreq(sr, 2.f); lfoB.setFreq(sr, 2.f);
-        gateSlew.reset();
-        gateSlew.setFreq(sr, 40.f);
-        lfo = 0.f;
-        spotA.reset(); spotB.reset(); arcSpot.reset();
-        corona.reset();
-        coronaHp.reset(); coronaHpR.reset();
-        coronaHp.setFreq(sr, 2500.f); coronaHpR.setFreq(sr, 2500.f);
-        comb.clear();
-        combLp.reset();
-        combLp.setFreq(sr, 5000.f);
-        above = false;
-        refractory = 0.f;
-        snapTimer = rng.expo(3.f);
-        snaps.clear();
-        for (int i = 0; i < 4; i++) { snaps.v[i].spot.reset(); snaps.v[i].soft.reset(); for (int k = 0; k < 4; k++) snaps.v[i].band[k].reset(); }
-        radioBand.reset(); radioBand2.reset(); radioLp.reset(); radioHp.reset();
-        radioBand.set(sr, 1300.f, 0.45f);
-        radioBand2.set(sr, 2600.f, 0.8f);
-        radioLp.setFreq(sr, 4500.f);
-        radioHp.setFreq(sr, 180.f);
-        sferics.clear();
-        sfericTimer = rng.expo(0.1f);
-        for (int i = 0; i < kWhistles; i++) {
-            wPh[i] = 0.f;
-            wBase[i] = rng.range(600.f, 3200.f);
-            wHz[i] = wBase[i];
-            wAmp[i] = rng.range(0.3f, 1.f);
-            wDrift[i].set(br, 1.5f);
-            wDrift[i].reset(0.5f);
-        }
-        storm = 0.5f;
-        flick = flickTarget = 1.f;
-        fade = 1.f;
-        const Spec& s = spec(var);
-        float az = rng.range(-0.3f, 0.3f);
-        spotA.update(*ctx.space, az - s.spread, s.factor, true);
-        spotB.update(*ctx.space, az + s.spread, s.factor * 1.1f, true);
-        arcSpot.update(*ctx.space, az + rng.range(-0.1f, 0.1f), s.factor * 0.95f, true);
-        corona.update(*ctx.space, 1.4f, 1.f);
-        combD = 0.015f * sr;
-        slipK = 0.f;
-        harmonics = -1.f; // the weights are computed at the first control
+        std::memset(comb, 0, sizeof(comb));
+        cw = 0;
+        combLp = Lop(); combLp.set(sr, 3000.f);
+        ph1 = rng.uni(); ph2 = rng.uni();
+        fl1 = Lop(); fl2 = Lop(); fl1.set(sr, 2.f); fl2.set(sr, 2.f);
+        ch1 = Lop(); ch2 = Lop(); ch1.set(sr, 0.1f); ch2.set(sr, 0.1f);
+        rg1 = Lop(); rg2 = Lop(); rgEdge = Lop();
+        rg1.set(sr, 3.f); rg2.set(sr, 3.f); rgEdge.set(sr, 30.f);
+        hl1 = Lop(); hl2 = Lop(); hEdge = Lop();
+        hl1.set(sr, 15.f); hl2.set(sr, 15.f); hEdge.set(sr, 30.f);
+        chHip = Hip(); chHip.set(sr, 300.f);
+        armed = true;
+        envA = envB = 0.f;
+        decA = 1.f / (0.01f * sr);
+        decB = 1.f / (0.5f * sr);
+        lastSnap = 1.f;
+        oscPh = 0.0;
+        f1 = Bp(); f2 = Bp(); f3 = Bp(); f4 = Bp(); fOut = Bp();
+        f1.set(sr, 720.f * 1.8f, 8.f);
+        f2.set(sr, 480.f * 1.8f, 7.f);
+        f3.set(sr, 4600.f * 1.8f, 5.f);
+        f4.set(sr, 7200.f * 1.8f, 5.f);
+        fOut.set(sr, 2500.f, 0.5f);
+        gateWasOpen = false;
+        spot.reset();
+        spot.update(*ctx.space, rng.range(-0.3f, 0.3f), 1.f, true);
     }
 
-    void weights(float sr) {
-        const Spec& s = spec(variant);
-        float slope = lerpf(s.slopeHi, s.slopeLo, harmonics);
-        // partials up to 3.5 kHz and well under Nyquist, tapered at the top
-        float top = std::min(3500.f + 4000.f * harmonics, 0.42f * sr);
-        nHarm = std::min<int>(kHarm, (int)(top / s.mains));
-        float sum = 0.f;
-        a[0] = 0.f;
-        for (int k = 1; k <= kHarm; k++) {
-            float w = 0.f;
-            if (k <= nHarm) {
-                float par = k == 1 ? s.fund : (k % 2 ? s.odd : s.even);
-                // the series is counted from the 100 Hz line, which leads
-                float kk = k == 1 ? 1.f : (float)k * 0.5f;
-                w = par * std::pow(kk, -slope);
-                float edge = (float)(nHarm - k) / std::max(1.f, nHarm * 0.25f);
-                w *= clampf(edge, 0.f, 1.f);
-            }
-            a[k] = w;
-            sum += w * w;
-        }
-        float norm = 1.f / std::sqrt(std::max(1e-9f, sum));
-        for (int k = 1; k <= kHarm; k++) a[k] *= norm;
+    void control(Context&, const Controls& c) override {
+        thresh = 0.0008f * expmap(1.f - c.amount, 0.25f, 4.f);
+        fb = 0.4f * c.p[0];
+        buzz = 500.f * expmap(c.p[1], 0.25f, 4.f);
+        slip = 0.4f * c.p[2];
+        snapG = 0.1f * c.p[3];
     }
 
-    void control(Context& ctx, const Controls& c) override {
-        const Spec& s = spec(variant);
-        float sr = ctx.sr;
-        Rng& rng = *ctx.rng;
-        float br = sr / kBlock;
-        intensity = c.amount;
-        if (std::fabs(c.p[0] - harmonics) > 0.002f) { harmonics = c.p[0]; weights(sr); }
-        buzz = c.p[1];
-        unstable = c.p[2];
-        crackle = c.p[3];
-        level = expmap(intensity, 0.2f, 1.8f) / 0.6f;
-        drive = s.drive * expmap(buzz, 0.3f, 3.3f);
-        arcLevel = s.arc * buzz * 6.f * (0.3f + intensity);
-
-        // the slip between the two parts: steady when stable, wandering
-        // round when not
-        float sd = slipDrift.tick(br, rng, 3.f - 2.5f * unstable);
-        slip = 0.7f + unstable * 2.6f * (sd - 0.5f) * kPi;
-        // a tube flickering: the level drops out now and then
-        if (s.flicker > 0.f) {
-            float fd = flickDrift.tick(br, rng, 0.25f);
-            flickTarget = fd < 0.12f * unstable * s.flicker ? 0.15f : 1.f;
-        }
-        flick += (flickTarget - flick) * 0.5f;
-        // the comb's delay follows the LFO
-        combD = (0.012f + 0.012f * clampf(lfo, 0.f, 1.f)) * sr;
-
-        if (variant == 4) {
-            float fd = fadeDrift.tick(br, rng, 2.5f);
-            fade = 1.f - unstable * 0.85f * (1.f - fd);
-            storm = 0.2f + 1.6f * gateDrift.tick(br, rng, 3.f);
-            for (int i = 0; i < kWhistles; i++) {
-                float d = wDrift[i].tick(br, rng, 2.f);
-                wHz[i] = wBase[i] * (1.f + 0.4f * unstable * (d - 0.5f));
-            }
-        }
+    // chplz: phasor times factor; under 1 it is v, the chirp v cos(...)
+    float chplz(float ph, float k) {
+        float x = ph * k;
+        float v = x < 1.f ? x : 0.f;
+        float u = v + 0.1f;
+        return chHip.step(std::cos(kTwoPi * 12.f * u * u) * v);
     }
-
-    void fireSnap(Context& ctx, Bus& bus, int n, float amp) {
-        Rng& rng = *ctx.rng;
-        float sr = ctx.sr;
-        Snap* sn = snaps.grab(ctx.cap(4));
-        sn->on = true;
-        sn->x = 0.f;
-        sn->inc = 1.f / (rng.range(0.12f, 0.2f) * sr);
-        sn->amp = amp;
-        sn->ph = 0.f;
-        // the formant of a spark in a small metal box, shifted per spark
-        static const float fr[4] = {0.5f, 1.f, 2.f, 4.f};
-        float base = 720.f * rng.range(0.85f, 1.15f);
-        for (int k = 0; k < 4; k++) { sn->band[k].reset(); sn->band[k].set(sr, base * fr[k], 6.f); }
-        sn->soft.reset();
-        sn->soft.set(sr, 2500.f, 0.7f);
-        sn->spot.reset();
-        const Spec& s = spec(variant);
-        sn->spot.update(*ctx.space, rng.range(-0.5f, 0.5f), s.factor * rng.range(0.85f, 1.15f), true);
-        bus.event[n] = 1;
+    // randgate 3 thresh
+    float randgate(Rng& rng) {
+        float l = rg2.step(rg1.step(rng.bi() * nk));
+        float o = clampf(1e9f * (std::max(l, thresh) - thresh), 0.f, 1.f);
+        return rgEdge.step(o);
     }
-
-    static float sat(float x) {
-        x = clampf(x, -3.f, 3.f);
-        return x * (27.f + x * x) / (27.f + 9.f * x * x);
+    // the comb: out = the line read at d ms, in = x + fb lop(out)
+    float combStep(float x, float dms) {
+        float d = clampf(dms * 0.001f * sr, 1.f, (float)(kComb - 2));
+        int i = (int)d;
+        float f = d - (float)i;
+        float a = comb[(cw - i) & (kComb - 1)];
+        float b = comb[(cw - i - 1) & (kComb - 1)];
+        float out = a + (b - a) * f;
+        comb[cw] = x + combLp.step(out * fb);
+        cw = (cw + 1) & (kComb - 1);
+        return out;
     }
 
     void process(Context& ctx, Bus& bus) override {
-        if (variant == 4) processRadio(ctx, bus);
-        else processMains(ctx, bus);
-    }
-
-    // twice the sum of a[k] sin(k th), by the recurrence
-    float series(float th) const {
-        float s1 = std::sin(th), c2 = 2.f * std::cos(th);
-        float sm2 = 0.f, sm1 = s1;
-        float y = a[1] * s1;
-        for (int k = 2; k <= nHarm; k++) {
-            float sk = c2 * sm1 - sm2;
-            y += a[k] * sk;
-            sm2 = sm1; sm1 = sk;
-        }
-        return y;
-    }
-
-    void processMains(Context& ctx, Bus& bus) {
-        float sr = ctx.sr;
         Rng& rng = *ctx.rng;
-        const Spec& s = spec(variant);
-        double inc = (double)s.mains / sr;
-        float dNorm = 1.f / sat(drive * 0.7f + 0.01f) * 0.7f;
-        float snapP = s.snapRate * expmap(crackle, 0.05f, 20.f) * (0.3f + 1.4f * intensity);
-        float gCorona = s.corona * 1.6f * (0.2f + 0.8f * crackle) * level;
-        float br = sr / kBlock;
-        // a substation is steadier than a sign or a line
-        float wobble = variant == 3 ? 0.25f : 0.8f;
-        // lowpassed noise loses power as the rate rises
-        float lfoScale = 150.f * std::sqrt(sr / 48000.f);
-        // the arcing's colour and its gate, once a block
-        float mag = 3.f + 4.f * chirpDrift.tick(br, rng, 6.f);
-        float gate = gateDrift.tick(br, rng, 0.35f);
-        float gateOpen = gate > 0.55f - 0.3f * buzz ? 1.f : 0.f;
-
+        double mainsHz = variant == 1 ? 60.0 : 50.0;
+        double f2x = 2.0 * mainsHz;
+        double inc1 = (f2x + slip) / sr, inc2 = (f2x - slip) / sr;
         for (int n = 0; n < kBlock; n++) {
-            hPh += inc;
-            if (hPh >= 1.0) hPh -= 1.0;
-            float th = (float)(kTwoPi * hPh);
-            // Farnell's random LFO: lowpassed noise, squared, boosted
-            float l = lfoB.lp(lfoA.lp(rng.bi())) * lfoScale;
-            lfo = std::min(2.5f, l * l);
-            float swell = 1.f + unstable * wobble * (lfo - 0.5f);
-            float h1 = series(th);
-            float h2 = series(th + slip);
-            float g = level * swell * flick;
-            float y1 = sat(h1 * drive) * dNorm * g;
-            float y2 = sat(h2 * drive) * dNorm * g;
-
-            // the relaxation: as the hum swells the arcing opens, and past a
-            // higher level a big spark goes
-            refractory -= 1.f / sr;
-            float sw = lfo * (0.5f + intensity);
-            if (!above && sw > 1.2f && refractory <= 0.f) {
-                above = true;
-                if (crackle > 0.05f && rng.chance(0.3f + 0.6f * crackle)) {
-                    fireSnap(ctx, bus, n, rng.range(0.5f, 1.f));
-                    refractory = 0.4f;
+            float y = 0.f;
+            if (variant == 2) {
+                // sparks1
+                ph2 -= f2x / sr;
+                if (ph2 < 0.0) ph2 += 1.0;
+                float k = 4.f + 700.f * std::max(0.f, ch2.step(ch1.step(rng.bi() * nk)));
+                float s = chplz((float)ph2, k);
+                float g = randgate(rng);
+                bool open = g > 0.5f;
+                if (open && !gateWasOpen) bus.event[n] = 1;
+                gateWasOpen = open;
+                y = s * g * 0.4f;
+            } else if (variant == 3) {
+                // hum1
+                ph1 += inc1; if (ph1 >= 1.0) ph1 -= 1.0;
+                ph2 += inc2; if (ph2 >= 1.0) ph2 -= 1.0;
+                float l = fl2.step(fl1.step(rng.bi() * nk));
+                float flick = buzz * l * l;
+                float h = clampf((float)(ph1 + ph2) - 1.f, -0.5f, 0.5f) * flick;
+                y = combStep(h, 20.f + flick);
+            } else {
+                // humandsparks
+                ph1 += inc1; if (ph1 >= 1.0) ph1 -= 1.0;
+                ph2 -= inc2; if (ph2 < 0.0) ph2 += 1.0;
+                float l = fl2.step(fl1.step(rng.bi() * nk));
+                float flick = buzz * l * l;
+                float h = clampf(((float)(ph1 + ph2) - 1.f) * flick, -0.9f, 0.1f);
+                // sparks, gated twice
+                float k = 3.f + 700.f * std::max(0.f, ch2.step(ch1.step(rng.bi() * nk)));
+                float s = chplz((float)ph2, k);
+                float g = randgate(rng);
+                float hl = hl2.step(hl1.step(h)) * 500.f;
+                float hg = hEdge.step(clampf(1e9f * (std::max(hl, 0.1f) - 0.1f), 0.f, 1.f));
+                float sp = s * g * hg * 0.6f;
+                // threshold~ 0.03, rearmed below 0
+                lastSnap += isr;
+                if (armed && h > 0.03f) {
+                    armed = false;
+                    envA = envB = 1.f;
+                    if (lastSnap > 0.08f) bus.event[n] = 1;
+                    lastSnap = 0.f;
+                } else if (!armed && h < 0.f) {
+                    armed = true;
                 }
-            }
-            if (above && sw < 0.8f) above = false;
-            snapTimer -= 1.f / sr;
-            if (snapTimer <= 0.f) {
-                snapTimer = rng.expo(1.f / std::max(0.01f, snapP));
-                if (crackle > 0.02f) fireSnap(ctx, bus, n, rng.range(0.3f, 1.f));
-            }
-
-            // arcing: chirp impulses on a reversed phasor at twice the mains
-            float arc = 0.f;
-            if (arcLevel > 0.f) {
-                float ph2 = 2.f * (float)hPh;
-                ph2 -= (float)(int)ph2;
-                float u = (1.f - ph2) * mag;
-                if (u < 1.f) {
-                    float q = 0.1f + u;
-                    arc = std::cos(kTwoPi * 12.f * q * q) * (1.f - u);
+                float sn = 0.f;
+                if (envB > 0.f) {
+                    oscPh += (20.0 + 7000.0 * envA) / sr;
+                    oscPh -= std::floor(oscPh);
+                    float tone = (float)std::cos(kTwoPi * oscPh) * envA;
+                    float e2 = envB * envB;
+                    float nz = rng.bi() * e2 * e2 * 0.5f;
+                    float x = tone + nz;
+                    sn = fOut.step(f1.step(x) * 2.5f + f2.step(x) * 1.2f + f3.step(x) * 2.f + f4.step(x) * 2.f);
+                    envA = std::max(0.f, envA - decA);
+                    envB = std::max(0.f, envB - decB);
+                } else {
+                    sn = fOut.step(f1.step(0.f) * 2.5f + f2.step(0.f) * 1.2f + f3.step(0.f) * 2.f + f4.step(0.f) * 2.f);
                 }
-                float open = gateSlew.lp(gateOpen * clampf(0.3f + sw, 0.f, 1.5f));
-                arc *= open * arcLevel;
+                y = combStep(h + sp + sn * snapG, 20.f + flick);
             }
-            float cy = comb.read(combD);
-            comb.push(arc + 0.5f * combLp.lp(cy));
-            arcSpot.put((arc + cy * 0.6f) * level * flick, bus, n);
-
-            spotA.put(y1, bus, n);
-            spotB.put(y2, bus, n);
-
-            // corona along a line: sizzle at the voltage's peaks
-            if (gCorona > 0.f) {
-                float sv = std::sin(th);
-                float pk = sv * sv; pk *= pk; pk *= pk;
-                float cl = coronaHp.hp(rng.bi()) * pk * gCorona;
-                float cr = coronaHpR.hp(rng.bi()) * pk * gCorona;
-                corona.put(cl, cr, bus, n);
-            }
-
-            for (int i = 0; i < snaps.size(); i++) {
-                Snap& sn = snaps.v[i];
-                if (!sn.on) continue;
-                float u = 1.f - sn.x;
-                float u2 = u * u, u4 = u2 * u2;
-                float noise = rng.bi() * u4 * u4;
-                float f = 20.f + 7000.f * u2 * u;
-                sn.ph += f / sr;
-                sn.ph -= (float)(int)sn.ph;
-                float x = noise + std::sin(kTwoPi * sn.ph) * u4 * 0.6f;
-                float b = sn.band[0].step(x) * 0.5f + sn.band[1].step(x) + sn.band[2].step(x) * 0.6f + sn.band[3].step(x) * 0.35f;
-                float yv = (b * 3.f + sn.soft.bpNorm(x) * 0.5f) * sn.amp * 4.5f;
-                sn.x += sn.inc;
-                if (sn.x >= 1.f) sn.on = false;
-                sn.spot.put(yv, bus, n);
-            }
-        }
-    }
-
-    void processRadio(Context& ctx, Bus& bus) {
-        float sr = ctx.sr;
-        Rng& rng = *ctx.rng;
-        const Spec& s = spec(variant);
-        double inc = (double)s.mains / sr;
-        float hiss = 0.5f * level;
-        float rate = expmap(crackle, 2.f, 120.f) * storm * (0.4f + intensity);
-        float gHum = buzz * buzz * 0.6f;
-        float gWhistle = harmonics * harmonics * 0.25f;
-
-        for (int n = 0; n < kBlock; n++) {
-            hPh += inc;
-            if (hPh >= 1.0) hPh -= 1.0;
-            float th = (float)(kTwoPi * hPh);
-            float white = rng.bi();
-            float x = white * hiss * fade;
-
-            // sferics: distant lightning, sizes from the bilinear exponential
-            sfericTimer -= 1.f / sr;
-            if (sfericTimer <= 0.f) {
-                sfericTimer = rng.expo(1.f / std::max(0.1f, rate));
-                Sferic* sf = sferics.grab(ctx.cap(8));
-                sf->on = true;
-                float m = std::fabs(bilexp(rng)) * 8.f;
-                sf->env = m * (0.6f + intensity);
-                sf->dec = std::exp(-6.9f / (rng.range(0.0005f, 0.004f) * (1.f + 8.f * m) * sr));
-                if (m > 1.2f) bus.event[n] = 1;
-            }
-            for (int i = 0; i < sferics.size(); i++) {
-                Sferic& sf = sferics.v[i];
-                if (!sf.on) continue;
-                x += rng.bi() * sf.env;
-                sf.env *= sf.dec;
-                if (sf.env < 1e-4f) sf.on = false;
-            }
-
-            // the mains breaking through: a hum, and the hiss buzzing at 100 Hz
-            float sv = std::sin(th);
-            x *= 1.f + buzz * 0.8f * (sv * sv - 0.5f);
-            float hum = series(th) * gHum;
-
-            // heterodyne whistles
-            float w = 0.f;
-            for (int i = 0; i < kWhistles; i++) {
-                wPh[i] += wHz[i] / sr;
-                wPh[i] -= (float)(int)wPh[i];
-                w += std::sin(kTwoPi * wPh[i]) * wAmp[i];
-            }
-            w *= gWhistle * fade;
-
-            // the receiver's band and its little speaker
-            float y = radioBand.bpNorm(x) + 0.5f * radioBand2.bpNorm(x);
-            y = radioLp.lp(radioHp.hp(y + w + hum));
-            spotA.put(sat(y * 1.2f), bus, n);
+            spot.put(y, bus, n);
         }
     }
 };
