@@ -1,24 +1,35 @@
-// locus - Foliage: wind in leaves, a crackle texture (Farnell ch. 34)
-// driven by an internal wind (ch. 41).
+// locus - Foliage: leaves in the wind. There is no foliage patch in Andy
+// Farnell's Designing Sound (MIT Press, 2010); this is built from his Pure
+// Data patches for chapter 41's wind, `wind4.pd` (its "tree leaves" part and
+// `pd windspeed`) and `warmwind.pd` (its finer leaves and its 3 kHz band),
+// and for dry leaves the crackle of chapter 34's `fire_crackling3.pd`.
 //
-// The wind is the book's: a base speed, gusts as lowpassed noise growing on
-// a square law of the base, and a slow swell, written into a history so
-// every clump of foliage hears it through its own delay (the gust crosses
-// the scene, ch. 41's flag, tree and wires) and through its own inertia
-// (the book's "leaves take a while to build up their energy": springy
-// branches keep shaking after the gust). Each clump then makes three layers:
-//   rustle   the book's tree leaves (fig. 41.13): noise through a threshold
-//            that falls as the wind rises, so a breeze lets through a few
-//            spikes and a gust a dense hiss, rescaled so the sparse spikes
-//            are as loud as the dense ones, between a highpass and a lowpass
-//   grains   ch. 34's crackles: short bursts of band-passed noise under an
-//            env^4, the decay and the band drawn together; they come in
-//            bunches, when the clump's own slow noise wanders up, as the
-//            fire's do
-//   sigh     a broad band of noise rising with the square of the speed: the
-//            whole crown moving, the pines' sough
-// Dry leaves on the ground add skitters: a leaf tumbling a few metres, a run
-// of ticks whose spacing stretches and whose image moves.
+// The wind is the patches' windspeed, as Wind has it:
+//   a = 0.25 (1 + cos(2 pi 0.1 t)), gust = noise, lop~ 0.5 twice, x 50 x
+//   ((a + 0.5)^2 - 0.125), squall = noise, lop~ 3 twice, x 20 x
+//   (8 (max(a, 0.4) - 0.4))^2, speed = clip(a + gust + squall, 0, 1)
+// The leaves (wind4): L = lop~ 0.07 of (speed + 0.3); noise passes where it
+// is above T = 1 - 0.4 L, as (noise - T) x T, so a breeze lets through a few
+// spikes and a gust a dense hiss; hip~ 200, lop~ 4000, x (L - 0.2) x 0.8.
+// warmwind's finer leaves are the same with hip~ 1200, lop~ 9000 and
+// x clip(L - 0.3) x 0.4; its 3 kHz band is noise bp~ 3000 Q 2, hip~ 1, x
+// clip(lop~ 0.1 of the speed - 0.3) x 0.1.
+// The crackle (fire_crackling3): noise, lop~ 1, env~ (a Hann window of 1024
+// samples every 512, in dB with 100 at unity); a reading inside a window
+// from 50 dB fires r = random 30, a line 1 -> 0 over r ms to the fourth
+// power, on the noise through bp~ 1500 + 500 r Q 1. Here the window's width
+// grows with the leaves' L, so the crackles come with the gusts.
+//
+// The patch's leaves are one voice; a crown is several: four clumps of the
+// same voice, each its own noise, placed across the field.
+// Variants: Leaves (wind4's tree leaves), Grass (warmwind's finer leaves),
+// Pines (warmwind's 3 kHz band and its fine leaves), Dry leaves (wind4's
+// leaves with the crackles).
+// Knobs: WIND scales the swell a (the patch at the middle), DENSITY the
+// 0.4 in the threshold (0 .. 0.8: how readily the noise gets through), LEAF
+// scales the bands (x2 .. x0.5: bigger leaves lower), DRY the crackles
+// (Dry leaves only, their window up to 4 dB wide, mixed at 0.07), GUSTS the
+// gust's 50 (0 .. 100).
 #pragma once
 
 #include "engine.hpp"
@@ -40,284 +51,163 @@ struct Foliage : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {2.45f, 2.6f, 1.55f, 3.f};
+        static const float t[4] = {28.f, 45.f, 38.f, 15.f};
         return t[variant];
     }
 
-    // what tells one kind of foliage from another
-    struct Kind {
-        float hp, lp;        // rustle band, Hz, before leaf size
-        float maskGain, grainRate, grainGain, sighHz, sighQ, sighGain;
-        float inertia;       // s
-        float grainHz;       // grain centre, before leaf size
-        float grainMs;       // grain decay, before leaf size
+    // Pd's lop~
+    struct Lop {
+        float y = 0.f, c = 0.f;
+        void set(float sr, float hz) { c = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += c * (x - y); return y; }
     };
-    static const Kind& kind(int v) {
-        static const Kind k[4] = {
-            // leaves on a broadleaf tree
-            {900.f, 5500.f, 1.f, 40.f, 0.3f, 900.f, 0.7f, 0.6f, 0.8f, 2500.f, 8.f},
-            // a field of grass: fine, high, quick
-            {2200.f, 9000.f, 0.8f, 15.f, 0.25f, 3200.f, 0.6f, 0.45f, 0.3f, 5000.f, 3.f},
-            // pines: the sough carries it, needles hiss, twigs tick
-            {3000.f, 10000.f, 0.45f, 8.f, 0.4f, 1300.f, 0.8f, 0.9f, 1.3f, 3500.f, 4.f},
-            // dry leaves on the ground: no crown, scraping and skittering
-            {1200.f, 8000.f, 1.6f, 25.f, 0.15f, 600.f, 0.7f, 0.08f, 0.25f, 3000.f, 5.f},
-        };
-        return k[v];
-    }
+    // Pd's hip~ (0.44 and later)
+    struct Hip {
+        float last = 0.f, c = 1.f, norm = 1.f;
+        void set(float sr, float hz) {
+            c = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + c);
+        }
+        float step(float x) {
+            if (c >= 1.f) return x;
+            float n = x + c * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
+    };
 
-    // the speed history, one entry per block: 2.7 s at 384 kHz
-    enum { kHist = 32768 };
-    float hist[kHist];
-    int hw = 0;
-    float blockRate = 1500.f;
-    float histAt(float seconds) const {
-        int d = std::min(kHist - 1, (int)(seconds * blockRate));
-        return hist[(hw - 1 - d) & (kHist - 1)];
-    }
-
-    enum { kClumps = 8, kGrains = 32, kSkitters = 6 };
+    enum { kClumps = 4, kWin = 8192 };
     struct Clump {
-        float delay = 0.f, az = 0.f, fac = 1.f, hpHz = 1000.f;
-        OnePole inert;       // block rate
-        OnePole hp1, hp2, lp1, lp2, slow;
-        Svf sigh;
-        float v0 = 0.f, v1 = 0.f;  // local speed, ramped across the block
-        float trig = 0.f;
+        Hip hp; Lop lp;           // the leaves' band
+        PdBp band; Hip bandHp;    // warmwind's 3 kHz band (Pines)
+        // the crackle
+        Lop slow;
+        double sumA = 0.0, sumB = 0.0;
+        int pos = 0;
+        PdBp crack;
+        float line = 0.f, dec = 0.f;
         Spot spot;
     };
-    struct Grain {
-        bool on = false;
-        float e = 0.f, dec = 0.f, amp = 0.f, att = 1.f, attInc = 1.f;
-        PdBp band;
-        Spot spot;
-        float weight() const { return amp * e; }
-    };
-    struct Skitter {
-        bool on = false;
-        float left = 0.f, gap = 0.f, step = 0.03f, az = 0.f, daz = 0.f, amp = 0.f, fac = 1.f;
-        float weight() const { return amp * left; }
-    };
-    Clump clump[kClumps];
-    Pool<Grain, kGrains> grains;
-    Pool<Skitter, kSkitters> skitters;
-    int nClumps = 4;
+    Clump clumps[kClumps];
+    float win[kWin];
+    int winN = 1024;
 
-    OnePole gustA, gustB, gustDc;
-    Drift swell;
+    // windspeed and the shared envelopes
+    Lop g1, g2, s1, s2, leafL, highL;
+    double swell = 0.0;
+
     int variant = 0;
-    float wind = 0.5f, density = 0.5f, leaf = 0.5f, dry = 0.5f, gusts = 0.5f;
-    float vNow = 0.f, vSlow = 0.f;
-    bool gusting = false;
-    float fs = 1.f;         // leaf size as a frequency scale
-    float isr = 1.f / 48000.f, nk = 1.f;
-    float skitT = 1.f;
+    float sr = 48000.f, isr = 1.f / 48000.f, nk = 1.f;
+    float speedK = 1.f, thresh = 0.4f, fscale = 1.f, dry = 0.5f, gustK = 50.f;
 
-    void reset(Context& ctx, int var) override {
-        variant = var;
-        float sr = ctx.sr;
-        Rng& rng = *ctx.rng;
+    void setBands() {
+        float hpHz = variant == 0 || variant == 3 ? 200.f : 1200.f;
+        float lpHz = variant == 0 || variant == 3 ? 4000.f : 9000.f;
+        for (int i = 0; i < kClumps; i++) {
+            Clump& c = clumps[i];
+            c.hp.set(sr, hpHz * fscale);
+            c.lp.set(sr, lpHz * fscale);
+            c.band.set(sr, 3000.f * fscale, 2.f);
+        }
+    }
+
+    void reset(Context& ctx, int v) override {
+        variant = v;
+        sr = ctx.sr;
         isr = 1.f / sr;
         nk = std::sqrt(sr / 48000.f);
-        blockRate = sr / kBlock;
-        std::memset(hist, 0, sizeof(hist));
-        hw = 0;
-        gustA.setFreq(sr, 0.4f); gustB.setFreq(sr, 0.4f);
-        gustDc.setFreq(blockRate, 0.05f);
-        gustA.reset(); gustB.reset(); gustDc.reset();
-        swell.set(blockRate, 3.f);
-        swell.reset(0.5f);
-        vNow = vSlow = 0.f;
-        gusting = false;
-        grains.clear();
-        skitters.clear();
-        for (int i = 0; i < kGrains; i++) { grains.v[i].band.reset(); grains.v[i].spot.reset(); }
-        const Kind& k = kind(var);
-        for (int i = 0; i < kClumps; i++) {
-            Clump& c = clump[i];
-            // stratified across the field and the delay, in a shuffled order
-            float f = (i + rng.uni()) / kClumps;
-            c.az = clampf(-0.9f + 1.8f * f, -1.f, 1.f);
-            // the wind crosses from one side: the delay follows the place
-            c.delay = 0.05f + 0.9f * f + rng.range(0.f, 0.15f);
-            c.fac = var == 1 ? rng.range(0.4f, 1.3f) : rng.range(0.6f, 1.6f);
-            c.inert.setFreq(blockRate, 1.f / (kTwoPi * k.inertia * rng.range(0.7f, 1.3f)));
-            c.inert.reset();
-            c.slow.setFreq(sr, 2.f); c.slow.reset();
-            c.hp1.reset(); c.hp2.reset(); c.lp1.reset(); c.lp2.reset();
-            c.sigh.reset();
-            c.v0 = c.v1 = 0.f;
-            c.trig = rng.uni() * 0.05f;
-            c.spot.reset();
-            c.spot.update(*ctx.space, c.az, c.fac, true);
-        }
-        // shuffle, so the first cap() clumps are spread at any quality
-        for (int i = kClumps - 1; i > 0; i--) { int j = rng.below(i + 1); std::swap(clump[i].az, clump[j].az); std::swap(clump[i].delay, clump[j].delay); }
-        skitT = rng.range(0.2f, 1.f);
-    }
-
-    void control(Context& ctx, const Controls& c) override {
-        wind = c.amount;
-        density = c.p[0];
-        leaf = c.p[1];
-        dry = c.p[2];
-        gusts = c.p[3];
-        nClumps = std::min((int)kClumps, ctx.cap(kClumps));
-        fs = expmap(leaf, 1.8f, 0.55f);
-        float sr = ctx.sr;
-        Space& sp = *ctx.space;
-        const Kind& k = kind(variant);
-        for (int i = 0; i < nClumps; i++) {
-            Clump& cl = clump[i];
-            cl.spot.update(sp, cl.az, cl.fac);
-            cl.hpHz = k.hp * fs;
-            cl.hp1.setFreq(sr, cl.hpHz); cl.hp2.setFreq(sr, cl.hpHz);
-            // dry leaves are brighter and crisper
-            float lp = std::min(0.45f * sr, k.lp * (0.55f + 0.9f * dry) * std::sqrt(fs));
-            cl.lp1.setFreq(sr, lp); cl.lp2.setFreq(sr, lp);
-            // the sigh's band follows the speed a little
-            cl.sigh.set(sr, k.sighHz * std::sqrt(fs) * (0.8f + 0.5f * cl.v1), k.sighQ);
-        }
-    }
-
-    void fireGrain(Context& ctx, float az, float fac, float strength) {
         Rng& rng = *ctx.rng;
-        const Kind& k = kind(variant);
-        Grain* g = grains.grab(ctx.cap(kGrains));
-        // ch. 34: one number draws both, so longer grains are lower here
-        // (a bigger leaf flexing), the other way from the fire's crackles
-        float q = rng.uni();
-        float hz = k.grainHz * fs * (0.5f + 1.2f * (1.f - q));
-        float ms = k.grainMs / std::sqrt(fs) * (0.4f + 1.4f * q) * (1.3f - 0.6f * dry);
-        g->on = true;
-        g->e = 1.f;
-        g->dec = 1.f / std::max(1.f, ms * 0.001f * ctx.sr);
-        g->amp = strength * rng.range(0.3f, 1.f);
-        // a green leaf flexes in, a dry one snaps
-        g->att = 0.f;
-        g->attInc = 1.f / std::max(1.f, (0.0015f - 0.0013f * dry) * ctx.sr);
-        g->band.set(ctx.sr, hz, 1.f + 3.f * dry);
-        g->band.reset();
-        g->spot.reset();
-        g->spot.update(*ctx.space, clampf(az + rng.range(-0.15f, 0.15f), -1.f, 1.f), fac * rng.range(0.85f, 1.15f), true);
+        winN = std::min((int)kWin, std::max(64, (int)std::lround(1024.f * sr / 48000.f)));
+        for (int i = 0; i < winN; i++) win[i] = (1.f - std::cos(kTwoPi * i / winN)) / winN;
+        g1 = Lop(); g2 = Lop(); s1 = Lop(); s2 = Lop(); leafL = Lop(); highL = Lop();
+        g1.set(sr, 0.5f); g2.set(sr, 0.5f); s1.set(sr, 3.f); s2.set(sr, 3.f);
+        leafL.set(sr, 0.07f); highL.set(sr, 0.1f);
+        // the slow envelopes start where the wind keeps them, so the scene
+        // does not open on the seconds the patch spends rising from zero
+        leafL.y = 0.55f; highL.y = 0.25f;
+        swell = 0.0;
+        for (int i = 0; i < kClumps; i++) {
+            Clump& c = clumps[i];
+            c = Clump();
+            c.bandHp.set(sr, 1.f);
+            c.slow.set(sr, 1.f);
+            c.pos = rng.below(winN / 2);
+            c.crack.set(sr, 4000.f, 1.f);
+            c.spot.reset();
+            float az = -0.75f + 0.5f * i + rng.range(-0.15f, 0.15f);
+            c.spot.update(*ctx.space, az, rng.range(0.7f, 1.4f), true);
+        }
+        setBands();
+    }
+
+    void control(Context&, const Controls& c) override {
+        speedK = 2.f * c.amount;
+        thresh = 0.8f * c.p[0];
+        float fs = expmap(1.f - c.p[1], 0.5f, 2.f);
+        if (fs != fscale) { fscale = fs; setBands(); }
+        dry = c.p[2];
+        gustK = 100.f * c.p[3];
     }
 
     void process(Context& ctx, Bus& bus) override {
-        float sr = ctx.sr;
         Rng& rng = *ctx.rng;
-        float dt = isr;
-        const Kind& k = kind(variant);
-
-        // the wind, once per block (ch. 41's windspeed)
-        float sw = swell.tick(blockRate, rng, 5.f);
-        float base = wind * (0.85f + 0.9f * gusts * (sw - 0.5f));
-        float gust = 0.f;
-        for (int i = 0; i < kBlock; i++) gust = gustA.lp(gustB.lp(rng.bi()));
-        gust = (gust - gustDc.lp(gust)) * 60.f * std::sqrt(sr / 48000.f);
-        float g = (base + 0.5f) * (base + 0.5f) - 0.125f;
-        float v = clampf(base + gust * g * gusts * 2.4f, 0.f, 1.f);
-        hist[hw] = v;
-        hw = (hw + 1) & (kHist - 1);
-        vNow = v;
-        vSlow += (v - vSlow) * (1.f / (2.f * blockRate));
-        // a gust: the speed well above its recent mean
-        float over = vNow - vSlow;
-        if (!gusting && over > 0.16f && vNow > 0.15f) { gusting = true; bus.event[0] = 1; }
-        if (gusting && over < 0.03f) gusting = false;
-
-        // per clump: its delayed, sluggish speed
-        for (int i = 0; i < nClumps; i++) {
-            Clump& cl = clump[i];
-            cl.v0 = cl.v1;
-            cl.v1 = cl.inert.lp(histAt(cl.delay));
-        }
-        // skitters: dry leaves tumble when a gust passes over the ground
-        if (variant == 3) {
-            skitT -= kBlock * dt;
-            if (skitT <= 0.f) {
-                float drive = std::max(0.f, vNow - 0.15f) + 2.f * std::max(0.f, over);
-                skitT = rng.expo(1.f / std::max(0.05f, drive * (1.f + 6.f * density)));
-                if (drive > 0.02f) {
-                    Skitter* s = skitters.grab(ctx.cap(kSkitters));
-                    s->on = true;
-                    s->left = rng.range(0.3f, 1.4f) * (0.5f + vNow);
-                    s->gap = 0.f;
-                    s->step = rng.range(0.015f, 0.05f);
-                    s->az = rng.range(-0.9f, 0.9f);
-                    s->daz = rng.range(-0.5f, 0.5f);
-                    s->amp = clampf(0.4f + vNow, 0.3f, 1.2f);
-                    s->fac = rng.range(0.5f, 1.4f);
-                }
-            }
-        }
-
-        float gMask = 1.6f * k.maskGain * nk;
-        float gSigh = k.sighGain * 1.2f * nk;
-        float gGrain = k.grainGain * (0.4f + 1.2f * dry) * 1.5f;
-        // grains per second at full wind, density and dryness
-        float gRate = k.grainRate * expmap(density, 0.15f, 4.f) * (0.4f + 1.2f * dry);
-        float dens0 = expmap(density, 0.005f, 0.2f);
-
+        double dph = kTwoPi * 0.1 / sr;
+        int half = winN / 2;
+        const bool fine = variant == 1 || variant == 2;
+        // the crackle window in dB, Dry leaves only
+        static const float crackBase[4] = {0.f, 0.f, 0.f, 2.f};
+        const float cw = crackBase[variant] * 2.f * dry;
         for (int n = 0; n < kBlock; n++) {
-            float x = (n + 1) * (1.f / kBlock);
-            for (int i = 0; i < nClumps; i++) {
-                Clump& cl = clump[i];
-                float vl = cl.v0 + (cl.v1 - cl.v0) * x;
-                // rustle: the threshold falls as the wind rises (fig. 41.13)
-                float dens = dens0 * vl * vl * 1.5f + 1e-4f;
-                dens = std::min(dens, 0.6f);
-                float th = 1.f - dens;
-                float a = rng.bi();
-                float m = std::fabs(a) > th ? (a - (a > 0.f ? th : -th)) / dens : 0.f;
-                float r = cl.lp2.lp(cl.lp1.lp(cl.hp2.hp(cl.hp1.hp(m))));
-                // loudness grows with the wind, not with the density
-                float y = r * gMask * (0.05f + vl * std::sqrt(vl)) * std::sqrt(std::sqrt(0.05f / std::max(0.003f, dens)));
-                // sigh: the crown as one body
-                float sh = cl.sigh.bp(rng.bi()) * vl * std::sqrt(vl) * gSigh;
-                y += sh;
-                cl.spot.put(y, bus, n);
-                // grains, in bunches when the slow noise wanders up
-                float wander = std::fabs(cl.slow.lp(rng.bi())) * 60.f;
-                cl.trig -= dt;
-                if (cl.trig <= 0.f) {
-                    float rate = gRate * vl * vl * (0.3f + 2.f * wander) / nClumps * 4.f;
-                    cl.trig = rng.expo(1.f / std::max(0.2f, rate));
-                    if (rate > 0.3f && density > 0.01f) fireGrain(ctx, cl.az, cl.fac, 0.5f + 0.5f * vl);
+            float a = 0.25f * speedK * (1.f + (float)std::cos(swell));
+            swell += dph;
+            if (swell > kTwoPi) swell -= kTwoPi;
+            float gust = g2.step(g1.step(rng.bi() * nk)) * gustK * ((a + 0.5f) * (a + 0.5f) - 0.125f);
+            float q = (std::max(a, 0.4f) - 0.4f) * 8.f;
+            float squall = s2.step(s1.step(rng.bi() * nk)) * 20.f * q * q;
+            float sp = clampf(a + gust + squall, 0.f, 1.f);
+            float L = leafL.step(sp + 0.3f);
+            float T = 1.f - thresh * L;
+            float lg = fine ? clampf(L - 0.3f, 0.f, 1.f) * 0.4f : (L - 0.2f) * 0.8f;
+            float hg = clampf(highL.step(sp) - 0.3f, 0.f, 1.f) * 0.1f;
+            float win1 = cw * clampf(L - 0.2f, 0.f, 1.f);
+            for (int i = 0; i < kClumps; i++) {
+                Clump& c = clumps[i];
+                float w = rng.bi();
+                float lv = (std::max(w, T) - T) * T;
+                float y = c.lp.step(c.hp.step(lv)) * lg;
+                if (variant == 2) {
+                    // the needles: warmwind's 3 kHz band beside the fine leaves
+                    y += c.bandHp.step(c.band.step(rng.bi())) * hg;
                 }
-            }
-            if (variant == 3) {
-                for (int i = 0; i < skitters.size(); i++) {
-                    Skitter& s = skitters.v[i];
-                    if (!s.on) continue;
-                    s.left -= dt;
-                    s.gap -= dt;
-                    if (s.gap <= 0.f) {
-                        // a tick, the leaf's edge on the ground; the image moves
-                        fireGrain(ctx, clampf(s.az, -1.f, 1.f), s.fac, s.amp);
-                        s.az += s.daz * s.step;
-                        s.step *= rng.range(1.f, 1.15f);
-                        s.gap = s.step * rng.range(0.6f, 1.4f);
+                if (cw > 0.f) {
+                    float wc = rng.bi();
+                    float sl = c.slow.step(wc * nk);
+                    float s2v = sl * sl;
+                    c.sumA += win[c.pos] * s2v;
+                    c.sumB += win[c.pos + half] * s2v;
+                    if (++c.pos >= half) {
+                        c.pos = 0;
+                        double ms = c.sumB;
+                        c.sumB = c.sumA;
+                        c.sumA = 0.0;
+                        float db = ms > 0.0 ? 100.f + 10.f * (float)std::log10(ms) : 0.f;
+                        if (db >= 50.f && db < 50.f + win1) {
+                            int r = rng.below(30);
+                            c.crack.set(sr, (1500.f + 500.f * r) * fscale, 1.f);
+                            c.line = r > 0 ? 1.f : 0.f;
+                            c.dec = r > 0 ? 1000.f / (r * sr) : 0.f;
+                            if (r >= 20) bus.event[n] = 1;
+                        }
                     }
-                    if (s.left <= 0.f) s.on = false;
+                    if (c.line > 0.f) {
+                        float e = c.line * c.line;
+                        y += c.crack.step(wc) * e * e * 0.07f;
+                        c.line -= c.dec;
+                    }
                 }
+                c.spot.put(y * 0.45f, bus, n);
             }
-            for (int i = 0; i < grains.size(); i++) {
-                Grain& gr = grains.v[i];
-                if (!gr.on) continue;
-                float e2 = gr.e * gr.e;
-                float y = gr.band.step(rng.bi()) * e2 * e2 * gr.amp * gGrain * gr.att * 4.f;
-                gr.att = std::min(1.f, gr.att + gr.attInc);
-                gr.e -= gr.dec;
-                if (gr.e <= 0.f) gr.on = false;
-                gr.spot.put(y, bus, n);
-            }
-        }
-        // a gale is loud, but its crackles are rounded off before the jacks:
-        // the ceiling sits at about 8.5 V after the trim
-        float ceil = 1.7f / trim();
-        for (int n = 0; n < kBlock; n++) {
-            bus.l[n] = softLimit(bus.l[n], ceil);
-            bus.r[n] = softLimit(bus.r[n], ceil);
         }
     }
 };
