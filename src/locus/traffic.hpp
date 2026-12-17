@@ -140,7 +140,7 @@ struct Traffic : Engine {
         Rng& rng = *ctx.rng;
         started = true;
         timer = rng.range(1.f, 3.f);
-        static const float first[3] = {35.f, 90.f, 60.f};
+        static const float first[3] = {35.f, 90.f, 35.f};
         int n = laneCount(), lane = rng.below(n);
         spawn(ctx, lane, laneDir(lane, n), first[variant]);
     }
