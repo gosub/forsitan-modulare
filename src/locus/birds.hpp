@@ -11,9 +11,10 @@
 //   trachea    two vcf~ in parallel (Pd's complex one-pole resonator,
 //              reproduced with its gain law), centres tf1 and tf2, one Q
 //   beak       the book's "final-stage attenuator and high pass": amp, then
-//              a hip~ 100; the pulses' DC (bird2 passes it) is taken off
-//              exactly before the trachea, by their known mean; twice, under the lowest partial, for a note without
-//              its first (the barn owl's screech)
+//              a hip~ 100 (for a note without its first partial, the barn
+//              owl's screech, twice, just under the lowest partial). The
+//              pulses' DC (bird2 passes it) is taken off before the
+//              trachea, exactly, by their known mean.
 // Farnell says where the difficulty is: not the source but "the huge amount
 // of control data needed to run it", and proposes breakpoint parameter
 // lists. That is what the species are (src/locus/birds_data.hpp, written by
