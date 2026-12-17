@@ -142,6 +142,7 @@ struct Thunder : Engine {
 
     float rate = 0.5f, power = 0.5f, rumble = 0.5f, crack = 0.5f, echo = 0.5f;
     float timer = 1.f;
+    bool opening = true;  // the first strike after a reset is a strong one
     float isr = 1.f / 48000.f, sr = 48000.f;
 
     void shake(Rng& rng) {
@@ -185,6 +186,7 @@ struct Thunder : Engine {
         // the first strike comes soon: a scene should not open on a minute
         // of silence
         timer = rng.range(0.2f, 1.5f) / expmap(0.5f, 2.f, 45.f);
+        opening = true;
     }
 
     void control(Context& ctx, const Controls& c) override {
@@ -250,7 +252,8 @@ struct Thunder : Engine {
         *s = Strike();
         s->on = true;
         s->t = 0.f;
-        s->gain = rng.range(0.6f, 1.f);
+        s->gain = opening ? rng.range(0.9f, 1.f) : rng.range(0.6f, 1.f);
+        opening = false;
         s->k = expmap(rumble, 0.5f, 2.f) * rng.range(0.85f, 1.15f);
         s->dens0 = expmap(power, 1000.f, 4000.f) * rng.range(0.8f, 1.2f);
         s->az = rng.range(-0.8f, 0.8f);
