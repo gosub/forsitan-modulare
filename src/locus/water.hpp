@@ -5,17 +5,11 @@
 // like water; what is kept of them is the pour's rising cavity (pour1,
 // fig. 37.3) and the drip as a sound of its own (dripfactory).
 //
-// The bubble. A bubble of radius r rings at the Minnaert frequency, which
-// the paper takes as f0 = 3 / r (r in metres: 3 kHz at 1 mm), and dies away
-// at d = 0.13 / r + 0.0072 r^-3/2 per second (viscous, thermal and radiation
-// losses). As it rises toward the surface its pitch climbs, f(t) = f0 (1 +
-// sigma t) with sigma = xi d; the paper finds xi near 0.1. Its impulse
-// response is a sin(2 pi integral f) e^-dt, which here is a complex rotator:
-// one rotation per sample for the pitch, a second, fixed one that turns the
-// first for the climb, and the decay folded into the state. The radii of
-// one source follow a power law between two bounds; the amplitude grows
-// with the radius. Calibrated against field recordings of brooks, pours and
-// drips (Wikimedia Commons, used for measurement only).
+// The bubble is the paper's (VdBubble in liquid.hpp): a sine at the
+// Minnaert frequency of its radius, damped by its radius, climbing as it
+// rises. The radii of one source follow a power law between two bounds;
+// the amplitude grows with the radius. Calibrated against field recordings
+// of brooks, pours and drips (Wikimedia Commons, used for measurement only).
 //
 // Stream: a brook as a handful of riffles, each a place in the stream with
 //   its own bubble size and its own gushes (a slow random walk on its rate),
@@ -37,87 +31,13 @@
 #pragma once
 
 #include "engine.hpp"
+#include "liquid.hpp"
 
 namespace locus {
 
 struct Water : Engine {
-    // the van den Doel bubble
-    struct Bub {
-        bool on = false;
-        float zr = 0.f, zi = 0.f; // state: amplitude and phase
-        float rr = 1.f, ri = 0.f; // rotation per sample: the pitch
-        float qr = 1.f, qi = 0.f; // rotation of the rotation: the climb
-        float g = 1.f;            // decay per sample
-        float w = 0.f;            // what it is still worth
-        int src = 0, wait = 0;
-        float weight() const { return w; }
-        // rMm the radius in mm, dMul a factor on the damping (a vapour
-        // bubble condenses: it dies faster than air would); false if it
-        // would ring above the band
-        bool fire(float sr, float rMm, float xi, float amp, int s, int delay = 0, float dMul = 1.f) {
-            float r = std::max(rMm, 0.05f) * 1e-3f;
-            float f0 = 3.f / r;
-            float fmax = 0.42f * sr;
-            if (f0 > fmax) return false;
-            float d = (0.13f / r + 0.0072f / (r * std::sqrt(r))) * dMul;
-            float sigma = std::max(0.f, xi) * d;
-            // the climb stops short of the band edge at the -80 dB point
-            float t80 = 9.21f / d;
-            if (f0 * (1.f + sigma * t80) > fmax) sigma = (fmax / f0 - 1.f) / t80;
-            float w0 = kTwoPi * f0 / sr, dw = kTwoPi * f0 * sigma / (sr * sr);
-            rr = std::cos(w0); ri = std::sin(w0);
-            qr = std::cos(dw); qi = std::sin(dw);
-            zr = amp; zi = 0.f;
-            g = std::exp(-d / sr);
-            w = amp;
-            src = s; wait = delay;
-            on = true;
-            return true;
-        }
-        float step() {
-            if (wait > 0) { wait--; return 0.f; }
-            float nr = zr * rr - zi * ri, ni = zr * ri + zi * rr;
-            zr = nr * g; zi = ni * g;
-            float tr = rr * qr - ri * qi;
-            ri = rr * qi + ri * qr; rr = tr;
-            return zi;
-        }
-        // once a block: keep the rotation on the unit circle, end when quiet
-        void tidy() {
-            float m = 1.5f - 0.5f * (rr * rr + ri * ri);
-            rr *= m; ri *= m;
-            if (wait > 0) return;
-            w = std::sqrt(zr * zr + zi * zi);
-            if (w < 2e-5f) on = false;
-        }
-    };
-
-    // a burst of noise: the splash a bubble enters with, a drop's impact
-    struct Click {
-        float e = 0.f, k = 0.f, amp = 0.f;
-        OnePole tone;
-        float hp = 0.f; // 0 lowpassed, 1 highpassed
-        void fire(float sr, float ms, float a, float hz, bool high) {
-            e = 1.f; k = std::exp(-1.f / (std::max(0.05f, ms) * 0.001f * sr));
-            amp = a; tone.setFreq(sr, hz); hp = high ? 1.f : 0.f;
-        }
-        float step(Rng& rng) {
-            if (e < 1e-4f) return 0.f;
-            float n = rng.bi() * e * amp;
-            e *= k;
-            float lp = tone.lp(n);
-            return hp > 0.5f ? n - lp : lp;
-        }
-    };
-
-    // a slow random walk, mean 0, sd about 1, time constant tau seconds
-    struct Walk {
-        float x = 0.f, tau = 1.f;
-        void step(Rng& rng, float dt) {
-            float a = dt / tau;
-            x += -x * a + std::sqrt(2.f * a) * rng.gauss();
-        }
-    };
+    typedef VdBubble Bub;
+    typedef NoiseBurst Click;
 
     // a place bubbles come from
     struct Source {
@@ -172,13 +92,6 @@ struct Water : Engine {
     int nSrc = 4;
 
     static float oct(float t, float span) { return std::exp2((t - 0.5f) * span); }
-
-    // a radius from the power law r^-beta between lo and hi (mm)
-    static float radius(Rng& rng, float lo, float hi, float beta) {
-        float e = 1.f - beta;
-        float a = std::pow(lo, e), b = std::pow(hi, e);
-        return std::pow(a + rng.uni() * (b - a), 1.f / e);
-    }
 
     Bub* spawn(Context& ctx, float rMm, float xi, float amp, int s, int delay = 0, float dMul = 1.f) {
         Bub* b = bubs.grab(ctx.cap(kBub));
@@ -280,7 +193,7 @@ struct Water : Engine {
                 s.timer -= isr;
                 while (s.timer <= 0.f) {
                     s.timer += rng.expo(1.f / std::max(0.1f, rates[i]));
-                    float r = radius(rng, lo, hi, 2.f) * s.bias;
+                    float r = bubbleRadius(rng, lo, hi, 2.f) * s.bias;
                     float amp = 0.15f * std::sqrt(r) * std::exp(0.3f * rng.gauss());
                     spawn(ctx, r, xi * std::exp(0.4f * rng.gauss()), amp, i);
                     if (rng.chance(pSplash)) s.click.fire(sr, rng.range(0.2f, 0.8f), 0.3f * std::exp(0.5f * rng.gauss()), 4500.f, true);
@@ -353,7 +266,7 @@ struct Water : Engine {
                 s.timer -= isr;
                 while (s.timer <= 0.f) {
                     s.timer += rng.expo(1.f / rate);
-                    float r = radius(rng, 1.f, 12.f, 1.5f);
+                    float r = bubbleRadius(rng, 1.f, 12.f, 1.5f);
                     spawn(ctx, r, xi * std::exp(0.4f * rng.gauss()), 0.06f * std::sqrt(r) * jetEnv * std::exp(0.4f * rng.gauss()), 0);
                     // the jet breaking on the surface
                     if (rng.chance(0.25f * splash)) s.click.fire(sr, rng.range(0.2f, 0.8f), 0.3f * jetEnv * std::exp(0.5f * rng.gauss()), 3500.f, true);
@@ -397,7 +310,7 @@ struct Water : Engine {
                 s.timer -= isr;
                 while (s.timer <= 0.f) {
                     s.timer += rng.expo(1.f / std::max(0.05f, rates[i]));
-                    float r = radius(rng, 1.f, 6.f, 1.6f) * sizeK;
+                    float r = bubbleRadius(rng, 1.f, 6.f, 1.6f) * sizeK;
                     float amp = 0.12f * std::sqrt(r) * std::exp(0.4f * rng.gauss());
                     spawn(ctx, r, xiBig * std::exp(0.3f * rng.gauss()), amp, i, 0, 3.f);
                     if (rng.chance(0.2f + 0.7f * splash))
