@@ -1,27 +1,46 @@
-// locus - Footsteps, after Farnell chapter 49.
+// locus - Footsteps, after Farnell chapter 49 (footsteps): a port of his
+// Pure Data patch foot2.pd and its splitphase.pd, from the book's code
+// archive.
 //
-// The book separates the walker from the ground. The walker is a control
-// system: a step clock, two feet half a cycle apart whose contact overlaps
-// while walking (both feet down for a while) and shrinks to a flight phase
-// when running, and for each foot the ground reaction force (GRF) as three
-// overlapping pulses, heel, outer edge and ball, each the book's polynomial
-// 1.5 n x (1 - x)^2 (1 + x) with n = 3.333: quick to rise, slow to let go.
-// Walking leans on the heel and the edge, running on the ball.
-// The ground is a synthesiser driven by that force:
-//   Asphalt  a short bright contact click and a small thud, grit grains
-//            ground under the sole, a scrape as the toe leaves
-//   Gravel   the book's crunch: grains whose density and pitch rise with
-//            the force, each a tiny ringing stone
-//   Wood     a hollow floor: the strike rings a few board modes; hard
-//            soles clack
-//   Grass    a dull earth thud under a swish of fine stems, dense and soft
-//   Snow     compression: low crunching grains while the force rises, and
-//            the cold-snow squeak, stick-slip pulses through a narrow band
-//   Puddles  a splash at the strike (a band of noise, bubbles, drops that
-//            fall back a moment later) and a smaller one as the foot lifts
-// Every walker crosses the field on a straight line at its own distance,
-// placed by a Spot that follows it, coming in and going out over a few
-// metres. People sets how many walk at once.
+// The patch separates the walker from the ground, and so does this:
+//   splitphase  walkspeed through lop~ 1 sets a phasor~ at 3 (speed + 0.2)
+//               Hz, one cycle a stride; each foot reads it half a cycle
+//               apart and ramps 0..1 over the first 0.98 - speed of the
+//               cycle (the contact), then rests: slow walkers have both
+//               feet down for a while, fast ones a flight phase. A line~ of
+//               500 ms brings a walker in and out
+//   foot        the ground reaction force from the ramp X: three polycurves
+//               P = -1.5 N (x^3 - x)(1 - x), for the heel over the first
+//               third of X, the roll (the outer edge) from 1/8 to 7/8, the
+//               ball over the last third, N = 3 x each slider; the heel and
+//               ball sliders are set every 100 ms from the walker's
+//               acceleration, ball = 0.5 + 1.7 (speed - lop~ 0.5 of it),
+//               heel = 1 - ball
+//   ground      the patch's textures, each driven by one foot's force g:
+//     dirt      a thud, osc~ at 40 + 500 g^4 times g^4, over the crackle
+//               of an osc~ at 70 + 4900 (g + 0.3) lop~ 80 noise through
+//               hip~ 200 and a clip, at 0.04
+//     gravel    the ratio of two lowpassed noises (lop~ 300 / lop~ 2000),
+//               hip~ 400, squared, through vcf~ Q 3 swept by lop~ 50 noise
+//               * 50000 + 1000 g, hip~ 200, * 2 g
+//     wood      noise through bp~ 95/134/139/154 Q 90 under sqrt g and
+//               bp~ 123 Q 20, 156/189 Q 90, 201 Q 70 under g^2
+//     grass     a clipped osc~ at 30 + 600 g^4 under g^4, and lop~ 300 /
+//               lop~ 2000 noise, hip~ 2500, to the fourth, through vcf~ Q 1
+//               swept by lop~ 16 noise around 3400 Hz, hip~ 900, * 0.3 g
+//     snow      lop~ 110 / lop~ 900 noise times lop~ 50 / lop~ 70 noise
+//               times (17 lop~ 10 noise)^2 + 0.5, clipped, hip~ 300,
+//               through vcf~ Q 0.5 at 700 + 9000 g, * 0.2 g
+// Each foot has its own texture, as each has its own texturesource in the
+// patch. The patch's menu also names concrete and metal but builds neither.
+// Asphalt is replaced by the patch's dirt. Puddles is not in the patch: it
+// walks on dirt and keeps the splash this engine had (a band of noise at
+// the strike, bubbles, drops falling back), since without it there is no
+// water.
+// Added, not in the patch: several walkers crossing the field, each on a
+// straight line placed by a Spot that follows it; IRREGULAR, a little
+// change of stride and force from step to step (the patch's phasor is
+// exact); WEIGHT, a factor on the three sliders.
 #pragma once
 
 #include "engine.hpp"
@@ -34,44 +53,104 @@ struct Footsteps : Engine {
     const char* family() const override { return "City and machines"; }
     const char* amountLabel() const override { return "people"; }
     const char* paramLabel(int i) const override {
-        static const char* l[4] = {"pace", "weight", "irregular", "hard"};
+        static const char* l[4] = {"pace", "weight", "irregular", "roll"};
         return l[i];
     }
     int variantCount() const override { return 6; }
     const char* variantName(int v) const override {
-        static const char* n[6] = {"Asphalt", "Gravel", "Wood", "Grass", "Snow", "Puddles"};
+        static const char* n[6] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles"};
         return n[v];
     }
     float trim() const override {
-        static const float t[6] = {1.1f, 0.2f, 0.33f, 0.66f, 0.36f, 0.43f};
+        static const float t[6] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f};
         return t[variant];
     }
-    enum { ASPHALT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES };
+    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES };
 
-    enum { kWalkers = 8 };
-    enum { kGrains = 24 };
-    enum { kBody = 6 };
+    enum { kWalkers = 6 };
     enum { kBubbles = 6 };
+    enum { kCos = 2048 };
 
-    // the book's GRF pulse, peak about 1 at x = 0.39
-    static float grfPulse(float x) {
-        if (x <= 0.f || x >= 1.f) return 0.f;
-        float u = 1.f - x;
-        return 5.f * x * u * u * (1.f + x);
+    // Pd's cos~ / osc~ table, read with linear interpolation; x in cycles
+    static const float* cosTable() {
+        static float t[kCos + 1];
+        static bool done = false;
+        if (!done) {
+            for (int i = 0; i <= kCos; i++) t[i] = std::cos(kTwoPi * (float)i / kCos);
+            done = true;
+        }
+        return t;
     }
-
-    struct FootGrain {
-        bool on = false;
-        int life = 0;
-        float kick = 0.f;
-        Mode m;
-        float weight() const { return (float)life; }
+    static float pdCos(const float* t, float x) {
+        x -= (float)(int)x;
+        if (x < 0.f) x += 1.f;
+        float f = x * kCos;
+        int i = (int)f;
+        if (i >= kCos) i = kCos - 1;
+        float fr = f - (float)i;
+        return t[i] + (t[i + 1] - t[i]) * fr;
+    }
+    // Pd's lop~: y += min(1, 2 pi f / sr) (x - y)
+    struct PdLop {
+        float c = 0.f, y = 0.f;
+        void set(float sr, float hz) { c = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += c * (x - y); return y; }
+        void reset() { y = 0.f; }
     };
+    // Pd's hip~ (0.44 on), with its gain normalisation
+    struct PdHip {
+        float coef = 0.f, norm = 1.f, last = 0.f;
+        void set(float sr, float hz) {
+            coef = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + coef);
+        }
+        float step(float x) {
+            float n = x + coef * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
+        void reset() { last = 0.f; }
+    };
+    // Pd's vcf~: a complex one-pole resonator, r = 1 - w / Q, the real part
+    struct PdVcf {
+        float re = 0.f, im = 0.f, qinv = 1.f, amp = 1.f;
+        void setQ(float q) {
+            qinv = q > 0.f ? 1.f / q : 0.f;
+            amp = 2.f - 2.f / (q + 2.f);
+        }
+        float step(const float* t, float x, float hz, float sr) {
+            float cf = std::max(0.f, hz * kTwoPi / sr);
+            float r = qinv > 0.f ? 1.f - cf * qinv : 0.f;
+            if (r < 0.f) r = 0.f;
+            float c = cf * (1.f / kTwoPi);
+            float cr = r * pdCos(t, c), ci = r * pdCos(t, c - 0.25f);
+            float re2 = re;
+            re = amp * (1.f - r) * x + cr * re2 - ci * im;
+            im = ci * re2 + cr * im;
+            return re;
+        }
+        void reset() { re = im = 0.f; }
+    };
+
+    // one foot: its ramp's state and its texture's filters
     struct Foot {
-        bool on = false;
-        float x = 0.f, inc = 0.f;
-        float wH = 1.f, wE = 0.7f, wB = 0.8f, amp = 1.f;
-        bool ballDone = false;
+        PdLop l[6];
+        PdHip h[2];
+        PdVcf vcf;
+        PdBp bp[8];
+        float ph1 = 0.f, ph2 = 0.f;   // osc~ phases
+        float n1 = 1.f, n2 = 1.f, n3 = 1.f; // this step's slider factors
+        bool down = false;
+        void reset() {
+            for (int i = 0; i < 6; i++) l[i].reset();
+            h[0].reset(); h[1].reset();
+            vcf.reset();
+            for (int i = 0; i < 8; i++) bp[i].reset();
+            ph1 = ph2 = 0.f;
+            n1 = n2 = n3 = 1.f;
+            down = false;
+        }
     };
     struct Walker {
         bool walking = false;
@@ -79,24 +158,12 @@ struct Footsteps : Engine {
         float idle = 1.f;
         // the path: closest point (cx, cy), direction (dx, dy), s along it
         float cx = 0.f, cy = 4.f, dx = 1.f, dy = 0.f, s = 0.f, half = 10.f;
-        float paceMul = 1.f, level = 1.f, hardOwn = 0.f;
-        float stepTimer = 0.f, interval = 0.5f;
-        int next = 0;
+        float paceMul = 1.f, level = 1.f;
+        // splitphase
+        float lopWs = 0.f, ph = 0.f, active = 0.f, activeTarget = 0.f, rateMul = 1.f;
+        // the heel / ball control: lop~ 0.5 of the speed, snapshot every 100 ms
+        float lopAcc = 0.f, snapTimer = 0.f, ball = 0.5f;
         Foot foot[2];
-        float g = 0.f, gPrev = 0.f;
-        // the ground's voice for this walker
-        Mode body[kBody];
-        int nBody = 0;
-        Parabola click;
-        float clPrev = 0.f, clScale = 1.f;
-        float burst = 0.f, burstDec = 0.f;
-        Svf burstBp, hissBp;
-        OnePole soft;
-        FootGrain grain[kGrains];
-        float grainAcc = 0.f;
-        // snow squeak
-        float squeakTimer = 0.f, squeakE = 0.f;
-        PdBp squeakBp;
         // puddles
         Bubble bub[kBubbles];
         float bubAt[kBubbles];
@@ -106,33 +173,67 @@ struct Footsteps : Engine {
         Spot spot;
     };
     Walker w[kWalkers];
-    int variant = ASPHALT;
+    int variant = DIRT;
     int slots = 2;
-    float people = 0.5f, pace = 0.5f, weight = 0.5f, irregular = 0.5f, hard = 0.5f;
-    float stepRate = 1.9f, run = 0.f, weightMul = 1.f;
+    float people = 0.5f, pace = 0.5f, weight = 0.5f, irregular = 0.5f, roll = 0.5f;
+    float ws = 0.14f, weightMul = 1.f, rollSlider = 0.173f;
+
+    void tuneFoot(float sr, Foot& f) {
+        switch (variant) {
+        case DIRT:
+        case PUDDLES:
+            f.l[0].set(sr, 80.f);
+            f.h[0].set(sr, 200.f);
+            break;
+        case GRAVEL:
+            f.l[0].set(sr, 300.f); f.l[1].set(sr, 2000.f); f.l[2].set(sr, 50.f);
+            f.h[0].set(sr, 400.f); f.h[1].set(sr, 200.f);
+            f.vcf.setQ(3.f);
+            break;
+        case WOOD: {
+            static const float hz[8] = {95.f, 134.f, 139.f, 154.f, 123.f, 156.f, 189.f, 201.f};
+            static const float q[8] = {90.f, 90.f, 90.f, 90.f, 20.f, 90.f, 90.f, 70.f};
+            for (int i = 0; i < 8; i++) f.bp[i].set(sr, hz[i], q[i]);
+            break;
+        }
+        case GRASS:
+            f.l[0].set(sr, 16.f); f.l[1].set(sr, 300.f); f.l[2].set(sr, 2000.f);
+            f.h[0].set(sr, 2500.f); f.h[1].set(sr, 900.f);
+            f.vcf.setQ(1.f);
+            break;
+        case SNOW:
+            f.l[0].set(sr, 110.f); f.l[1].set(sr, 900.f); f.l[2].set(sr, 50.f);
+            f.l[3].set(sr, 70.f); f.l[4].set(sr, 10.f);
+            f.h[0].set(sr, 300.f);
+            f.vcf.setQ(0.5f);
+            break;
+        }
+    }
 
     void reset(Context& ctx, int var) override {
         variant = var;
         Rng& rng = *ctx.rng;
+        cosTable();
         for (int i = 0; i < kWalkers; i++) {
             Walker& a = w[i];
-            a = Walker();
-            a.spot.reset();
-            a.burstBp.reset(); a.hissBp.reset(); a.soft.reset();
-            a.squeakBp.reset(); a.splashBp.reset();
-            for (int b = 0; b < kBody; b++) a.body[b].reset();
-            for (int k = 0; k < kGrains; k++) { a.grain[k].on = false; a.grain[k].m.reset(); }
+            a.walking = false;
+            a.s = 0.f;
+            a.lopWs = a.ph = a.active = a.activeTarget = 0.f;
+            a.rateMul = 1.f;
+            a.lopAcc = 0.f; a.snapTimer = 0.f; a.ball = 0.5f;
+            for (int k = 0; k < 2; k++) { a.foot[k].reset(); tuneFoot(ctx.sr, a.foot[k]); }
             for (int k = 0; k < kBubbles; k++) { a.bub[k].on = false; a.bubAt[k] = -1.f; }
+            a.splashE = 0.f;
+            a.splashBp.reset();
+            a.spot.reset();
             // the first walker is on its way at once, the others follow
             a.idle = i == 0 ? rng.range(0.f, 0.3f) : rng.range(0.5f, 6.f);
-            a.walking = false;
             a.first = i == 0;
         }
     }
 
     void startWalk(Context& ctx, Walker& a) {
         Rng& rng = *ctx.rng;
-        float sr = ctx.sr;
         a.walking = true;
         // mostly across, some toward or away
         float th = rng.range(-0.6f, 0.6f) + (rng.chance(0.5f) ? kPi : 0.f);
@@ -142,68 +243,34 @@ struct Footsteps : Engine {
         if (a.cy < 0.f) { a.cx = -a.cx; a.cy = -a.cy; } // in front, mostly
         a.half = rng.range(8.f, 15.f);
         a.s = -a.half;
-        // past the fade-in, so a layer never starts silent
-        if (a.first) { a.s = -a.half * rng.range(0.3f, 0.6f); a.first = false; }
+        a.active = 0.f;
+        // the first one partway in and already walking, so a layer never
+        // starts silent
+        if (a.first) { a.s = -a.half * rng.range(0.3f, 0.6f); a.first = false; a.active = 1.f; }
+        a.activeTarget = 1.f;
         a.paceMul = rng.range(0.9f, 1.1f);
         a.level = rng.range(0.7f, 1.15f);
-        a.hardOwn = rng.bi() * 0.25f;
-        a.stepTimer = rng.range(0.f, 0.3f);
-        a.next = rng.below(2);
-        a.foot[0].on = a.foot[1].on = false;
-        a.g = a.gPrev = 0.f;
-        a.grainAcc = 0.f;
-        // the ground under this walker, a little different each time
-        float own = rng.range(0.9f, 1.1f);
-        float body = weightMul > 0.f ? 1.f / std::sqrt(weightMul) : 1.f;
-        static const float hz[6][kBody] = {
-            {180.f, 420.f, 1100.f, 2900.f, 0.f, 0.f},
-            {110.f, 260.f, 0.f, 0.f, 0.f, 0.f},
-            {92.f, 178.f, 263.f, 410.f, 1250.f, 2800.f},
-            {80.f, 150.f, 0.f, 0.f, 0.f, 0.f},
-            {70.f, 140.f, 0.f, 0.f, 0.f, 0.f},
-            {95.f, 210.f, 0.f, 0.f, 0.f, 0.f},
-        };
-        static const float dec[6][kBody] = {
-            {0.025f, 0.015f, 0.008f, 0.005f, 0.f, 0.f},
-            {0.03f, 0.02f, 0.f, 0.f, 0.f, 0.f},
-            {0.14f, 0.11f, 0.08f, 0.06f, 0.025f, 0.012f},
-            {0.03f, 0.02f, 0.f, 0.f, 0.f, 0.f},
-            {0.03f, 0.02f, 0.f, 0.f, 0.f, 0.f},
-            {0.03f, 0.02f, 0.f, 0.f, 0.f, 0.f},
-        };
-        static const float gain[6][kBody] = {
-            {1.f, 0.7f, 0.5f, 0.35f, 0.f, 0.f},
-            {1.f, 0.6f, 0.f, 0.f, 0.f, 0.f},
-            {1.f, 0.8f, 0.7f, 0.5f, 0.45f, 0.3f},
-            {1.f, 0.5f, 0.f, 0.f, 0.f, 0.f},
-            {1.f, 0.5f, 0.f, 0.f, 0.f, 0.f},
-            {1.f, 0.5f, 0.f, 0.f, 0.f, 0.f},
-        };
-        a.nBody = 0;
-        for (int b = 0; b < kBody; b++) {
-            if (hz[variant][b] <= 0.f) break;
-            // a ring takes less from each strike the longer it lasts; the
-            // decay's root gives some back
-            a.body[b].set(sr, hz[variant][b] * own * body, dec[variant][b],
-                          gain[variant][b] * std::sqrt(dec[variant][b] / 0.01f));
-            a.body[b].reset();
-            a.nBody++;
-        }
-        a.soft.reset();
+        // splitphase: "bashphase" restarts the phasor as the walk starts
+        a.ph = 0.f;
+        a.lopWs = ws * a.paceMul;
+        a.lopAcc = a.lopWs;
+        a.ball = 0.5f;
+        a.rateMul = 1.f;
+        for (int k = 0; k < 2; k++) { a.foot[k].reset(); tuneFoot(ctx.sr, a.foot[k]); }
         a.spot.reset();
     }
 
     void control(Context& ctx, const Controls& c) override {
         Rng& rng = *ctx.rng;
         float dt = kBlock / ctx.sr;
-        people = c.amount; pace = c.p[0]; weight = c.p[1]; irregular = c.p[2]; hard = c.p[3];
+        people = c.amount; pace = c.p[0]; weight = c.p[1]; irregular = c.p[2]; roll = c.p[3];
         int cap = std::min<int>(kWalkers, ctx.cap(kWalkers));
         slots = std::min(cap, 1 + (int)(people * people * 5.f + 0.5f));
-        // steps a second: a stroll at the bottom, a run at the top
-        stepRate = expmap(pace, 1.3f, 3.2f);
-        float r = clampf((stepRate - 2.3f) / 0.6f, 0.f, 1.f);
-        run = r * r * (3.f - 2.f * r);
-        weightMul = expmap(weight, 0.55f, 1.8f);
+        // PACE is the patch's walkspeed slider, its saved 0.14 at the centre
+        ws = expmap(pace, 0.03f, 0.653f);
+        weightMul = expmap(weight, 0.62f, 1.6f);
+        // ROLL is the patch's roll slider, its saved 0.173 at the centre
+        rollSlider = 0.6f * std::pow(roll, 1.8f);
         float idleMean = expmap(people, 12.f, 1.f);
         for (int i = 0; i < kWalkers; i++) {
             Walker& a = w[i];
@@ -213,244 +280,178 @@ struct Footsteps : Engine {
                 if (a.idle <= 0.f) startWalk(ctx, a);
                 else continue;
             }
-            float speed = stepRate * a.paceMul * lerpf(0.72f, 1.2f, run);
+            // metres per second from strides per second
+            float speed = 3.f * (a.lopWs + 0.2f) * a.rateMul * lerpf(1.3f, 1.9f, clampf(a.lopWs * 2.f, 0.f, 1.f));
             a.s += speed * dt;
             float x = a.cx + a.dx * a.s, y = a.cy + a.dy * a.s;
             float horiz = std::sqrt(x * x + y * y);
             float az = x / std::max(0.3f, horiz);
             a.spot.update(*ctx.space, az, std::max(0.15f, horiz) / kNominal);
-            if (a.s >= a.half) {
-                // off the far edge; finish the last step first
-                if (!a.foot[0].on && !a.foot[1].on) {
-                    a.walking = false;
-                    a.idle = rng.expo(idleMean) + 0.3f;
-                }
+            if (a.s >= a.half) a.activeTarget = 0.f;
+            if (a.activeTarget == 0.f && a.active <= 0.f) {
+                a.walking = false;
+                a.idle = rng.expo(idleMean) + 0.3f;
+            }
+            // the heel / ball balance: snapshot~ every 100 ms
+            a.snapTimer -= dt;
+            if (a.snapTimer <= 0.f) {
+                a.snapTimer += 0.1f;
+                a.ball = clampf(0.5f + 1.7f * (a.lopWs - a.lopAcc), 0.f, 1.f);
             }
         }
     }
 
-    void grainFire(Context& ctx, Walker& a, float hz, float decay, float amp) {
-        Rng& rng = *ctx.rng;
-        int pick = 0, least = 1 << 30;
-        for (int k = 0; k < kGrains; k++) {
-            if (!a.grain[k].on) { pick = k; least = -1; break; }
-            if (a.grain[k].life < least) { least = a.grain[k].life; pick = k; }
-        }
-        FootGrain& gr = a.grain[pick];
-        gr.on = true;
-        gr.life = (int)(decay * ctx.sr * 1.2f) + 4;
-        gr.m.set(ctx.sr, hz, decay, 1.f);
-        gr.m.reset();
-        gr.kick = amp * (rng.chance(0.5f) ? 1.f : -1.f);
-    }
+    // the patch's polycurve
+    static float poly(float x, float n) { return -1.5f * n * (x * x * x - x) * (1.f - x); }
 
     void process(Context& ctx, Bus& bus) override {
         Rng& rng = *ctx.rng;
         float sr = ctx.sr, isr = 1.f / sr;
-        float baseInterval = 1.f / stepRate;
-        // the share of the step cycle a foot is down: past 1 both feet are
-        // down together (walking), under 1 there is a flight (running)
-        float contact = lerpf(1.25f, 0.62f, run);
-        float wH = lerpf(1.f, 0.25f, run), wE = lerpf(0.75f, 0.45f, run), wB = lerpf(0.8f, 1.2f, run);
-        float gw = weightMul * lerpf(1.f, 1.5f, run);
+        const float* ct = cosTable();
+        float c1 = clampf(kTwoPi * 1.f / sr, 0.f, 1.f);   // lop~ 1
+        float c05 = clampf(kTwoPi * 0.5f / sr, 0.f, 1.f); // lop~ 0.5
+        float lineStep = 1.f / (0.5f * sr);              // line~ 500 ms
         for (int i = 0; i < kWalkers; i++) {
             Walker& a = w[i];
             if (!a.walking) continue;
-            float hd = clampf(hard + a.hardOwn, 0.f, 1.f);
-            // the walker comes in and goes out over the first and last metres
+            float wsW = ws * a.paceMul;
             float edge = clampf((a.half - std::fabs(a.s)) / 3.f, 0.f, 1.f);
-            float lv = a.level * edge * edge;
-            float clickW = expmap(hd, 0.003f, 0.00025f);
-            a.soft.setFreq(sr, lerpf(1500.f, 12000.f, hd));
-            float cutBurst = variant == WOOD ? lerpf(900.f, 3200.f, hd) : lerpf(1500.f, 4500.f, hd);
-            a.burstBp.set(sr, cutBurst, 0.9f);
-            a.hissBp.set(sr, variant == GRASS ? 4500.f : 3000.f, 0.6f);
+            float lv = a.level * (0.3f + 0.7f * edge * edge);
+            float heel = 1.f - a.ball;
             for (int n = 0; n < kBlock; n++) {
-                // the step clock
-                a.stepTimer -= isr;
-                if (a.stepTimer <= 0.f && a.s < a.half) {
-                    float jit = 1.f + irregular * 0.22f * rng.gauss() * 0.5f;
-                    a.interval = baseInterval / a.paceMul * clampf(jit, 0.7f, 1.3f);
-                    a.stepTimer += a.interval;
-                    Foot& f = a.foot[a.next];
-                    a.next ^= 1;
-                    f.on = true;
-                    f.x = 0.f;
-                    f.inc = 1.f / std::max(1.f, contact * a.interval * sr);
-                    float vary = 1.f + irregular * 0.35f * rng.bi();
-                    f.amp = vary;
-                    f.wH = wH * (1.f + irregular * 0.3f * rng.bi()) * lerpf(0.8f, 1.2f, hd);
-                    f.wE = wE;
-                    f.wB = wB * (1.f + irregular * 0.3f * rng.bi());
-                    f.ballDone = false;
-                    // the heel strike
-                    float strike = f.wH * f.amp * gw * lv;
-                    float cw = clickW * rng.range(0.8f, 1.25f);
-                    a.click.fire(sr, cw, strike);
-                    a.clScale = 0.25f * cw * sr;
-                    a.burst = strike;
-                    a.burstDec = std::exp(-6.9f / (lerpf(0.02f, 0.006f, hd) * sr));
-                    if (variant == PUDDLES) {
-                        a.splashE = strike;
-                        a.splashDec = std::exp(-6.9f / (rng.range(0.08f, 0.16f) * sr));
-                        a.splashBp.set(sr, rng.range(900.f, 2200.f), 0.8f);
-                        // drops thrown up fall back over the next moment
-                        int nb = 1 + rng.below(3);
-                        for (int k = 0; k < nb && k < kBubbles; k++) {
-                            a.bubAt[k] = rng.range(0.02f, 0.3f);
-                            a.bubSize[k] = rng.range(0.05f, 0.4f);
-                        }
-                    }
-                    if (lv > 0.05f) bus.event[n] = 1;
-                }
-                // the force under both feet
-                float g = 0.f;
+                // splitphase
+                a.lopWs += c1 * (wsW - a.lopWs);
+                a.lopAcc += c05 * (wsW - a.lopAcc);
+                if (a.active < a.activeTarget) a.active = std::min(a.activeTarget, a.active + lineStep);
+                else if (a.active > a.activeTarget) a.active = std::max(a.activeTarget, a.active - lineStep);
+                float before = a.ph;
+                a.ph += 3.f * (a.lopWs + 0.2f) * a.rateMul * isr;
+                a.ph -= std::floor(a.ph);
+                float cw = std::max(0.02f, 0.98f - a.lopWs);
+                float out = 0.f;
                 for (int k = 0; k < 2; k++) {
                     Foot& f = a.foot[k];
-                    if (!f.on) continue;
-                    float x = f.x;
-                    float fg = f.wH * grfPulse(x / 0.4f) + f.wE * grfPulse((x - 0.15f) / 0.5f) +
-                               f.wB * grfPulse((x - 0.4f) / 0.6f);
-                    g += fg * f.amp;
-                    if (!f.ballDone && x >= 0.45f) {
-                        f.ballDone = true;
-                        // the ball comes down: a smaller tap
-                        float tap = f.wB * f.amp * gw * lv * 0.3f;
-                        a.click.fire(sr, clickW * 1.5f, tap);
-                        a.clScale = 0.25f * clickW * 1.5f * sr;
-                        if (variant == PUDDLES && rng.chance(0.6f)) {
-                            for (int b = 0; b < kBubbles; b++)
-                                if (a.bubAt[b] < 0.f && !a.bub[b].on) { a.bubAt[b] = rng.range(0.05f, 0.2f); a.bubSize[b] = rng.range(0.05f, 0.5f); break; }
-                        }
+                    float p = k == 0 ? a.ph : a.ph + 0.5f;
+                    float pb = k == 0 ? before : before + 0.5f;
+                    p -= std::floor(p);
+                    pb -= std::floor(pb);
+                    // a new contact: this step's own force, an event
+                    if (p < pb) {
+                        float v = irregular * 0.3f;
+                        f.n1 = 1.f + v * rng.bi();
+                        f.n2 = 1.f + v * rng.bi();
+                        f.n3 = 1.f + v * rng.bi();
+                        if (k == 0) a.rateMul = 1.f + irregular * 0.08f * rng.bi();
+                        if (a.active > 0.5f && lv > 0.2f) bus.event[n] = 1;
+                        if (variant == PUDDLES && a.active > 0.1f) splash(ctx, a, lv);
                     }
-                    f.x += f.inc;
-                    if (f.x >= 1.f) {
-                        f.on = false;
-                        if (variant == PUDDLES) {
-                            // the foot lifts out of the water
-                            a.splashE += 0.4f * f.wB * gw * lv;
-                            a.splashDec = std::exp(-6.9f / (0.07f * sr));
-                        }
-                    }
+                    float x = std::min(p, cw) / cw + 1e-5f;
+                    x -= std::floor(x);
+                    x *= a.active;
+                    // foot
+                    float X = clampf(x, 0.f, 0.75f) * 1.33333f;
+                    float xh = clampf(X, 0.f, 0.33333f) * 3.f;
+                    float xr = (clampf(X, 0.125f, 0.875f) - 0.125f) * 1.33333f;
+                    float xb = (clampf(X, 0.666666f, 1.f) - 0.666666f) * 3.f;
+                    float g = poly(xh, 3.f * heel * f.n1 * weightMul) + poly(xr, 3.f * rollSlider * f.n2 * weightMul) +
+                              poly(xb, 3.f * a.ball * f.n3 * weightMul);
+                    // gravel, grass and snow scale their output by g: a foot
+                    // in the air (g near 0, the ramp resting) adds nothing
+                    if (g < 1e-3f && (variant == GRAVEL || variant == GRASS || variant == SNOW)) continue;
+                    out += texture(ct, f, g, sr, rng);
                 }
-                g *= gw * lv;
-                float dg = (g - a.gPrev) * sr / std::max(1.f, stepRate * 2.f); // per half cycle
-                a.gPrev = g;
-
-                // the strike through the ground's body, and its contact noise
-                float cl = a.soft.lp(a.click.step()); // soft soles round the strike off
-                float noise = rng.bi();
-                float bn = 0.f;
-                if (a.burst > 1e-4f) {
-                    bn = a.burstBp.bpNorm(noise) * a.burst;
-                    a.burst *= a.burstDec;
-                }
-                // what rings the ground is the force's change: the pulse's
-                // slope, bipolar, so a soft heel thuds and a hard one clicks
-                float ex = (cl - a.clPrev) * a.clScale;
-                a.clPrev = cl;
-                float y = 0.f;
-                for (int b = 0; b < a.nBody; b++) y += a.body[b].step(ex);
-                static const float bodyLevel[6] = {0.15f, 0.2f, 0.7f, 0.3f, 0.25f, 0.25f};
-                y *= bodyLevel[variant];
-                float out = 0.f;
-                switch (variant) {
-                case ASPHALT: {
-                    // grit under the sole, a scrape on the toe-off
-                    a.grainAcc += g * 25.f * (0.5f + irregular) * isr;
-                    while (a.grainAcc >= 1.f) {
-                        a.grainAcc -= 1.f + rng.uni();
-                        grainFire(ctx, a, rng.range(3000.f, 9000.f), 0.0008f, rng.range(0.1f, 0.3f));
-                    }
-                    float scrape = std::max(0.f, -dg - 0.3f) * (0.02f + 0.1f * irregular);
-                    out = y + bn * 2.f * (0.4f + hd) + ex * 0.25f * hd + a.hissBp.bp(noise) * scrape;
-                    break;
-                }
-                case GRAVEL: {
-                    // the book's crunch: density and pitch follow the force;
-                    // the stones shift mostly while it is still growing
-                    float rate = (std::max(0.f, dg) * 1500.f + g * 120.f) * std::sqrt(weightMul);
-                    a.grainAcc += rate * isr * (1.f + 0.6f * rng.bi());
-                    while (a.grainAcc >= 1.f) {
-                        a.grainAcc -= 1.f;
-                        float hz = clampf(900.f + 3500.f * g * rng.range(0.4f, 1.6f), 500.f, 9000.f);
-                        grainFire(ctx, a, hz, rng.range(0.0015f, 0.006f), rng.range(0.2f, 1.f) * (0.5f + std::fabs(dg)));
-                    }
-                    out = y + bn * 0.3f;
-                    break;
-                }
-                case WOOD:
-                    out = y + bn * (0.4f + 1.2f * hd) + ex * 0.3f * hd;
-                    break;
-                case GRASS: {
-                    a.grainAcc += (std::max(0.f, dg) * 1800.f + g * 150.f) * isr;
-                    while (a.grainAcc >= 1.f) {
-                        a.grainAcc -= 1.f + rng.uni();
-                        grainFire(ctx, a, rng.range(2500.f, 8000.f), 0.0007f, rng.range(0.05f, 0.25f));
-                    }
-                    float swish = a.hissBp.bp(noise) * (g * 0.03f + std::fabs(dg) * 0.25f);
-                    out = y + swish + bn * 0.1f;
-                    break;
-                }
-                case SNOW: {
-                    // crunch while it packs down
-                    float pack = std::max(0.f, dg);
-                    a.grainAcc += (pack * 900.f + g * 25.f) * isr;
-                    while (a.grainAcc >= 1.f) {
-                        a.grainAcc -= 1.f;
-                        grainFire(ctx, a, rng.range(400.f, 2600.f), rng.range(0.002f, 0.006f), rng.range(0.3f, 1.f));
-                    }
-                    // the squeak: stick-slip while the load is high
-                    float sq = 0.f;
-                    if (pack > 0.25f && g > 0.5f * gw) {
-                        a.squeakTimer -= isr;
-                        if (a.squeakTimer <= 0.f) {
-                            a.squeakTimer = lerpf(0.009f, 0.003f, clampf(g / (gw * 1.2f), 0.f, 1.f)) * rng.range(0.85f, 1.3f);
-                            a.squeakE = 1.f;
-                            a.squeakBp.set(sr, rng.range(1000.f, 1400.f), 10.f);
-                        }
-                    }
-                    if (a.squeakE > 1e-3f) {
-                        sq = a.squeakBp.step(a.squeakE * noise) * 6.f;
-                        a.squeakE *= 0.9f;
-                    } else {
-                        sq = a.squeakBp.step(0.f) * 6.f;
-                    }
-                    out = y + sq * 0.8f * g + bn * 0.08f;
-                    break;
-                }
-                case PUDDLES: {
-                    float sp = 0.f;
-                    if (a.splashE > 1e-4f) {
-                        sp = a.splashBp.bpNorm(noise) * a.splashE;
-                        a.splashE *= a.splashDec;
-                    }
-                    float bb = 0.f;
-                    for (int k = 0; k < kBubbles; k++) {
-                        if (a.bubAt[k] >= 0.f) {
-                            a.bubAt[k] -= isr;
-                            if (a.bubAt[k] < 0.f) a.bub[k].fire(sr, a.bubSize[k], rng.range(0.1f, 0.3f) * lv * gw, rng.range(0.8f, 2.2f));
-                        }
-                        if (a.bub[k].on) bb += a.bub[k].tick(sr);
-                    }
-                    out = y + sp * 1.4f + bb + bn * 0.15f;
-                    break;
-                }
-                }
-                // the grains
-                for (int k = 0; k < kGrains; k++) {
-                    FootGrain& gr = a.grain[k];
-                    if (!gr.on) continue;
-                    out += gr.m.step(gr.kick) * lv * 3.f;
-                    gr.kick = 0.f;
-                    if (--gr.life <= 0) gr.on = false;
-                }
-                // the sharpest strikes rounded off, so a step a metre away
-                // does not stand a whole street above the rest
-                static const float ceiling[6] = {1.2f, 6.f, 4.f, 1.8f, 3.6f, 3.6f};
-                a.spot.put(softLimit(out, ceiling[variant]), bus, n);
+                if (variant == PUDDLES) out += water(a, sr, rng);
+                a.spot.put(out * lv * 4.f, bus, n);
             }
         }
+    }
+
+    float texture(const float* ct, Foot& f, float g, float sr, Rng& rng) {
+        switch (variant) {
+        case DIRT:
+        case PUDDLES: {
+            float g4 = g * g; g4 *= g4;
+            float fr1 = 70.f + 70.f * ((g + 0.3f) * 70.f * f.l[0].step(rng.bi()));
+            f.ph1 += fr1 / sr; f.ph1 -= (float)(int)f.ph1; if (f.ph1 < 0.f) f.ph1 += 1.f;
+            float crackle = clampf(f.h[0].step(pdCos(ct, f.ph1)), -1.f, 1.f) * 0.04f;
+            f.ph2 += (40.f + 500.f * g4) / sr; f.ph2 -= (float)(int)f.ph2;
+            return 0.5f * g4 * pdCos(ct, f.ph2) + crackle;
+        }
+        case GRAVEL: {
+            float nz = rng.bi();
+            float r = f.l[0].step(nz) / nonzero(f.l[1].step(nz));
+            float s = f.h[0].step(r);
+            s = clampf(s * s * 0.01f, -0.9f, 0.9f);
+            float fc = clampf(f.l[2].step(rng.bi()) * 50000.f + g * 1000.f, 500.f, 10000.f);
+            return f.h[1].step(f.vcf.step(ct, s, fc, sr)) * 2.f * g;
+        }
+        case WOOD: {
+            float a = rng.bi(), b = rng.bi();
+            float s1 = f.bp[0].step(a) + f.bp[1].step(a) + f.bp[2].step(a) + f.bp[3].step(a);
+            float s2 = f.bp[4].step(b) + f.bp[5].step(b) + f.bp[6].step(b) + f.bp[7].step(b);
+            return std::sqrt(std::max(0.f, g)) * 6.f * s1 * 0.5f + 2.f * g * g * 8.f * s2 * 0.6f;
+        }
+        case GRASS: {
+            float g4 = g * g; g4 *= g4;
+            f.ph1 += (30.f + 600.f * g4) / sr; f.ph1 -= (float)(int)f.ph1;
+            float thud = clampf(pdCos(ct, f.ph1), 0.f, 0.5f) * g4 * 0.8f;
+            float fc = clampf(f.l[0].step(rng.bi()) * 23800.f + 3400.f, 2000.f, 10000.f);
+            float nz = rng.bi();
+            float r = f.h[0].step(f.l[1].step(nz) / nonzero(f.l[2].step(nz)));
+            r = r * r; r = r * r;
+            r = clampf(r * 1e-5f, -0.9f, 0.9f);
+            float y = f.h[1].step(f.vcf.step(ct, r, fc, sr)) * 0.3f;
+            return thud + y * g;
+        }
+        case SNOW: {
+            float na = rng.bi(), nb = rng.bi();
+            float a = f.l[0].step(na) / nonzero(f.l[1].step(na));
+            float b = f.l[2].step(nb) / nonzero(f.l[3].step(nb));
+            float c = f.l[4].step(nb) * 17.f;
+            float s = clampf(a * b * (c * c + 0.5f), -1.f, 1.f);
+            s = f.h[0].step(s);
+            return f.vcf.step(ct, s, g * 9000.f + 700.f, sr) * g * 0.2f;
+        }
+        }
+        return 0.f;
+    }
+    // Pd's /~ gives 0 for a 0 divisor; a lowpassed noise is never exactly 0
+    // but can pass near it, and the clip~ after takes what comes
+    static float nonzero(float x) {
+        if (std::fabs(x) < 1e-12f) return x < 0.f ? -1e-12f : 1e-12f;
+        return x;
+    }
+
+    // Puddles only: the splash this engine had before the port
+    void splash(Context& ctx, Walker& a, float lv) {
+        Rng& rng = *ctx.rng;
+        float sr = ctx.sr;
+        a.splashE = 0.25f * weightMul;
+        a.splashDec = std::exp(-6.9f / (rng.range(0.08f, 0.16f) * sr));
+        a.splashBp.set(sr, rng.range(900.f, 2200.f), 0.8f);
+        int nb = 1 + rng.below(3);
+        for (int k = 0; k < nb && k < kBubbles; k++) {
+            if (a.bub[k].on) continue;
+            a.bubAt[k] = rng.range(0.02f, 0.3f);
+            a.bubSize[k] = rng.range(0.05f, 0.4f);
+        }
+        (void)lv;
+    }
+    float water(Walker& a, float sr, Rng& rng) {
+        float sp = 0.f;
+        if (a.splashE > 1e-4f) {
+            sp = a.splashBp.bpNorm(rng.bi()) * a.splashE;
+            a.splashE *= a.splashDec;
+        }
+        float bb = 0.f;
+        for (int k = 0; k < kBubbles; k++) {
+            if (a.bubAt[k] >= 0.f) {
+                a.bubAt[k] -= 1.f / sr;
+                if (a.bubAt[k] < 0.f) a.bub[k].fire(sr, a.bubSize[k], rng.range(0.03f, 0.08f) * weightMul, rng.range(0.8f, 2.2f));
+            }
+            if (a.bub[k].on) bb += a.bub[k].tick(sr);
+        }
+        return sp + bb;
     }
 };
 
