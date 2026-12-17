@@ -1,5 +1,20 @@
-// locus - Surf: waves on a shore, after Farnell's methods for wind (ch. 41)
-// and rain and water (ch. 36, 38).
+// locus - Surf: waves on a shore. The book has no surf patch; this is built
+// from Andy Farnell's Designing Sound (MIT Press 2010) patches that a shore is
+// made of, re-implemented from the book's Pure Data archive (not copied):
+//   - the foam crackle is the drops abstraction of chapter 38 (RAIN/drops,
+//     the rain-rain-go-away filler: noise through bp~ 7.7 Hz Q 0.013, the
+//     fourth power of what passes a threshold, hip~ 2000), its threshold
+//     falling as the foam is fresh and rising as it thins;
+//   - the popping bubbles are the bubble factory's bubble (chapter 35,
+//     BUBBLES/bubblefactory, ported in water.hpp);
+//   - the stones knocking in a shingle backwash are the cpulse of chapter 38
+//     (RAIN/cpulse, a parabolic pulse whose level is the square root of its
+//     width) through rain1's hip~ 900, ringing short stone modes;
+//   - water draining from rocks is chapter 36's waterflow (ported in
+//     water.hpp), with bubble-factory drips;
+//   - sand drains with the drops filler, dense, under a falling band of hiss.
+// The rest keeps its earlier structure, the book's way of shaping noise with
+// envelopes as it shapes wind (chapter 41), which no patch does better here:
 //
 // A shore is one event repeated with variation: a wave. Each wave is a set
 // of envelopes over noise, as the book shapes wind, laid out in time:
@@ -9,13 +24,11 @@
 //             front travels along the beach while it breaks (a peeling
 //             wave), and a plunging break adds the thump of the air pocket
 //             it traps (a low mode struck by a parabolic pulse, ch. 38)
-//   foam      the book's thresholded-noise mask (the leaves of ch. 41): only
-//             the noise spikes above a threshold pass, so as the foam thins
-//             the hiss breaks into separate pops, highpassed, with a few
-//             bursting bubbles (ch. 35) sprinkled on top
+//   foam      the drops filler, dense when fresh, thinning into separate
+//             pops, with bursting bubbles sprinkled on top
 //   backwash  the water drawn back down the beach, by surface:
 //             sand      a falling band of hiss
-//             pebbles   the drag: a Poisson stream of impulses through
+//             pebbles   the drag: a Poisson stream of cpulse knocks through
 //                       short stone modes, the rattle of a shingle beach
 //             rocks     drainage: the book's running-water source (ch. 36)
 //                       gurgling out of the gaps, with drips
@@ -25,6 +38,7 @@
 
 #include "engine.hpp"
 #include "gens.hpp"
+#include "water.hpp"
 
 namespace locus {
 
@@ -42,7 +56,7 @@ struct Surf : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {0.95f, 1.15f, 1.f};
+        static const float t[3] = {0.8f, 0.82f, 0.95f};
         return t[variant];
     }
 
@@ -59,10 +73,13 @@ struct Surf : Engine {
         Svf crash;
         Mode thump;
         Parabola kick;
-        OnePole fhpL, fhpR, flpL, flpR;
+        OnePole flpL, flpR;
         Svf bwL, bwR;
         Mode pebL[4], pebR[4];
-        WaterFlow flowL, flowR;
+        Water::Flow flowL, flowR;
+        Rain::Drops foamL, foamR, sandL, sandR;
+        Rain::PdHip fhpL, fhpR, khL, khR;
+        Rain::CPulse knL, knR;
         float dripT = 0.f;
         int rrL = 0, rrR = 0;
         // block envelopes, ramped: approach, crash, foam, backwash
@@ -72,12 +89,7 @@ struct Surf : Engine {
         Bed bed;
         float weight() const { return A * (e1[0] + e1[1] + e1[2] + e1[3]); }
     };
-    struct Pop {
-        bool on = false;
-        Bubble b;
-        Spot spot;
-        float weight() const { return b.weight(); }
-    };
+    typedef Water::Bubble Pop;
 
     enum { kWaves = 6, kPops = 16 };
     Pool<Wave, kWaves> waves;
@@ -102,7 +114,7 @@ struct Surf : Engine {
         waves.clear();
         pops.clear();
         for (int i = 0; i < kWaves; i++) { clearWave(waves.v[i]); waves.v[i].brown.setSampleRate(sr); }
-        for (int i = 0; i < kPops; i++) { pops.v[i].b = Bubble(); pops.v[i].spot.reset(); }
+        for (int i = 0; i < kPops; i++) { pops.v[i].on = false; pops.v[i].lop.set(sr, 12.f); pops.v[i].lop.reset(); pops.v[i].spot.reset(); pops.v[i].ph = 0.f; pops.v[i].r.e = 0.f; }
         seaL = Pink(); seaR = Pink();
         sea1L.setFreq(sr, 900.f); sea2L.setFreq(sr, 900.f);
         sea1R.setFreq(sr, 900.f); sea2R.setFreq(sr, 900.f);
@@ -120,6 +132,7 @@ struct Surf : Engine {
         w.ap1.reset(); w.ap2.reset(); w.aph.reset(); w.body1.reset(); w.body2.reset();
         w.crash.reset(); w.thump.reset(); w.kick = Parabola();
         w.fhpL.reset(); w.fhpR.reset(); w.flpL.reset(); w.flpR.reset();
+        w.khL.reset(); w.khR.reset(); w.knL = Rain::CPulse(); w.knR = Rain::CPulse();
         w.bwL.reset(); w.bwR.reset();
         for (int k = 0; k < 4; k++) { w.pebL[k].reset(); w.pebR[k].reset(); }
         for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k] = 0.f; }
@@ -160,7 +173,11 @@ struct Surf : Engine {
         w->body1.setFreq(sr, 700.f); w->body2.setFreq(sr, 700.f);
         float tf = variant == 2 ? rng.range(42.f, 65.f) : rng.range(60.f, 90.f);
         w->thump.set(sr, tf, variant == 2 ? 0.45f : 0.3f, 1.f);
-        w->fhpL.setFreq(sr, 2500.f); w->fhpR.setFreq(sr, 2500.f);
+        w->fhpL.set(sr, 2000.f); w->fhpR.set(sr, 2000.f);
+        w->foamL.init(sr, 7.7f, 0.013f); w->foamR.init(sr, 7.7f, 0.013f);
+        w->sandL.init(sr, 7.7f, 0.013f); w->sandR.init(sr, 7.7f, 0.013f);
+        w->sandL.th = w->sandR.th = 0.01f;
+        w->khL.set(sr, 900.f); w->khR.set(sr, 900.f);
         w->flpL.setFreq(sr, 9000.f); w->flpR.setFreq(sr, 9000.f);
         // shingle: stones ring briefly, a few kHz
         for (int k = 0; k < 4; k++) {
@@ -168,11 +185,11 @@ struct Surf : Engine {
             w->pebL[k].set(sr, hz[k] * rng.range(0.85f, 1.15f), 0.006f + 0.004f * k, 1.f);
             w->pebR[k].set(sr, hz[k] * rng.range(0.85f, 1.15f), 0.006f + 0.004f * k, 1.f);
         }
-        w->flowL.init(sr, rng); w->flowR.init(sr, rng);
         w->flowL.depth = rng.range(500.f, 800.f); w->flowR.depth = rng.range(500.f, 800.f);
         w->flowL.spread = w->flowR.spread = 2200.f;
-        w->flowL.period = w->flowR.period = 0.008f;
-        w->flowL.slew = w->flowR.slew = 0.0015f;
+        w->flowL.period = w->flowR.period = 8.f;
+        w->flowL.slew = w->flowR.slew = 1.5f;
+        w->flowL.init(sr, rng); w->flowR.init(sr, rng);
         w->dripT = 0.f;
         float fac = 1.f + 0.3f * (1.f - std::min(1.f, A));
         w->spot.update(*ctx.space, w->az0, fac, true);
@@ -220,7 +237,8 @@ struct Surf : Engine {
             }
             float e[4] = {eA * 0.35f, eC, eF, eB};
             for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k]; w.e1[k] = e[k] * level; }
-            w.foamDens = 0.015f + 0.35f * eF;
+            // the drops filler's threshold: low (dense) while the foam is fresh
+            w.foamDens = clampf(0.2f - 0.19f * eF, 0.01f, 0.2f);
             // the lowpass opens with the crash, more for a plunging break
             float fc = (500.f + 9000.f * eC * (0.4f + 0.6f * w.plunge)) * w.bright;
             w.crash.set(sr, fc, 0.6f);
@@ -238,16 +256,22 @@ struct Surf : Engine {
     }
 
     // each stone knock rings at its own pitch: the oldest mode is retuned
-    static void knock(float sr, Rng& rng, Mode& m) {
+    static void knock(float sr, Rng& rng, Mode& m, Rain::CPulse& p) {
         m.reset();
         m.set(sr, expmap(rng.uni(), 1500.f, 8000.f), rng.range(0.002f, 0.008f), 1.f);
+        // cpraingen's width: random(12) / 100 + base ms
+        p.fire(sr, rng.below(12) / 100.f + 0.1f);
     }
 
     void firePop(Context& ctx, float az) {
         Rng& rng = *ctx.rng;
         Pop* p = pops.grab(ctx.cap(kPops));
         p->on = true;
-        p->b.fire(ctx.sr, rng.range(0.05f, 0.35f), rng.range(0.2f, 0.6f), rng.range(1.5f, 3.f));
+        // a small bubble from the factory: size s, 90 s ms, base 100 + 300 (1 - s)
+        float sz = rng.range(0.05f, 0.35f);
+        p->r.fire(ctx.sr, 90.f * sz);
+        p->base = 100.f + 300.f * (1.f - sz);
+        p->gain = (sz + 0.1f) * rng.range(0.5f, 1.f);
         p->spot.reset();
         p->spot.update(*ctx.space, clampf(az + rng.range(-0.4f, 0.4f), -1.f, 1.f), rng.range(0.7f, 1.3f), true);
     }
@@ -300,35 +324,34 @@ struct Surf : Engine {
                 if (e[2] > 1e-5f) {
                     // the foam mask: only the spikes over the threshold pass,
                     // rescaled so a sparse fizz is as loud as a dense one
-                    float th = 1.f - w.foamDens;
-                    float a = rng.bi(), b = rng.bi();
-                    float fa = std::fabs(a) > th ? (a - (a > 0.f ? th : -th)) / w.foamDens : 0.f;
-                    float fb = std::fabs(b) > th ? (b - (b > 0.f ? th : -th)) / w.foamDens : 0.f;
-                    float s = e[2] * gFoam * foam * 2.f * std::sqrt(std::sqrt(0.365f / w.foamDens));
-                    wl += w.flpL.lp(w.fhpL.hp(fa)) * s;
-                    wr += w.flpR.lp(w.fhpR.hp(fb)) * s;
+                    // the drops filler; its level held as the threshold moves
+                    w.foamL.th = w.foamR.th = w.foamDens;
+                    float s = e[2] * gFoam * foam * 2.f * 40.f * std::exp(9.f * w.foamDens);
+                    wl += w.flpL.lp(w.fhpL.step(w.foamL.step(rng))) * s;
+                    wr += w.flpR.lp(w.fhpR.step(w.foamR.step(rng))) * s;
                     if (rng.uni() < 12.f * e[2] * foam * dt) firePop(ctx, 0.5f * (w.az0 + w.az1));
                 }
                 if (e[3] > 1e-5f) {
                     float u = e[3] * (0.3f + 1.4f * under);
                     if (variant == 0) {
-                        wl += w.bwL.bp(rng.bi()) * u * gBw;
-                        wr += w.bwR.bp(rng.bi()) * u * gBw;
+                        // the falling hiss, and the drain's crackle
+                        wl += w.bwL.bp(rng.bi()) * u * gBw * 0.6f + w.sandL.step(rng) * u * 50.f;
+                        wr += w.bwR.bp(rng.bi()) * u * gBw * 0.6f + w.sandR.step(rng) * u * 50.f;
                     } else if (variant == 1) {
                         // a Poisson stream of stone knocks, densest mid-drag
                         float rate = (400.f + 3000.f * under) * e[3] / std::max(0.05f, std::min(1.f, w.A));
                         float p = rate * dt;
-                        float il = 0.f, ir = 0.f;
-                        if (rng.uni() < p) { il = rng.bi(); il *= std::fabs(il); knock(sr, rng, w.pebL[w.rrL]); w.rrL = (w.rrL + 1) & 3; }
-                        if (rng.uni() < p) { ir = rng.bi(); ir *= std::fabs(ir); knock(sr, rng, w.pebR[w.rrR]); w.rrR = (w.rrR + 1) & 3; }
+                        if (rng.uni() < p) { knock(sr, rng, w.pebL[w.rrL], w.knL); w.rrL = (w.rrL + 1) & 3; }
+                        if (rng.uni() < p) { knock(sr, rng, w.pebR[w.rrR], w.knR); w.rrR = (w.rrR + 1) & 3; }
+                        float il = w.khL.step(w.knL.step()) * 0.8f, ir = w.khR.step(w.knR.step()) * 0.8f;
                         float yl = 0.f, yr = 0.f;
                         for (int k = 0; k < 4; k++) { yl += w.pebL[k].step(il); yr += w.pebR[k].step(ir); }
                         float hiss = 0.25f * gBw;
                         wl += yl * u * gPeb + w.bwL.bp(rng.bi()) * u * hiss;
                         wr += yr * u * gPeb + w.bwR.bp(rng.bi()) * u * hiss;
                     } else {
-                        wl += w.flowL.tick(sr, rng) * u * 9.f;
-                        wr += w.flowR.tick(sr, rng) * u * 9.f;
+                        wl += w.flowL.tick(sr, 1000.f * dt, rng) * u * 9.f;
+                        wr += w.flowR.tick(sr, 1000.f * dt, rng) * u * 9.f;
                         w.dripT -= dt;
                         if (w.dripT <= 0.f) {
                             w.dripT = rng.expo(1.f / (2.f + 12.f * e[3]));
@@ -344,9 +367,7 @@ struct Surf : Engine {
             for (int i = 0; i < kPops; i++) {
                 Pop& p = pops.v[i];
                 if (!p.on) continue;
-                float y = p.b.tick(sr);
-                if (!p.b.on) p.on = false;
-                p.spot.put(y * 0.25f, bus, n);
+                p.spot.put(p.step(dt) * 0.6f, bus, n);
             }
             float sl = seaLevel0 + (seaLevel - seaLevel0) * x;
             float a = sea2L.lp(sea1L.lp(seaL.step(rng.bi()))) * 0.75f * sl;
