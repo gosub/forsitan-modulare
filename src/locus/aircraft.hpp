@@ -1,36 +1,41 @@
-// locus - Aircraft, after Farnell chapters 46 (propellers), 47 (the jet)
-// and 48 (the helicopter).
+// locus - Aircraft: Andy Farnell's jet engine and helicopter patches
+// (Designing Sound, practicals 24 and 25) flown across the sky.
 //
-// Aircraft cross the sky on straight lines at an altitude, each a moving
-// source (mover.hpp): Doppler, the long fall of the top end with distance,
-// and the ground reflection, whose comb sweeps up as the plane comes over
-// and down as it goes (the book's phasing on approach). What each sounds
-// like also depends on where it is seen from:
-//   Jet         the book's two models. A forced flame: noise through a fixed
-//               middle band, a gentle filter over the bottom range against a
-//               fixed highpass, then gain by the square of the thrust into a
-//               hard clip and a lowpass that opens with the thrust, from a
-//               low hiss to a ripping roar, with crackle at full power. And
-//               the turbine: separate partials (fig. 47.3) that shift
-//               linearly with the shaft speed, two engines beating. The
-//               whine is thrown forward, so it leads the approach; the roar
-//               peaks behind, about 140 degrees off the nose.
-//   Propeller   a flat-four piston engine (chapter 45's firing pulses
-//               through short-stack formants) driving a propeller: blade
-//               pulses 1 / (1 + k x^2) with noise riding on them, through
-//               the book's fast-blade trick, a short delay swung once a
-//               revolution; loudest in the plane of the disc.
-//   Helicopter  the main rotor as the book builds it: a skewed triangle bent
-//               into a pulse, which ranges from a soft whoosh (symmetric) to
-//               a slap (steep fall); the fall is what rings the blades'
-//               modes (f, 2.6f, 5.9f near 130 Hz). Edge noise swept by the
-//               pulse, a low throb, a tail rotor four to five times faster,
-//               the gearbox whine (1.5, 2 and 10 times the engine) and the
-//               downwash. Seen far off, near the rotor's plane, it chops;
-//               about 30 degrees below the plane it slaps; underneath it is
-//               downwash and engine; behind, the tail rotor.
-// Air sets how much the atmosphere takes: absorption, and the slow waxing
-// and waning of a distant source carried on moving air.
+// The sound sources are Farnell's patches re-implemented, constants and
+// control laws as the patches are saved:
+//   Jet         JETENGINE/jetengine1.pd. "burn": noise through bp~ 8000 Q 0.5,
+//               a vcf~ at 150 s^2 Hz (Q 1), hip~ 120, x 120 into a hard clip,
+//               then a vcf~ at 12000 s Hz (Q 0.6). "turbine": five osc~ at
+//               3097, 4495, 5588, 7471, 11000 Hz times s, weighted 0.25, 0.25,
+//               1, 0.4, 0.4, clipped at 0.9. burn + turbine / 2, lop~ 11000,
+//               x 0.1. s is the patch's speed slider (0.1..1) through lop~ 0.2.
+//   Helicopter  HELICOPTER/heli1.pd with mainrotor.pd, mdel.pd, vrdel.pd: the
+//               piston engine (a 14 x^2 (1 - x) "shark fin" through 1/(1 + 49
+//               x^2), noise-modulated, into four delays in a circle with a
+//               cosine-shaped scattering junction), the main rotor (a metro-
+//               timed asymmetric pulse, flat-level noise through a vcf~ the
+//               pulse sweeps, three movable comb delays whose lengths the
+//               pulse stretches: the blade slap), the tail rotor (a fixed-
+//               width pulse and the swept noise of a vcf~), the gearbox (three
+//               osc~ at 1.45, 2.81, 9.41 times engine x ratio), all summed into
+//               a delay the blade pulse moves by 0.2 ms. The patch's own
+//               distance filter is left out: the mover below does distance.
+//   Propeller   no patch in the book. Built from the helicopter's own parts,
+//               as the practical builds a powered rotor: its piston engine
+//               (the chapter says it is a car engine, fig. 48.8) running at a
+//               flat four's firing rate, and its "propeller-fan" subpatch (that
+//               is the main rotor's name in mainrotor.pd) timed at the blade
+//               passing rate, with less slap and more edge noise.
+// What is added, the scene: aircraft cross on straight lines (mover.hpp:
+// Doppler, level, air absorption, the ground reflection whose comb sweeps
+// up and down, the book's "phasing on approach"); the patches' own controls
+// are steered by where the aircraft is seen from. The jet's turbine is
+// weighted forward and its burn behind; the helicopter's pulse symmetry
+// moves with the view as the book describes (one end slap, the other
+// whoosh, "at its mid-point ... directly below ... if the engine level is
+// also increased"), with the dip in rotor and peak in engine overhead the
+// book reports from recordings. AIR sets how much the atmosphere takes and
+// the slow waxing and waning of a far source.
 #pragma once
 
 #include "engine.hpp"
@@ -53,10 +58,160 @@ struct Aircraft : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {0.47f, 1.5f, 0.27f};
+        static const float t[3] = {0.178f, 0.83f, 0.37f};
         return t[variant];
     }
     enum { JET, PROP, HELI };
+
+    // ---- jetengine1.pd ----------------------------------------------------
+    struct AcJet {
+        MvLop speed;
+        PdBp pre;
+        MvVcf v1, v2;
+        MvHip hip;
+        MvLop out;
+        float ph[5];
+        void init(float sr, float s0) {
+            speed.set(sr, 0.2f); speed.y = s0;
+            pre.reset(); pre.set(sr, 8000.f, 0.5f);
+            v1.init(sr, 1.f); v2.init(sr, 0.6f);
+            hip.reset(); hip.set(sr, 120.f);
+            out.reset(); out.set(sr, 11000.f);
+            for (int i = 0; i < 5; i++) ph[i] = 0.f;
+        }
+        // s: the speed slider, 0.1..1; gb, gt: the scene's weights on burn
+        // and turbine (1, 1 is the patch)
+        float step(float white, float s, float sr, float pitch, float gb, float gt) {
+            float v = speed.step(s);
+            float x = v1.bp(pre.step(white), v * v * 150.f * pitch);
+            x = clampf(hip.step(x) * 120.f, -1.f, 1.f);
+            float burn = v2.bp(x, v * 12000.f * pitch);
+            static const float f[5] = {3097.f, 4495.f, 5588.f, 7471.f, 11000.f};
+            static const float g[5] = {0.25f, 0.25f, 1.f, 0.4f, 0.4f};
+            float t = 0.f, k = v * pitch / sr;
+            for (int i = 0; i < 5; i++) {
+                ph[i] += f[i] * k;
+                ph[i] -= mvFloor(ph[i]);
+                t += g[i] * mvCos(ph[i]);
+            }
+            t = clampf(t, -0.9f, 0.9f);
+            return out.step(burn * gb + 0.5f * t * gt) * 0.1f;
+        }
+    };
+
+    // ---- heli1.pd "pd engine": piston + exhaust waveguide -----------------
+    struct AcPiston {
+        MvLop speed;
+        float ph = 0.f;
+        PdBp grit, back;
+        MvHip in30, j12, o1, o2;
+        MvLop j200;
+        MvDelay<1024> e1a, e2a, e1b, e2b;
+        float d = 65.f; // every vd~ here has no delay inlet: one block + 1
+        void init(float sr, float f0) {
+            speed.set(sr, 0.6f); speed.y = f0;
+            ph = 0.f;
+            grit.reset(); grit.set(sr, 500.f, 5.f);
+            back.reset(); back.set(sr, 100.f, 2.f);
+            in30.reset(); in30.set(sr, 30.f);
+            j12.reset(); j12.set(sr, 12.f);
+            j200.reset(); j200.set(sr, 200.f);
+            o1.reset(); o1.set(sr, 200.f); o2.reset(); o2.set(sr, 200.f);
+            e1a.clear(); e2a.clear(); e1b.clear(); e2b.clear();
+            d = 65.f * sr / 48000.f;
+        }
+        // f: the phasor in Hz (the patch: 1 + 90 x engine-speed)
+        float step(float white, float f, float sr, float pitch) {
+            ph += speed.step(f) * pitch / sr;
+            ph -= mvFloor(ph);
+            float p2 = ph * ph;
+            float sh = 7.f * (14.f * p2 - 14.f * p2 * ph);
+            float y = 1.f / (1.f + sh * sh);
+            float n = clampf(grit.step(white) * 12.f, -0.5f, 0.5f) * 0.15f;
+            float x = in30.step(y + y * n - 0.5f);
+            // reads first: every line is at least a block long
+            float a1 = e1a.vd(d), a2 = e2a.vd(d), b1 = e1b.vd(d), b2 = e2b.vd(d);
+            // the scattering junction: x + sin(pi x / 4), both halves, x 0.17
+            float js = 0.17f * (a1 + std::sin(0.7853982f * a1)) + 0.17f * (b1 + std::sin(0.7853982f * b1));
+            float J = j12.step(j200.step(js));
+            e1a.push(x + 0.6f * b2);
+            e2a.push(a1 + J);
+            e1b.push(back.step(a2));
+            e2b.push(b1 + J);
+            return o2.step(o1.step(b2));
+        }
+    };
+
+    // ---- mainrotor.pd "pd propeller-fan" ----------------------------------
+    struct AcRotor {
+        // the abstraction's six sliders, 0..1 as saved
+        float period = 0.3016f, basef = 0.0159f, devf = 0.4921f, reson = 0.1905f;
+        float shift = 0.1587f, symmetry = 0.3968f;
+        float tick = 0.f;      // samples to the next metro bang
+        float r = 0.f, rInc = 0.f; // the vline~ ramp
+        bool ramp = false;
+        MvVcf vcf;
+        MvLop l34, l30, l35;
+        MvDelay<32768> m34, m30, m35;
+        float blade = 0.f;
+        void init(float sr) {
+            tick = 0.f; r = 0.f; ramp = false; blade = 0.f;
+            vcf.init(sr, reson * 30.f);
+            l34.reset(); l30.reset(); l35.reset();
+            l34.set(sr, 400.f); l30.set(sr, 400.f); l35.set(sr, 400.f);
+            m34.clear(); m30.clear(); m35.clear();
+        }
+        // periodMs: the metro period (the patch: 200 x period + 10 ms)
+        float step(float white, float sr, float periodMs) {
+            if (--tick <= 0.f) {
+                float T = std::max(2.f, periodMs);
+                tick += T * 0.001f * sr;
+                r = 0.f; ramp = true;
+                rInc = 1.f / (T / 3.f * 0.001f * sr); // "1 $1 0, 0 0 $1", $1 = T / 3
+            }
+            float rv = 0.f;
+            if (ramp) {
+                r += rInc;
+                if (r >= 1.f) { r = 0.f; ramp = false; } else rv = r;
+            }
+            // asymmetrical-curve: min of the two slopes meeting at s,
+            // amplitude-compensated, through the first quarter of a cosine
+            float s = 0.2f + 0.6f * symmetry;
+            float tri = std::min(rv * (1.f - s), s * (1.f - rv)) * (27.f * (s - 0.5f) * (s - 0.5f) + 3.f);
+            blade = mvCos(0.25f * tri - 0.25f);
+            // flatnoise: vcf~ with level made up for its frequency and Q
+            float fq = blade * devf * 600.f + basef * 400.f;
+            float q = reson * 30.f;
+            vcf.setQ(q);
+            float fix = std::log(std::sqrt(std::max(1e-3f, 5.f - fq * fq * 1.1e-7f)));
+            float nz = vcf.bp(white, fq) * fix * (0.1f + std::sqrt(q) * 0.6f);
+            // three movable combs (mdel): x + g vd(lop400(x), 25 ms + mod)
+            float mod = blade * shift * 300.f;
+            float x7 = blade * nz;
+            l34.step(x7); m34.push(l34.y);
+            float y34 = x7 + 0.7f * m34.vd((25.f + 0.9f * mod) * 0.001f * sr);
+            float x4 = y34 * blade;
+            l30.step(x4); m30.push(l30.y);
+            float y30 = x4 + 0.7f * m30.vd((25.f + 1.1f * mod) * 0.001f * sr);
+            l35.step(y30); m35.push(l35.y);
+            float y35 = y30 + 0.5f * m35.vd((25.f + 1.2f * mod) * 0.001f * sr);
+            return y30 + y34 + y35;
+        }
+    };
+
+    // ---- heli1.pd "pd tail rotor" ----------------------------------------
+    struct AcTail {
+        float ph = 0.f;
+        MvVcf vcf;
+        void init(float sr) { ph = 0.f; vcf.init(sr, 6.f); }
+        float step(float white, float f, float sr) {
+            ph += f / sr;
+            ph -= mvFloor(ph);
+            float c = mvCos(ph);
+            float p = 1.f / (1.f + 2.25f * c * c);
+            return 0.1f * p + 0.3f * p * vcf.bp(white, 500.f * c + 100.f);
+        }
+    };
 
     struct Craft {
         bool on = false;
@@ -64,28 +219,15 @@ struct Aircraft : Engine {
         float dir = 1.f, h = 1000.f, end = 3000.f, v = 100.f, age = 0.f, thrust = 0.5f, ref = 1.f;
         float hK = 1.f, vK = 1.f, thK = 0.f; // this one's own altitude, speed and thrust against the knobs
         Drift scint;
-        // jet
-        Svf jMid, jLow, jHigh, jOut;
-        Brown brown;
-        OnePole rumble;
-        float ph[6], amp[6], hz[6];
-        float beatPh = 0.f, beatHz = 1.f;
-        float roarG = 0.f, whineG = 0.f, rumbleG = 0.f, crackP = 0.f;
-        // propeller
-        int blades = 2, idx = 0;
-        float rpm = 2400.f, rpmK = 1.f, firePh = 0.f, fireAmp = 1.f, crankPh = 0.f, propPh = 0.f;
-        float cylAmp[4];
-        Svf form[3], propNoise;
-        OnePole muffler;
-        Ring<1024> chop;
-        float chopD = 10.f, engG = 0.f, propG = 0.f;
-        // helicopter
-        float rotorPh = 0.f, fb = 11.f, skew = 0.6f, tailPh = 0.f, tailHz = 50.f, pPrev = 0.f;
-        Mode blade[3];
-        Svf edge, throb, tailBand, wash, hiss;
-        OnePole slapHp;
-        float gearPh[3], gearHz = 100.f;
-        float chopG = 0.f, slapG = 0.f, tailG = 0.f, gearG = 0.f, washG = 0.f;
+        AcJet jet;
+        AcPiston piston;
+        AcRotor rotor;
+        AcTail tail;
+        MvLop tailLop, bodyLop;
+        MvDelay<8192> body; // vrdel: lop~ 3000, 25 ms + 0.2 x blade
+        float gearPh[3];
+        float engHz = 63.86f, rpmK = 1.f, rotorK = 1.f;
+        int blades = 2;
         float weight() const { return mv.weight(); }
     };
     enum { kMax = 4 };
@@ -137,6 +279,9 @@ struct Aircraft : Engine {
         air = c.p[3];
     }
 
+    // the jet's speed slider for a thrust
+    static float jetSpeed(float th) { return lerpf(0.25f, 1.f, th); }
+
     void spawn(Context& ctx, float dir, float startDist) {
         Craft* p = nullptr;
         int cap = ctx.cap(kMax);
@@ -167,49 +312,33 @@ struct Aircraft : Engine {
         a.mv.vx = dir * a.v; a.mv.vy = 0.f; a.mv.vz = 0.f;
         a.scint.set(sr / kBlock, 0.7f);
         a.scint.reset(0.5f);
+        a.rpmK = rng.range(0.95f, 1.05f);
+        a.rotorK = rng.range(0.92f, 1.08f);
 
         if (variant == JET) {
-            a.jMid.reset(); a.jLow.reset(); a.jHigh.reset(); a.jOut.reset();
-            a.jMid.set(sr, 2000.f, 0.35f);
-            a.jHigh.set(sr, 120.f, 0.7f);
-            a.brown = Brown();
-            a.rumble.reset(); a.rumble.setFreq(sr, 90.f);
-            // fig. 47.3's strongest partials, the 739 Hz one the loudest
-            static const float f[6] = {448.f, 739.f, 1220.f, 1641.f, 2464.f, 5464.f};
-            static const float g[6] = {0.25f, 1.f, 0.28f, 0.33f, 0.35f, 0.63f};
-            float k = rng.range(0.9f, 1.1f);
-            for (int i = 0; i < 6; i++) { a.hz[i] = f[i] * k; a.amp[i] = g[i]; a.ph[i] = rng.uni(); }
-            a.beatPh = 0.f;
-            a.beatHz = rng.range(0.4f, 1.5f);
-        } else if (variant == PROP) {
-            a.blades = rng.chance(0.6f) ? 2 : 3;
-            a.rpmK = rng.range(0.96f, 1.04f);
-            a.firePh = rng.uni(); a.crankPh = 0.f; a.propPh = rng.uni(); a.idx = 0; a.fireAmp = 1.f;
-            for (int i = 0; i < 4; i++) a.cylAmp[i] = rng.range(0.75f, 1.f);
-            static const float fm[3] = {180.f, 520.f, 1500.f};
-            for (int i = 0; i < 3; i++) { a.form[i].reset(); a.form[i].set(sr, fm[i] * rng.range(0.9f, 1.1f), 3.f - i); }
-            a.propNoise.reset(); a.propNoise.set(sr, 700.f, 1.f);
-            a.muffler.reset(); a.muffler.setFreq(sr, 1800.f);
-            a.chop.clear();
-            a.chopD = 0.0004f * sr;
+            a.jet.init(sr, jetSpeed(a.thrust));
         } else {
-            bool four = rng.chance(0.5f);
-            a.fb = four ? rng.range(17.f, 21.f) : rng.range(10.f, 12.f);
-            a.tailHz = a.fb * rng.range(4.f, 5.5f) * (four ? 0.6f : 1.f);
-            a.rotorPh = rng.uni(); a.tailPh = 0.f; a.pPrev = 0.f;
-            float f0 = rng.range(100.f, 170.f);
-            static const float ratio[3] = {1.f, 2.6f, 5.9f};
-            static const float dec[3] = {0.06f, 0.045f, 0.03f};
-            static const float gain[3] = {1.f, 0.8f, 0.6f};
-            for (int i = 0; i < 3; i++) { a.blade[i].set(sr, f0 * ratio[i], dec[i], gain[i]); a.blade[i].reset(); }
-            a.edge.reset(); a.throb.reset(); a.tailBand.reset(); a.wash.reset(); a.hiss.reset();
-            a.throb.set(sr, rng.range(55.f, 75.f), 1.5f);
-            a.tailBand.set(sr, 250.f, 1.2f);
-            a.wash.set(sr, 350.f, 0.5f);
-            a.hiss.set(sr, 3000.f, 0.7f);
-            a.slapHp.reset(); a.slapHp.setFreq(sr, 250.f);
-            a.gearHz = rng.range(95.f, 125.f);
-            for (int i = 0; i < 3; i++) a.gearPh[i] = rng.uni();
+            a.bodyLop.reset(); a.bodyLop.set(sr, 3000.f);
+            a.body.clear();
+            a.rotor.init(sr);
+            if (variant == PROP) {
+                a.blades = rng.chance(0.6f) ? 2 : 3;
+                a.engHz = lerpf(2000.f, 2700.f, a.thrust) * a.rpmK / 30.f; // a flat four: two firings a turn
+                a.piston.init(sr, a.engHz);
+                // a propeller: a steady blade, its noise higher and wider
+                a.rotor.basef = 0.1f; a.rotor.devf = 0.5f; a.rotor.reson = 0.12f;
+                a.rotor.shift = 0.03f; a.rotor.symmetry = 0.5f;
+            } else {
+                // heli1.pd as saved: engine-speed 0.698, tail 0.587 x 2, ratio 14;
+                // mainrotor.pd as saved
+                a.rotor.period = 0.3016f; a.rotor.basef = 0.0159f; a.rotor.devf = 0.4921f;
+                a.rotor.reson = 0.1905f; a.rotor.shift = 0.1587f; a.rotor.symmetry = 0.3968f;
+                a.engHz = (1.f + 90.f * 0.6984f) * a.rpmK;
+                a.piston.init(sr, a.engHz);
+                a.tail.init(sr);
+                a.tailLop.set(sr, 0.6f); a.tailLop.y = 2.f * 0.5873f;
+                for (int i = 0; i < 3; i++) a.gearPh[i] = 0.f;
+            }
         }
     }
 
@@ -255,125 +384,63 @@ struct Aircraft : Engine {
             float th = a.thrust;
 
             if (variant == JET) {
+                // the turbine thrown forward, the burn peaking behind
+                // (about 140 degrees off the nose)
                 float theta = std::acos(clampf(cf, -1.f, 1.f));
                 float rd = (theta - 2.44f) / 0.6f;
-                a.roarG = (0.25f + 0.75f * std::exp(-rd * rd)) * (0.3f + 0.7f * th);
+                float gb = 0.45f + 0.75f * std::exp(-rd * rd);
                 float fwd = std::max(0.f, cf);
-                a.whineG = (0.15f + 0.85f * fwd * fwd) * 0.12f * (0.5f + th);
-                a.rumbleG = 0.5f * (0.5f + th) * (0.4f + 0.6f * std::exp(-rd * rd));
-                a.jLow.set(sr, (200.f + 3000.f * th) * pitch, 0.5f);
-                a.jOut.set(sr, (300.f + 12000.f * th) * pitch, 0.6f);
-                a.crackP = th > 0.55f ? (th - 0.55f) * 300.f / sr : 0.f;
-                float scale = (0.45f + 0.75f * th) * pitch;
-                float inc[6];
-                for (int i = 0; i < 6; i++) inc[i] = a.hz[i] * scale / sr;
-                float bInc = a.beatHz / sr;
-                float drive = 4.f + 100.f * th * th;
-                for (int n = 0; n < kBlock; n++) {
-                    float white = rng.bi();
-                    float m = a.jHigh.hp(a.jLow.lp(a.jMid.bp(white)));
-                    float d = clampf(m * drive, -1.f, 1.f);
-                    if (a.crackP > 0.f && rng.uni() < a.crackP) d += (rng.chance(0.5f) ? 1.f : -1.f) * rng.range(1.f, 3.f) * (th - 0.4f);
-                    float roar = a.jOut.lp(d) * a.roarG;
-                    float rb = a.rumble.lp(a.brown.step(white)) * a.rumbleG;
-                    float wh = 0.f;
-                    for (int i = 0; i < 6; i++) {
-                        a.ph[i] += inc[i];
-                        a.ph[i] -= (float)(int)a.ph[i];
-                        wh += Mover::sine(a.ph[i]) * a.amp[i];
-                    }
-                    a.beatPh += bInc;
-                    a.beatPh -= (float)(int)a.beatPh;
-                    wh = wh / (1.f + 0.3f * std::fabs(wh)) * (1.f + 0.3f * Mover::sine(a.beatPh));
-                    a.mv.put(roar + rb + wh * a.whineG, bus, n);
-                }
+                float gt = 0.3f + 1.2f * fwd * fwd;
+                float s = jetSpeed(th);
+                for (int n = 0; n < kBlock; n++)
+                    a.mv.put(a.jet.step(rng.bi(), s, sr, pitch, gb, gt) * 10.f, bus, n);
             } else if (variant == PROP) {
-                a.rpm = lerpf(2000.f, 2700.f, th) * a.rpmK;
-                float crank = a.rpm / 60.f * pitch;
-                float fireInc = crank * 2.f / sr; // a flat four fires twice a revolution
-                float crankInc = crank / sr;
-                float propInc = crank * a.blades / sr;
-                for (int i = 0; i < 3; i++) a.form[i].set(sr, (i == 0 ? 180.f : i == 1 ? 520.f : 1500.f) * pitch, 3.f - i);
-                a.propNoise.set(sr, 700.f * pitch, 1.f);
+                a.engHz = lerpf(2000.f, 2700.f, th) * a.rpmK / 30.f;
+                float periodMs = 1000.f / (a.engHz * 0.5f * a.blades) / pitch;
                 float sideways = 1.f - cf * cf;
-                a.engG = 0.4f * (0.5f + th);
-                a.propG = 0.5f * (0.4f + 0.6f * sideways) * (0.6f + 0.8f * th);
-                const float wE = 4.f / (0.15f * 0.15f), bE = 1.f / (1.f + 0.25f * wE);
-                const float wP = 4.f / (0.3f * 0.3f), bP = 1.f / (1.f + 0.25f * wP);
+                float gE = 0.6f * (0.6f + 0.6f * th);
+                float gR = (0.5f + 0.7f * sideways) * (0.6f + 0.8f * th);
                 for (int n = 0; n < kBlock; n++) {
-                    float white = rng.bi();
-                    a.firePh += fireInc;
-                    if (a.firePh >= 1.f) {
-                        a.firePh -= 1.f;
-                        a.idx = (a.idx + 1) & 3;
-                        a.fireAmp = a.cylAmp[a.idx] * (1.f + 0.08f * rng.gauss());
-                    }
-                    float q = a.firePh - 0.5f;
-                    float pe = (1.f / (1.f + wE * q * q) - bE) * a.fireAmp * (1.f + 0.3f * white);
-                    float ex = pe * 0.3f;
-                    for (int i = 0; i < 3; i++) ex += a.form[i].bpNorm(pe) * (i == 0 ? 1.f : i == 1 ? 0.7f : 0.45f);
-                    ex *= 3.f;
-                    float eng = a.muffler.lp(ex / (1.f + std::fabs(ex))) * a.engG;
-                    a.propPh += propInc;
-                    if (a.propPh >= 1.f) a.propPh -= 1.f;
-                    float pq = a.propPh - 0.5f;
-                    float pp = 1.f / (1.f + wP * pq * pq) - bP;
-                    float prop = pp * 0.8f + a.propNoise.bp(white) * pp * 1.2f;
-                    // the fast-blade trick: a short delay swung once a revolution
-                    a.chop.push(prop);
-                    a.crankPh += crankInc;
-                    if (a.crankPh >= 1.f) a.crankPh -= 1.f;
-                    float pr = a.chop.read(a.chopD * (1.2f + Mover::sine(a.crankPh)));
-                    a.mv.put(eng + pr * a.propG, bus, n);
+                    float w1 = rng.bi(), w2 = rng.bi();
+                    float eng = a.piston.step(w1, a.engHz, sr, pitch);
+                    float rot = a.rotor.step(w2, sr, periodMs);
+                    float x = a.bodyLop.step(eng * gE + rot * gR);
+                    a.body.push(x);
+                    float y = a.body.vd((25.f + 0.2f * a.rotor.blade) * 0.001f * sr);
+                    a.mv.put(y * 4.f, bus, n);
                 }
             } else {
-                float al = std::asin(clampf(a.mv.elev, -1.f, 1.f)) * (180.f / kPi);
-                float c = std::cos(al * kPi / 180.f);
-                float sd = (al - 30.f) / 16.f;
-                float below = std::max(0.f, (al - 40.f) / 50.f);
-                float fwd = std::max(0.f, cf);
-                a.skew = clampf(0.55f + 0.4f * fwd * (0.5f + th), 0.5f, 0.95f);
-                a.chopG = (0.35f + 0.65f * c * c) * (0.6f + 0.6f * th);
-                a.slapG = (0.15f + std::exp(-sd * sd)) * (0.3f + th) * (0.4f + 0.6f * fwd + 0.3f);
-                a.tailG = 0.25f + 0.5f * std::max(0.f, -cf);
-                a.gearG = 0.15f + 0.5f * below + 0.2f * std::max(0.f, -cf);
-                a.washG = (0.1f + 0.9f * below * below) * th;
-                // edge noise swept by the pulse, block by block
-                a.edge.set(sr, (300.f + 900.f * a.pPrev) * pitch, 1.5f);
-                float rInc = a.fb * pitch / sr, tInc = a.tailHz * pitch / sr;
-                float s = a.skew;
+                // the view steers the patch's own controls
+                float el = clampf(a.mv.elev, -1.f, 1.f);
+                float below = clampf((el - 0.5f) / 0.5f, 0.f, 1.f); // high overhead
+                float b2 = below * below;
+                float sym = clampf(0.4f + 0.3f * cf, 0.05f, 0.95f);
+                a.rotor.symmetry = lerpf(sym, 0.5f, b2);
+                a.rotor.shift = lerpf(0.08f, 0.3f, th);
+                float engMix = 0.2857f * (1.f + 2.f * b2) * (0.8f + 0.4f * th);
+                float rotMix = (1.f - 0.5f * b2) * (0.7f + 0.6f * th);
+                float tailMix = 0.4444f * (1.f + 0.6f * std::max(0.f, -cf));
+                float gearMix = 0.1587f * 0.1f * (1.f + 2.f * b2);
+                float periodMs = (200.f * a.rotor.period + 10.f) * a.rotorK / pitch;
+                float eHz = a.engHz;
                 float gInc[3];
-                static const float gr[3] = {1.5f, 2.f, 10.f};
-                for (int i = 0; i < 3; i++) gInc[i] = a.gearHz * gr[i] * pitch / sr;
+                static const float gr[3] = {1.45f, 2.81f, 9.41f}, ga[3] = {0.2f, 0.33f, 0.14f};
+                for (int i = 0; i < 3; i++) gInc[i] = eHz * 14.f * gr[i] * pitch / sr;
                 for (int n = 0; n < kBlock; n++) {
-                    float white = rng.bi();
-                    a.rotorPh += rInc;
-                    if (a.rotorPh >= 1.f) a.rotorPh -= 1.f;
-                    float tri = a.rotorPh < s ? a.rotorPh / s : (1.f - a.rotorPh) / (1.f - s);
-                    float t2 = tri * tri;
-                    float p = t2 * t2 * tri;
-                    a.pPrev = p;
-                    float throb = a.throb.bpNorm(p) * 1.6f;
-                    float ed = a.edge.bp(white) * p * 3.f;
-                    float sl = a.slapHp.hp(p);
-                    float ring = a.blade[0].step(sl) + a.blade[1].step(sl) + a.blade[2].step(sl);
-                    float slap = sl * 2.f + ring * 3.f;
-                    a.tailPh += tInc;
-                    if (a.tailPh >= 1.f) a.tailPh -= 1.f;
-                    float tq = a.tailPh - 0.5f;
-                    float tp = 1.f / (1.f + 80.f * tq * tq) - 0.048f;
-                    float tail = tp * 0.4f + a.tailBand.bp(white) * tp * 0.8f;
+                    float w1 = rng.bi(), w2 = rng.bi(), w3 = rng.bi();
+                    float eng = a.piston.step(w1, eHz, sr, pitch);
+                    float rot = a.rotor.step(w2, sr, periodMs);
+                    float tl = a.tail.step(w3, eHz * a.tailLop.step(2.f * 0.5873f) * pitch, sr);
                     float gear = 0.f;
-                    static const float ga[3] = {0.3f, 0.2f, 0.12f};
                     for (int i = 0; i < 3; i++) {
-                        a.gearPh[i] += gInc[i] * (1.f + 0.01f * p);
-                        a.gearPh[i] -= (float)(int)a.gearPh[i];
-                        gear += Mover::sine(a.gearPh[i]) * ga[i];
+                        a.gearPh[i] += gInc[i];
+                        a.gearPh[i] -= mvFloor(a.gearPh[i]);
+                        gear += ga[i] * mvCos(a.gearPh[i]);
                     }
-                    gear += a.hiss.hp(white) * 0.08f;
-                    float wash = a.wash.lp(white) * 0.6f;
-                    float y = (throb + ed) * a.chopG + slap * a.slapG + tail * a.tailG + gear * a.gearG + wash * a.washG;
-                    a.mv.put(y * 0.6f, bus, n);
+                    float x = a.bodyLop.step(eng * engMix + rot * rotMix + tl * tailMix + gear * gearMix);
+                    a.body.push(x);
+                    float y = a.body.vd((25.f + 0.2f * a.rotor.blade) * 0.001f * sr);
+                    a.mv.put(y * 4.f, bus, n);
                 }
             }
         }
