@@ -1,14 +1,47 @@
-// locus - Wind, after Farnell chapter 41.
+// locus - Wind, a port of Andy Farnell's Pure Data patches `wind4.pd` and
+// `warmwind.pd` from Designing Sound (MIT Press, 2010), chapter 41.
 //
-// Wind has no sound of its own: it sounds where it meets things. One air
-// speed signal (a base, gusts on a square law, squalls only near the top)
-// is written into a history, and every source reads it through its own
-// delay, so the scene moves together but not at once: the gust reaches the
-// wires a beat after the wall. Sources: a rough-surface band (bandpassed
-// noise at 800 Hz), the swept bed (the same band through a moving zero),
-// whistles (narrow bands at Q 60 whose pitch follows the speed and the
-// obstacle size) and howls (a narrow band ring-modulated by a swept
-// oscillator, sounding only inside a window of speeds).
+// The wind has no sound of its own: one speed signal is made and every
+// source sounds it in its own way. The speed (`pd windspeed`):
+//   a      = 0.25 (1 + cos(2 pi 0.1 t)), a slow ten-second swell
+//   gust   = noise, lop~ 0.5 twice, x 50 x ((a + 0.5)^2 - 0.125)
+//   squall = noise, lop~ 3 twice, x 20 x (8 (max(a, 0.4) - 0.4))^2
+//   speed  = clip(a + gust + squall, 0, 1)
+// The patches write it into a delay line and read it back with `vd~ a 100`,
+// `vd~ a 300` and so on, meaning a gust to reach each obstacle in turn; but
+// vd~ takes its delay from its inlet only, the number after the name is
+// ignored, so every read is the speed as it is now, and so it is here: what
+// is reproduced is what the patches play.
+// The sources of `wind4`:
+//   buildings  noise bp~ 800 Q 1, times speed + 0.2, through rzero~ with a
+//              zero at 0.6 (speed + 0.2), x 0.2
+//   doorways   two narrow bands, bp~ 400 Q 40 and bp~ 200 Q 40, each opened
+//              by a cosine window of speeds (0.35 .. 0.6 and 0.25 .. 0.5)
+//              lowpassed at 0.5 and 0.1 Hz, x 2, and
+//              ring modulated by an osc~ at 30 + 200 e and 20 + 100 e Hz
+//   wires      two vcf~ at Q 60 on noise, swept by the speed (600 + 400 v and
+//              1000 + 1000 v Hz), at (v + 0.12)^2 x 1.2 and v^2 x 2
+//   leaves     L = lop~ 0.07 of (speed + 0.3); noise passes where it is
+//              above T = 1 - 0.4 L, (noise - T) x T, hip~ 200, lop~ 4000,
+//              x (L - 0.2) x 0.8
+// and of `warmwind`: a low band (bp~ 80 Q 5, x 2, through a cosine) at the
+// speed, a bp~ 160 Q 2 opened past 0.3 of the speed, finer leaves (hip~
+// 1200, lop~ 9000, x clip(L - 0.3) x 0.4) and a bp~ 3000 Q 2 hiss opened
+// past 0.3, x 0.1. Each source sits where the patch's fcpan puts it. The
+// patch's fcpan inverts the left channel's gain; here both are positive.
+//
+// Variants: Open is wind4 whole; Wires keeps its buildings and wires,
+// Doorways its buildings and doorways; Warm is warmwind.
+// Knobs: SPEED scales the swell a (the patch at the middle, double at the
+// top), GUSTS and SQUALL the gust's 50 and the squall's 20 (0 .. double),
+// WHISTLE the level of the tonal sources (wires, doorways; the 3 kHz hiss
+// in Warm), OBSTACLE scales their frequencies (x2 .. x0.5: a bigger
+// obstacle sounds lower).
+//
+// Pd's objects keep their formulas: lop~ (2 pi f / sr, clipped), hip~ (Pd
+// 0.44 on), bp~ (PdBp), vcf~ (Pd's complex one-pole), rzero~, osc~ / cos~.
+// The noise that drives the speed is scaled by sqrt(sr / 48 kHz), so the
+// lowpassed control noise has the same size at any rate.
 #pragma once
 
 #include "engine.hpp"
@@ -21,203 +54,216 @@ struct Wind : Engine {
     const char* family() const override { return "Air and fire"; }
     const char* amountLabel() const override { return "speed"; }
     const char* paramLabel(int i) const override {
-        static const char* l[4] = {"gusts", "turbul", "whistle", "obstacle"};
+        static const char* l[4] = {"gusts", "squall", "whistle", "obstacle"};
         return l[i];
     }
     int variantCount() const override { return 4; }
     const char* variantName(int v) const override {
-        static const char* n[4] = {"Open", "Wires", "Cracks", "Building edges"};
+        static const char* n[4] = {"Open", "Wires", "Doorways", "Warm"};
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {0.66f, 0.66f, 0.673f, 0.946f};
+        static const float t[4] = {12.8f, 15.2f, 15.2f, 12.5f};
         return t[variant];
     }
 
-    // the speed history, one entry per block: 2.5 s at 384 kHz
-    enum { kHist = 32768 };
-    float hist[kHist];
-    int hw = 0;
-    float blockRate = 1500.f;
-    float histAt(float seconds) const {
-        int d = std::min(kHist - 1, (int)(seconds * blockRate));
-        return hist[(hw - 1 - d) & (kHist - 1)];
-    }
-
-    enum { kWhistles = 4, kHowls = 2 };
-    struct Whistle {
-        PdBp band;
-        Spot spot;
-        float delay, base, span, gain, thresh, az, v = 0.f;
+    // Pd's lop~
+    struct Lop {
+        float y = 0.f, c = 0.f;
+        void set(float sr, float hz) { c = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += c * (x - y); return y; }
     };
-    struct Howl {
-        PdBp band;
-        Spot spot;
-        OnePole env;
-        float delay, lo, hi, f0, fspan, phase = 0.f, az, e = 0.f;
+    // Pd's hip~ (0.44 and later)
+    struct Hip {
+        float last = 0.f, c = 1.f, norm = 1.f;
+        void set(float sr, float hz) {
+            c = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + c);
+        }
+        float step(float x) {
+            if (c >= 1.f) return x;
+            float n = x + c * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
     };
-    Whistle wh[kWhistles];
-    Howl hw2[kHowls];
-    int nWhistle = 2, nHowl = 1;
+    // Pd's vcf~, the real (bandpass) output
+    struct Vcf {
+        float re = 0.f, im = 0.f;
+        float step(float x, float hz, float q, float sr) {
+            float cf = std::max(0.f, hz * kTwoPi / sr);
+            float r = q > 0.f ? std::max(0.f, 1.f - cf / q) : 0.f;
+            float amp = 2.f - 2.f / (q + 2.f);
+            float cr = r * std::cos(cf), ci = r * std::sin(cf);
+            float re2 = re;
+            re = amp * (1.f - r) * x + cr * re2 - ci * im;
+            im = ci * re2 + cr * im;
+            return re;
+        }
+    };
 
-    PdBp roughL, roughR;
-    float zl = 0.f, zr = 0.f; // the swept zero's memory
-    Bed bed;
-    OnePole gustA, gustB, squallA, squallB, gustDc, squallDc;
-    Drift swell;
+    // windspeed
+    Lop g1, g2, s1, s2;
+    double swell = 0.0;
+    // wind4
+    PdBp bBuild, bDoorA, bDoorB;
+    float rz = 0.f;
+    Lop eDoorA, eDoorB;
+    double oDoorA = 0.0, oDoorB = 0.0;
+    Vcf vWireA, vWireB;
+    Lop leafL, leafLp;
+    Hip leafHp;
+    // warmwind
+    PdBp bLow, bMid, bHigh;
+    Lop wMidL, wHighL, wLeafL, wLeafLp;
+    Hip wLeafHp, wHighHp;
+    Spot spots[6];
     int variant = 0;
-    float speed = 0.3f, gustiness = 0.5f, turb = 0.5f, whistle = 0.5f, obstacle = 0.5f;
-    float v = 0.f;         // the speed now
-    float vSmooth = 0.f;
-    bool above = false;
-    float fScale = 1.f;
-    float roughHz = 800.f;
+    float speedK = 1.f, gustK = 50.f, squallK = 20.f, whistle = 1.f, fscale = 1.f;
+    float sr = 48000.f, isr = 1.f / 48000.f, nk = 1.f;
 
-    void reset(Context& ctx, int var) override {
-        variant = var;
-        float sr = ctx.sr;
-        Rng& rng = *ctx.rng;
-        blockRate = sr / kBlock;
-        std::memset(hist, 0, sizeof(hist));
-        hw = 0;
-        gustA.setFreq(sr, 0.5f); gustB.setFreq(sr, 0.5f);
-        squallA.setFreq(sr, 3.f); squallB.setFreq(sr, 3.f);
-        gustDc.setFreq(sr / kBlock, 0.05f); squallDc.setFreq(sr / kBlock, 0.05f);
-        gustA.reset(); gustB.reset(); squallA.reset(); squallB.reset(); gustDc.reset(); squallDc.reset();
-        swell.set(sr / kBlock, 3.f);
-        swell.reset(0.5f);
-        above = false;
-        bed.reset();
-        zl = zr = 0.f;
-        roughL.reset(); roughR.reset();
-        v = vSmooth = 0.f;
-
-        // the obstacles of this place. Delays and pans after the book's
-        // example, the rest per variant.
-        roughHz = var == 3 ? 400.f : 800.f;
-        nWhistle = var == 0 ? 1 : (var == 1 ? 4 : (var == 2 ? 3 : 2));
-        nHowl = var == 3 ? 2 : (var == 2 ? 2 : 1);
-        for (int i = 0; i < kWhistles; i++) {
-            Whistle& w = wh[i];
-            w.band.reset(); w.spot.reset();
-            w.delay = 0.1f + 0.9f * i / (float)kWhistles + rng.range(0.f, 0.2f);
-            w.az = rng.range(-0.9f, 0.9f);
-            w.v = 0.f;
-            if (var == 2) {        // cracks: small gaps, high and thin
-                w.base = rng.range(1400.f, 2600.f); w.span = w.base * 0.8f; w.thresh = 0.25f;
-            } else if (var == 1) { // wires: the book's two and two more
-                static const float b[4] = {600.f, 1000.f, 800.f, 1300.f};
-                static const float s[4] = {400.f, 1000.f, 500.f, 900.f};
-                w.base = b[i] * rng.range(0.95f, 1.05f); w.span = s[i]; w.thresh = 0.12f;
-            } else {
-                w.base = rng.range(600.f, 1000.f); w.span = w.base * 0.7f; w.thresh = 0.12f + 0.1f * i;
-            }
-            w.gain = 1.4f;
-        }
-        for (int i = 0; i < kHowls; i++) {
-            Howl& h = hw2[i];
-            h.band.reset(); h.spot.reset(); h.phase = 0.f; h.e = 0.f;
-            h.env.setFreq(sr / kBlock, i ? 0.1f : 0.5f); h.env.reset();
-            // the book's two: a window, a band and an oscillator range each
-            h.delay = i ? 0.3f : 0.1f;
-            h.lo = i ? 0.25f : 0.35f;
-            h.hi = i ? 0.5f : 0.6f;
-            h.f0 = i ? 20.f : 30.f;
-            h.fspan = i ? 100.f : 200.f;
-            h.az = i ? -0.9f : 0.8f;
-            if (rng.chance(0.5f)) h.az = -h.az;
+    void reset(Context& ctx, int v) override {
+        variant = v;
+        sr = ctx.sr;
+        isr = 1.f / sr;
+        nk = std::sqrt(sr / 48000.f);
+        g1 = Lop(); g2 = Lop(); s1 = Lop(); s2 = Lop();
+        g1.set(sr, 0.5f); g2.set(sr, 0.5f); s1.set(sr, 3.f); s2.set(sr, 3.f);
+        swell = 0.0;
+        bBuild.reset(); bDoorA.reset(); bDoorB.reset();
+        rz = 0.f;
+        eDoorA = Lop(); eDoorB = Lop();
+        eDoorA.set(sr, 0.5f); eDoorB.set(sr, 0.1f);
+        oDoorA = oDoorB = 0.0;
+        vWireA = Vcf(); vWireB = Vcf();
+        leafL = Lop(); leafLp = Lop(); leafHp = Hip();
+        leafL.set(sr, 0.07f); leafLp.set(sr, 4000.f); leafHp.set(sr, 200.f);
+        bLow.reset(); bMid.reset(); bHigh.reset();
+        wMidL = Lop(); wHighL = Lop(); wLeafL = Lop(); wLeafLp = Lop();
+        wLeafHp = Hip(); wHighHp = Hip();
+        wMidL.set(sr, 2.f); wHighL.set(sr, 0.1f); wLeafL.set(sr, 0.07f);
+        wLeafLp.set(sr, 9000.f); wLeafHp.set(sr, 1200.f); wHighHp.set(sr, 1.f);
+        // the slow envelopes start where the wind keeps them, so the scene
+        // does not open on the seconds the patch spends rising from zero
+        leafL.y = wLeafL.y = 0.55f;
+        wMidL.y = wHighL.y = 0.25f;
+        eDoorA.y = eDoorB.y = 0.5f;
+        bLow.set(sr, 80.f, 5.f);
+        bMid.set(sr, 160.f, 2.f);
+        bHigh.set(sr, 3000.f, 2.f);
+        bBuild.set(sr, 800.f, 1.f);
+        // the patch's fcpan positions, 0 left .. 1 right
+        static const float pan4[6] = {0.51f, 0.91f, 0.03f, 0.28f, 0.64f, 0.71f};
+        static const float panW[6] = {0.51f, 0.61f, 0.16f, 0.21f, 0.5f, 0.5f};
+        for (int i = 0; i < 6; i++) {
+            spots[i].reset();
+            float p = v == 3 ? panW[i] : pan4[i];
+            spots[i].update(*ctx.space, 2.f * p - 1.f, 1.f, true);
         }
     }
 
-    void control(Context& ctx, const Controls& c) override {
-        speed = c.amount;
-        gustiness = c.p[0];
-        turb = c.p[1];
-        whistle = c.p[2];
-        obstacle = c.p[3];
-        // a bigger obstacle sheds slower vortices: lower whistles and howls
-        fScale = expmap(1.f - obstacle, 0.45f, 2.2f);
-        Space& sp = *ctx.space;
-        bed.update(sp, 1.f, 1.f);
-        for (int i = 0; i < nWhistle; i++) wh[i].spot.update(sp, wh[i].az, 0.7f + 0.3f * i);
-        for (int i = 0; i < nHowl; i++) hw2[i].spot.update(sp, hw2[i].az, 0.8f);
+    void control(Context&, const Controls& c) override {
+        speedK = 2.f * c.amount;
+        gustK = 100.f * c.p[0];
+        squallK = 40.f * c.p[1];
+        whistle = 2.f * c.p[2];
+        fscale = expmap(1.f - c.p[3], 0.5f, 2.f);
+        bDoorA.set(sr, 400.f * fscale, 40.f);
+        bDoorB.set(sr, 200.f * fscale, 40.f);
+        if (variant == 3) {
+            bLow.set(sr, 80.f * fscale, 5.f);
+            bMid.set(sr, 160.f * fscale, 2.f);
+            bHigh.set(sr, 3000.f * fscale, 2.f);
+        }
     }
 
     void process(Context& ctx, Bus& bus) override {
-        float sr = ctx.sr;
         Rng& rng = *ctx.rng;
+        double dph = kTwoPi * 0.1 / sr;
+        const bool warm = variant == 3;
+        const float wBuild = 1.f;
+        const float wDoor = (variant == 0 || variant == 2) ? whistle : 0.f;
+        const float wWire = (variant == 0 || variant == 1) ? whistle : 0.f;
+        const float wLeaf = variant == 0 ? 1.f : 0.f;
 
-        // the air speed, once per block: the base follows the knob with a
-        // slow swell (gusts knob), gusts grow on a square law of the base,
-        // squalls appear only above 0.4 (the book's windspeed patch)
-        float sw = swell.tick(sr / kBlock, rng, 6.f);
-        float base = speed * (0.85f + 0.3f * gustiness * (sw - 0.5f)) * 0.6f;
-        float gust = 0.f, squall = 0.f;
-        for (int i = 0; i < kBlock; i++) {
-            gust = gustA.lp(gustB.lp(rng.bi()));
-            squall = squallA.lp(squallB.lp(rng.bi()));
-        }
-        gust = (gust - gustDc.lp(gust)) * 50.f;
-        squall = (squall - squallDc.lp(squall)) * 20.f * (0.5f + turb);
-        float g = (base + 0.5f) * (base + 0.5f) - 0.125f;
-        float q = (std::max(base, 0.4f) - 0.4f) * 8.f;
-        float vNew = clampf(base + gust * g * gustiness * 2.f + squall * q * q * (0.3f + gustiness), 0.f, 1.f);
-        hist[hw] = vNew;
-        hw = (hw + 1) & (kHist - 1);
-        if (!above && vNew > 0.75f) { above = true; bus.event[0] = 1; }
-        if (above && vNew < 0.6f) above = false;
-
-        float v0 = histAt(0.f);
-        float coef = clampf((v0 + 0.2f) * 0.6f, 0.f, 0.99f);
-        roughL.set(sr, roughHz, 1.f);
-        roughR.set(sr, roughHz, 1.f);
-
-        for (int i = 0; i < nWhistle; i++) {
-            Whistle& w = wh[i];
-            float vv = histAt(w.delay);
-            w.v = vv;
-            w.band.set(sr, (w.base + w.span * vv) * fScale, 60.f);
-        }
-        float howlAmp[kHowls], howlF[kHowls];
-        for (int i = 0; i < nHowl; i++) {
-            Howl& h = hw2[i];
-            float vv = histAt(h.delay);
-            float w = (clampf(vv, h.lo, h.hi) - h.lo) / (h.hi - h.lo) * 0.5f - 0.25f;
-            float e = h.env.lp(std::cos(kTwoPi * w) * (vv > h.lo && vv < h.hi ? 1.f : 0.f));
-            h.e = e;
-            howlF[i] = (h.f0 + h.fspan * e) * fScale;
-            howlAmp[i] = e * 2.f;
-            h.band.set(sr, (i ? 200.f : 400.f) * fScale, 40.f);
-        }
-
-        // the bed's level slides across the block from the last speed
-        float vs0 = vSmooth;
-        vSmooth = v0;
         for (int n = 0; n < kBlock; n++) {
-            float vv = vs0 + (v0 - vs0) * (n + 1) / kBlock + 0.2f;
-            float wl = rng.bi(), wr = rng.bi();
-            // the rough surface and the swept bed, a decorrelated pair
-            float sl = roughL.step(wl) * vv, sr2 = roughR.step(wr) * vv;
-            float swl = sl - coef * zl, swr = sr2 - coef * zr;
-            zl = sl; zr = sr2;
-            float mixS = 0.3f, mixW = 0.2f + 0.4f * turb;
-            bed.put((sl * mixS + swl * mixW) * 2.2f, (sr2 * mixS + swr * mixW) * 2.2f, bus, n);
-
-            float white = rng.bi();
-            for (int i = 0; i < nWhistle; i++) {
-                Whistle& w = wh[i];
-                float a = w.v + w.thresh - 0.12f;
-                a = a > 0.f ? a * a : 0.f;
-                if (w.v < w.thresh * 0.5f) a = 0.f;
-                w.spot.put(w.band.step(white) * a * w.gain * whistle * 2.f, bus, n);
+            // windspeed
+            float a = 0.25f * speedK * (1.f + (float)std::cos(swell));
+            swell += dph;
+            if (swell > kTwoPi) swell -= kTwoPi;
+            float gust = g2.step(g1.step(rng.bi() * nk)) * gustK * ((a + 0.5f) * (a + 0.5f) - 0.125f);
+            float q = (std::max(a, 0.4f) - 0.4f) * 8.f;
+            float squall = s2.step(s1.step(rng.bi() * nk)) * squallK * q * q;
+            float sp = clampf(a + gust + squall, 0.f, 1.f);
+            // every vd~ in the patches reads at the speed as it is now: vd~
+            // takes its delay from its inlet, not from the argument written
+            // after the line's name
+            float v[7] = {sp, sp, sp, sp, sp, sp, sp};
+            float out[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+            if (!warm) {
+                // buildings
+                float s = v[0] + 0.2f;
+                float b = bBuild.step(rng.bi()) * s;
+                float cz = clampf(0.6f * s, 0.f, 0.99f);
+                float y = b - cz * rz;
+                rz = b;
+                out[0] += y * 0.2f * wBuild;
+                // leaves, at 0.71
+                if (wLeaf > 0.f) {
+                    float L = leafL.step(v[5] + 0.3f);
+                    float T = 1.f - 0.4f * L;
+                    float w = rng.bi();
+                    float lv = (std::max(w, T) - T) * T;
+                    lv = leafLp.step(leafHp.step(lv)) * (L - 0.2f) * 0.8f;
+                    out[5] += lv * wLeaf;
+                }
+                if (wDoor > 0.f) {
+                    // doorway at 0.91: 400 Hz, speeds 0.35 .. 0.6
+                    float ca = (clampf(v[1], 0.35f, 0.6f) - 0.35f) * 2.f - 0.25f;
+                    float ea = eDoorA.step(std::cos(kTwoPi * ca));
+                    oDoorA += (30.0 + 200.0 * ea) * fscale / sr;
+                    oDoorA -= std::floor(oDoorA);
+                    out[1] += bDoorA.step(rng.bi()) * ea * 2.f * (float)std::cos(kTwoPi * oDoorA) * wDoor;
+                    // doorway at 0.03: 200 Hz, speeds 0.25 .. 0.5
+                    float cb = (clampf(v[2], 0.25f, 0.5f) - 0.25f) * 2.f - 0.25f;
+                    float eb = eDoorB.step(std::cos(kTwoPi * cb));
+                    oDoorB += (20.0 + 100.0 * eb) * fscale / sr;
+                    oDoorB -= std::floor(oDoorB);
+                    out[2] += bDoorB.step(rng.bi()) * eb * 2.f * (float)std::cos(kTwoPi * oDoorB) * wDoor;
+                } else {
+                    // keep the windows' state moving so a switch does not jump
+                    float ca = (clampf(v[1], 0.35f, 0.6f) - 0.35f) * 2.f - 0.25f;
+                    eDoorA.step(std::cos(kTwoPi * ca));
+                    float cb = (clampf(v[2], 0.25f, 0.5f) - 0.25f) * 2.f - 0.25f;
+                    eDoorB.step(std::cos(kTwoPi * cb));
+                }
+                if (wWire > 0.f) {
+                    float va = v[3], vb = v[4];
+                    float ya = vWireA.step(rng.bi(), (600.f + 400.f * va) * fscale, 60.f, sr);
+                    out[3] += ya * (va + 0.12f) * (va + 0.12f) * 1.2f * wWire;
+                    float yb = vWireB.step(rng.bi(), (1000.f + 1000.f * vb) * fscale, 60.f, sr);
+                    out[4] += yb * vb * vb * 2.f * wWire;
+                }
+            } else {
+                // warmwind: the low band at 0.51
+                float lo = std::cos(kTwoPi * (2.f * bLow.step(rng.bi()) - 0.25f));
+                out[0] += lo * v[0] * 0.2f;
+                // bp 160 at 0.61
+                float em = clampf(wMidL.step(v[1]) - 0.3f, 0.f, 1.f) + 0.1f;
+                out[1] += bMid.step(rng.bi()) * em;
+                // fine leaves at 0.16
+                float L = wLeafL.step(v[5] + 0.3f);
+                float T = 1.f - 0.4f * L;
+                float w = rng.bi();
+                float lv = (std::max(w, T) - T) * T;
+                lv = wLeafLp.step(wLeafHp.step(lv)) * clampf(L - 0.3f, 0.f, 1.f) * 0.4f;
+                out[2] += lv;
+                // the 3 kHz hiss at 0.21
+                float eh = clampf(wHighL.step(v[6]) - 0.3f, 0.f, 1.f);
+                out[3] += wHighHp.step(bHigh.step(rng.bi())) * eh * 0.1f * whistle;
             }
-            for (int i = 0; i < nHowl; i++) {
-                Howl& h = hw2[i];
-                h.phase += howlF[i] / sr;
-                h.phase -= (float)(int)h.phase;
-                float y = h.band.step(white) * howlAmp[i] * std::cos(kTwoPi * h.phase);
-                h.spot.put(y * (0.4f + whistle) * 2.f, bus, n);
-            }
+            for (int i = 0; i < 6; i++) spots[i].put(out[i] * 0.45f, bus, n);
         }
     }
 };
