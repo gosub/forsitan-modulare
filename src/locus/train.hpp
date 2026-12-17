@@ -1,36 +1,40 @@
-// locus - Train: the rail-joint rhythm, rolling, traction, after Farnell
-// chapter 44 for the motors.
+// locus - Train: the rail-joint rhythm, rolling, traction, built from
+// Andy Farnell's Designing Sound patches (the book has no train).
 //
-// A train is long: what passes is a line of wheels, and the sounds that
-// make it a train are where the wheels meet the rail.
-//   joints  rail joints every 25 m (15 m for the tram) lie along the track
-//           by the listener, still. Every axle that crosses one strikes it:
-//           a short pulse into the rail's ring and a low thump, harder the
-//           faster. The axles are laid out car by car (two bogies, two axles
-//           each, the tram's one bogie a module), so the rhythm comes out of
-//           the speed and the spacing alone: the close pair of a bogie, the
-//           pair of pairs across a coupling, a car length's gap.
-//   rolling the wheels on the rail as a line source from head to tail: its
-//           level is the line integral of 1 / r^2 over the train's extent,
-//           placed at the train's nearest point, which comes in with the
-//           head, stands still in front of the listener while the train
-//           goes by, and leaves with the tail, so Doppler is heard on the
-//           ends and not in the middle. Pink noise in a band that climbs
-//           with the speed, over a structure-borne rumble.
-//   traction the book's DC motor: one phasor at the rotor speed (the wheels'
-//           revolutions through the gearing), quartic clicks for the brushes,
-//           a 1 / (1 + k x^2) pulse at four times the rotor for the stator
-//           and the slot whine at 28 times; louder under load. Along the
-//           whole train for the tram and the metro, in the locomotive for
-//           the train, which is a diesel (firing pulses through low exhaust
-//           formants) as often as not.
-//   brakes  slowing over the pass, and squeal: two narrow resonances at a
-//           few kHz on a wandering pitch, coming and going.
-//   signals the train's horn on approach, the tram's bell.
-// Enclosure goes from open ground (the ground reflection only) through a
-// cutting to a tunnel: a four-line feedback delay network over the whole
-// output, longer and darker as it closes in, and in the tunnel the gust of
-// air pushed ahead of the train.
+// Which patch each part is:
+//   traction the DC motor of practical 21, MOTORS/motor2.pd: a phasor at the
+//           rotor speed (here the wheels' revolutions through the gearing,
+//           run backwards as the patch's -2000 does); rotor = d^4 x (rotor
+//           level + brush level x bp~ 4000 noise); stator = 1/(1 + cos^2(4
+//           pi d)) - 0.5; "tube" = hip~ 180 twice of cos(2 pi (d x osc~ 178 +
+//           env)); levels as the patch is saved, all times the effort env.
+//           In the whole train for the tram and the metro, in the
+//           locomotive for the train, which is a diesel as often as not:
+//   diesel  the car engine of practical 22 (ENGINES/engine003.pd, MvCarEngine
+//           in mover.hpp), eight cylinders, slow, a longer and livelier pipe.
+//   joints  the clock tick of practical 20 (CLOCK/mclick.pd, sqdec.pd):
+//           noise through bp~ resonators at Q 30, each under a squared
+//           linear decay after a 1 ms rise, summed x 3; here four bands for
+//           a rail joint, the lowest at Q 4 for the wheel's thump. Rail
+//           joints every 25 m (15 m for the tram) lie along the track by the
+//           listener, still; every axle that crosses one strikes it, so the
+//           rhythm comes out of the speed and the axle layout alone.
+//   rolling the rolling can of ROLLING/rolling1.pd: "irregular-ground"
+//           (rectified noise sampled and held at a rate the speed sets,
+//           through rzero~ 0.99) and "regular-roll" (four wrapped multiples
+//           of a phasor at the wheel's turn, through rzero~ 0.9), times
+//           sqrt(0.1 speed), hip~ 200, into a bank of bp~ like its "tincan",
+//           tuned to wheel and rail and less sharp (Q 20, no clip: a rail is
+//           not a rattling can). As a line source from head to tail: its
+//           level is the line integral of 1 / r^2 over the train, placed at
+//           its nearest point, so Doppler is heard on the ends and not in
+//           the middle.
+// What is not from a patch, kept because a knob or a variant needs it:
+// the brake squeal (BRAKES: two narrow bp~ at a few kHz on a wandering
+// pitch, and a grind), the tram's bell (its identity), and ENCLOSURE (a
+// four-line feedback delay network over the whole output, and in a tunnel
+// the gust of air pushed ahead of the train). The train's horn of the
+// earlier version is gone: no patch has one.
 #pragma once
 
 #include "engine.hpp"
@@ -53,20 +57,67 @@ struct Train : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {0.68f, 1.75f, 0.75f};
+        static const float t[3] = {1.06f, 3.3f, 1.24f};
         return t[variant];
     }
     enum { TRAIN, TRAM, METRO };
 
-    enum { kAxles = 64, kJoints = 4 };
+    // ---- MOTORS/motor2.pd ---------------------------------------------------
+    struct TrMotor {
+        // the sliders as saved
+        float brushLvl = 0.3333f, rotorLvl = 0.7143f, statorLvl = 0.6349f, tubeRes = 0.127f, volume = 0.2381f;
+        float ph = 0.f, tubePh = 0.f;
+        PdBp brush;
+        MvHip t1, t2;
+        void init(float sr) {
+            ph = tubePh = 0.f;
+            brush.reset(); brush.set(sr, 4000.f, 1.f);
+            t1.reset(); t1.set(sr, 180.f); t2.reset(); t2.set(sr, 180.f);
+        }
+        // f: the phasor in Hz (negative runs it down, as the patch does);
+        // env: the motorenv value, 0..1
+        float step(float white, float f, float env, float sr) {
+            ph += f / sr;
+            ph -= mvFloor(ph);
+            float d2 = ph * ph;
+            float rotor = d2 * d2 * (rotorLvl + brushLvl * brush.step(white));
+            float c = mvCos(2.f * ph);
+            float stator = (1.f / (1.f + c * c) - 0.5f) * statorLvl;
+            tubePh += 178.f / sr;
+            tubePh -= mvFloor(tubePh);
+            float tube = t2.step(t1.step(mvCos(ph * mvCos(tubePh) + env)));
+            return env * (rotor + stator + tube * tubeRes) * volume;
+        }
+    };
+
+    // ---- CLOCK/mclick.pd: bands of noise under squared decays -------------
+    enum { kAxles = 64, kJoints = 4, kBands = 4 };
     struct Joint {
         Spot spot;
-        Mode m[3];
-        Mode thump;
-        Parabola hit;
+        PdBp band[kBands];
+        float t[kBands], len[kBands]; // sqdec: samples since the strike, its length
+        float amp = 0.f;
         float x = 0.f;
         int next = 0;
         int live = 0; // samples left before it is silent again
+        void strike(float sr, float a) {
+            amp = a;
+            for (int k = 0; k < kBands; k++) t[k] = 0.f;
+            live = (int)(0.25f * sr);
+        }
+        // noise: through hip~ 200 as clocktick-test feeds mclick; raw: the
+        // same before it, for the thump band
+        float step(float noise, float raw, float sr) {
+            float y = 0.f, rise = 0.001f * sr;
+            for (int k = 0; k < kBands; k++) {
+                float e;
+                float tk = t[k]++;
+                if (tk < rise) e = tk / rise;
+                else e = std::max(0.f, 1.f - (tk - rise) / len[k]);
+                y += band[k].step(k ? noise : raw) * e * e;
+            }
+            return y * 3.f * amp;
+        }
     };
     struct Rake {
         bool on = false;
@@ -78,30 +129,24 @@ struct Train : Engine {
         Mover front, roll;
         Joint joint[kJoints];
         float ringScale = 1.f;
+        MvHip jointHip; // clocktick-test: the noise through hip~ 200
         // traction
-        float rotorPh = 0.f, slotPh = 0.f, rotorHz = 0.f, load = 0.5f;
-        Svf brush;
+        TrMotor motor;
+        float rotorHz = 0.f, load = 0.5f, gear = 5.f;
         // the diesel
-        float firePh = 0.f, fireHz = 0.f, fireAmp = 1.f;
-        Svf dForm[3];
-        float dHz[3];
-        OnePole dLp;
-        // rolling
-        Pink pink;
-        Svf rollBand;
-        OnePole rollLow;
-        float rollG = 0.f, rollHz = 800.f;
+        MvCarEngine engine;
+        // rolling (rolling1.pd)
+        float groundPh = 0.f, held = 0.f, heldPrev = 0.f, wheelPh = 0.f, rollPrev = 0.f;
+        MvHip rollHip;
+        PdBp rollRes[4];
+        float rollG = 0.f;
         // brakes
         PdBp squeal[2];
         float squealHz[2];
         Drift sqDrift, sqGate;
         Svf grind;
         float sqG = 0.f, grindG = 0.f;
-        // signals
-        float hornX = 1e9f, hornLeft = 0.f, hornLen = 0.f, hornPh[3], hornHz[3];
-        int blasts = 0;
-        float hornGap = 0.f;
-        OnePole hornLp;
+        // the tram's bell
         Mode bell[3];
         float bellX = 1e9f;
         int bellStrikes = 0;
@@ -140,6 +185,10 @@ struct Train : Engine {
         if (variant == TRAIN) return expmap(rate, 0.2f, 5.f);
         return expmap(rate, 0.3f, 6.f);
     }
+
+    // the diesel's engine-speed (engine003.pd's slider: 0..1 = 0..30 Hz of
+    // the four-stroke cycle), 600 to 900 rpm with the speed knob
+    float dieselSpeed() const { return lerpf(600.f, 900.f, speed) / 120.f / 30.f; }
 
     void reset(Context& ctx, int var) override {
         variant = var;
@@ -226,23 +275,25 @@ struct Train : Engine {
         float pitch = variant == TRAM ? 15.f : 25.f;
         float ph = rng.range(-0.5f, 0.5f) * pitch;
         t.ringScale = rng.range(0.9f, 1.1f);
-        static const float rail[3][3] = {{620.f, 1580.f, 3300.f}, {430.f, 1150.f, 2500.f}, {700.f, 1750.f, 3900.f}};
-        static const float ringT[3][3] = {{0.09f, 0.06f, 0.035f}, {0.04f, 0.03f, 0.02f}, {0.12f, 0.08f, 0.045f}};
+        // mclick's three bands (6543, 3245, 1356 Hz for the clock) at rail
+        // pitches, and a fourth, low and broad, for the wheel's thump; the
+        // decays in ms
+        static const float rail[3][kBands] = {{90.f, 620.f, 1580.f, 3300.f}, {110.f, 430.f, 1150.f, 2500.f}, {95.f, 700.f, 1750.f, 3900.f}};
+        static const float ringT[3][kBands] = {{90.f, 120.f, 70.f, 40.f}, {60.f, 60.f, 40.f, 25.f}, {90.f, 150.f, 90.f, 50.f}};
+        t.jointHip.reset(); t.jointHip.set(sr, 200.f);
         for (int j = 0; j < kJoints; j++) {
             Joint& J = t.joint[j];
             J.x = ph + (j - 1.5f) * pitch;
             J.next = 0;
             // joints already behind the head have had their axles
             while (J.next < t.nAxles && t.dir * (t.head - J.x) >= t.axle[J.next]) J.next++;
-            for (int k = 0; k < 3; k++) {
-                // gains even out what a 1 ms pulse leaves in each mode
-                static const float g[3] = {0.7f, 2.4f, 6.f};
-                J.m[k].set(sr, rail[variant][k] * t.ringScale * rng.range(0.95f, 1.05f), ringT[variant][k], g[k]);
-                J.m[k].reset();
+            for (int k = 0; k < kBands; k++) {
+                float hz = rail[variant][k] * (k ? t.ringScale * rng.range(0.95f, 1.05f) : rng.range(0.8f, 1.2f));
+                J.band[k].reset();
+                J.band[k].set(sr, hz, k ? 30.f : 4.f);
+                J.len[k] = ringT[variant][k] * 0.001f * sr;
+                J.t[k] = 1e9f;
             }
-            J.thump.set(sr, rng.range(70.f, 110.f), variant == TRAM ? 0.06f : 0.1f, 0.08f);
-            J.thump.reset();
-            J.hit = Parabola();
             J.live = 0;
             J.spot.reset();
             float r = std::sqrt(J.x * J.x + t.y * t.y);
@@ -256,16 +307,30 @@ struct Train : Engine {
 
         // traction
         t.diesel = variant == TRAIN && rng.chance(0.55f);
-        t.rotorPh = rng.uni(); t.slotPh = 0.f; t.firePh = 0.f; t.fireAmp = 1.f;
-        t.brush.reset(); t.brush.set(sr, 4000.f, 0.7f);
-        static const float df[3] = {65.f, 210.f, 560.f};
-        for (int k = 0; k < 3; k++) { t.dForm[k].reset(); t.dHz[k] = df[k] * rng.range(0.9f, 1.1f); }
-        t.dLp.reset(); t.dLp.setFreq(sr, 700.f);
+        t.motor.init(sr);
+        t.motor.ph = rng.uni();
+        t.gear = variant == TRAM ? rng.range(5.5f, 7.f) : rng.range(3.5f, 5.f);
+        if (t.diesel) {
+            // a locomotive's diesel: eight cylinders, slow, a long live pipe,
+            // harder knocks than the car's
+            MvCarSet d;
+            d.cyl = 8;
+            d.l1 = rng.range(0.45f, 0.55f); d.l2 = rng.range(0.6f, 0.7f);
+            d.w1 = rng.range(0.45f, 0.55f); d.w2 = rng.range(0.35f, 0.45f);
+            d.fb = 0.45f; d.warp = 0.5f;
+            d.otA[0] = 0.06f; d.otA[1] = 0.16f; d.otA[2] = 0.14f;
+            t.engine.init(sr, d);
+            t.engine.setSpeed(dieselSpeed(), true);
+        }
         t.load = 0.5f;
         // rolling
-        t.pink = Pink();
-        t.rollBand.reset(); t.rollLow.reset();
-        t.rollLow.setFreq(sr, 140.f);
+        t.groundPh = rng.uni(); t.held = t.heldPrev = 0.f; t.wheelPh = rng.uni(); t.rollPrev = 0.f;
+        t.rollHip.reset(); t.rollHip.set(sr, 200.f);
+        {
+            // wheel and rail, where tincan had 359 426 1748 3000
+            static const float rf[4] = {380.f, 760.f, 1700.f, 3100.f};
+            for (int k = 0; k < 4; k++) { t.rollRes[k].reset(); t.rollRes[k].set(sr, rf[k] * rng.range(0.92f, 1.08f), 20.f); }
+        }
         // brakes: whether this one slows down, from where, and how much
         t.braking = rng.chance(variant == TRAIN ? 0.8f * brakes * brakes : std::min(1.f, 1.4f * brakes));
         t.brk = 0.f;
@@ -281,18 +346,8 @@ struct Train : Engine {
         t.sqGate.set(sr / kBlock, 0.15f); t.sqGate.reset(rng.uni());
         t.grind.reset(); t.grind.set(sr, 1400.f, 1.2f);
         // signals
-        t.hornX = 1e9f; t.blasts = 0; t.hornLeft = 0.f; t.hornGap = 0.f; t.hornLen = 1.f;
-        for (int k = 0; k < 3; k++) { t.hornHz[k] = 300.f; t.hornPh[k] = 0.f; }
-        t.hornLp.reset(); t.hornLp.setFreq(sr, 2200.f);
         t.bellX = 1e9f; t.bellStrikes = 0;
         t.bellHit = Parabola();
-        if (variant == TRAIN && rng.chance(0.6f)) {
-            t.hornX = -rng.range(60.f, 280.f);
-            t.blasts = 1 + rng.below(2);
-            float f0 = rng.range(270.f, 330.f);
-            t.hornHz[0] = f0; t.hornHz[1] = f0 * 1.189f; t.hornHz[2] = f0 * 1.498f;
-            for (int k = 0; k < 3; k++) t.hornPh[k] = rng.uni();
-        }
         if (variant == TRAM) {
             float b0 = rng.range(1050.f, 1400.f);
             static const float ratio[3] = {1.f, 2.76f, 5.4f};
@@ -349,8 +404,7 @@ struct Train : Engine {
                 Joint& J = t.joint[j];
                 if (J.next < t.nAxles && t.dir * (t.head - J.x) >= t.axle[J.next]) {
                     J.next++;
-                    J.live = (int)(0.5f * sr);
-                    J.hit.fire(sr, rng.range(0.0005f, 0.0012f), std::pow(vr, 0.8f) * rng.range(0.6f, 1.f) * (variant == TRAM ? 0.5f : 1.f));
+                    J.strike(sr, std::pow(vr, 0.8f) * rng.range(0.6f, 1.f));
                 }
             }
 
@@ -374,13 +428,15 @@ struct Train : Engine {
             t.front.update(ctx, 8.f, 3000.f, edgeH * fadeIn, 0.4f);
             if (t.front.crossed) bus.event[t.front.crossAt] = 1;
 
-            // the motors: wheel revolutions through a 6:1 gear
+            // the motors: wheel revolutions through the gearing, the
+            // phasor run down as motor2.pd's -2000 runs it
             t.load = t.brk > 0.f ? 0.4f + 0.6f * t.brk : 0.45f;
-            t.rotorHz = t.v / 2.8f * 6.f;
-            float rollHz = (500.f + 35.f * t.v);
-            t.rollBand.set(sr, rollHz * t.roll.pitch, 0.8f);
-            static const float rollK[3] = {0.55f, 0.45f, 0.6f};
-            t.rollG = rollK[variant] * std::pow(vr, 1.5f);
+            float wheelHz = t.v / 2.89f; // 0.92 m wheels
+            t.rotorHz = wheelHz * t.gear;
+            // rolling1.pd's speed: up to about 5
+            float u = t.v / 6.f;
+            static const float rollK[3] = {1.f, 2.4f, 1.1f};
+            t.rollG = rollK[variant] * std::sqrt(0.1f * u);
             t.sqG = 0.f;
             if (t.brk > 0.f) {
                 float sd = t.sqDrift.tick(sr / kBlock, rng, 0.8f);
@@ -391,32 +447,21 @@ struct Train : Engine {
                     t.squeal[k].set(sr, t.squealHz[k] * (1.f + 0.012f * (sd - 0.5f)) * t.roll.pitch, 350.f);
             }
             t.grindG = t.brk * 0.25f * vr;
-            static const float tractK[3] = {0.6f, 0.9f, 0.45f};
-            float tractG = tractK[variant] * t.load * std::min(1.f, vr * 1.5f);
-            if (t.diesel) {
-                t.fireHz = lerpf(620.f, 900.f, speed) / 60.f * 8.f;
-                for (int k = 0; k < 3; k++) t.dForm[k].set(sr, t.dHz[k] * t.front.pitch, 3.f);
-            }
+            static const float tractK[3] = {1.f, 4.f, 0.9f};
+            float env = clampf(t.load * std::min(1.f, vr * 1.5f), 0.f, 1.f);
+            float tractG = tractK[variant];
+            if (t.diesel) t.engine.setSpeed(dieselSpeed() * (0.85f + 0.3f * t.load));
             float tracPitch = variant == TRAIN ? t.front.pitch : t.roll.pitch;
-            float rotorInc = t.rotorHz * tracPitch / sr;
-            float fireInc = t.fireHz * t.front.pitch / sr;
+            float rotorF = -t.rotorHz * tracPitch;
+            float groundInc = 100.f * u * t.roll.pitch / sr, wheelInc = wheelHz * t.roll.pitch / sr;
 
-            // signals, by where the head is
+            // the bell, by where the head is
             float hs = t.dir * t.head;
-            if (t.blasts > 0 && hs > t.hornX && t.hornLeft <= 0.f && t.hornGap <= 0.f) {
-                t.hornLeft = t.hornLen = t.blasts == 2 ? rng.range(1.2f, 2.2f) : rng.range(0.5f, 1.6f);
-                t.blasts--;
-                t.hornGap = t.hornLeft + rng.range(0.3f, 0.6f);
-                t.hornX = hs;
-            }
-            if (t.hornGap > 0.f) t.hornGap -= dtB;
             if (t.bellStrikes > 0 && hs > t.bellX) {
                 t.bellHit.fire(sr, 0.0006f, 1.f);
                 t.bellStrikes--;
                 t.bellX = hs + t.v * rng.range(0.25f, 0.4f);
             }
-            float hornInc[3];
-            for (int k = 0; k < 3; k++) hornInc[k] = t.hornHz[k] * t.front.pitch / sr;
 
             // in a tunnel, the air pushed ahead of the train
             if (variant != TRAM) {
@@ -425,64 +470,44 @@ struct Train : Engine {
             }
 
             for (int n = 0; n < kBlock; n++) {
-                float white = rng.bi();
+                float white = rng.bi(), w2 = rng.bi(), w3 = rng.bi();
                 // joints, each into its own still place
+                float jn = t.jointHip.step(w2);
                 for (int j = 0; j < kJoints; j++) {
                     Joint& J = t.joint[j];
                     if (J.live <= 0) continue;
                     J.live--;
-                    float h = J.hit.step();
-                    float y = J.m[0].step(h) + J.m[1].step(h) * 0.8f + J.m[2].step(h) * 0.6f
-                              + J.thump.step(h) + h * 0.3f;
-                    J.spot.put(y, bus, n);
+                    J.spot.put(J.step(jn, w2, sr), bus, n);
                 }
-                // rolling and brakes, from the nearest part of the train
-                float pk = t.pink.step(white);
-                float roll = (t.rollBand.bp(pk) * 1.3f + t.rollLow.lp(pk) * 0.9f) * t.rollG;
+                // rolling (rolling1.pd): irregular ground, sampled and held
+                // as a jittered phasor wraps, and the wheel's regular roll
+                float trig = t.groundPh + 0.001f * w3;
+                t.groundPh += groundInc;
+                t.groundPh -= mvFloor(t.groundPh);
+                float trig2 = t.groundPh + 0.001f * w3;
+                if (trig2 < trig) t.held = std::max(white, 0.f);
+                float ground = (t.held - 0.99f * t.heldPrev) * 0.05f * u;
+                t.heldPrev = t.held;
+                t.wheelPh += wheelInc;
+                t.wheelPh -= mvFloor(t.wheelPh);
+                float wp = t.wheelPh;
+                float reg = mvWrap(wp * 2.f) * 0.1f + mvWrap(wp * 3.f) * 0.05f + mvWrap(wp * 4.2f) * 0.02f + mvWrap(wp * 5.6f) * 0.012f;
+                float regz = reg - 0.9f * t.rollPrev;
+                t.rollPrev = reg;
+                float rx = t.rollHip.step((ground + regz) * t.rollG);
+                float roll = (t.rollRes[0].step(rx) * 0.2f + t.rollRes[1].step(rx) * 0.3f
+                              + t.rollRes[2].step(rx) * 0.3f + t.rollRes[3].step(rx) * 0.2f) * 60.f + rx * 2.f;
                 if (t.sqG > 1e-4f)
                     roll += (t.squeal[0].step(white) + t.squeal[1].step(white) * 0.6f) * t.sqG * 6.f;
                 if (t.grindG > 1e-4f) roll += t.grind.bp(white) * t.grindG;
-                // traction
-                t.rotorPh += rotorInc;
-                if (t.rotorPh >= 1.f) t.rotorPh -= 1.f;
-                float r1 = 1.f - t.rotorPh;
-                r1 *= r1; r1 *= r1;
-                float brushN = t.brush.bp(white);
-                float q4 = t.rotorPh * 4.f;
-                q4 = q4 - (float)(int)q4 - 0.5f;
-                float stator = 1.f / (1.f + 60.f * q4 * q4);
-                t.slotPh += rotorInc * 28.f;
-                t.slotPh -= (float)(int)t.slotPh;
-                float s2 = t.slotPh * 2.f;
-                s2 -= (float)(int)s2;
-                float whine = Mover::sine(t.slotPh) + 0.4f * Mover::sine(s2);
-                float trac = (r1 * (brushN + 0.3f) * 0.25f + stator * 0.35f + whine * 0.3f) * tractG;
+                // traction (motor2.pd)
+                float trac = t.motor.step(w2, rotorF, env, sr) * tractG;
                 float front = 0.f;
                 if (t.diesel) {
-                    t.firePh += fireInc;
-                    if (t.firePh >= 1.f) { t.firePh -= 1.f; t.fireAmp = rng.range(0.75f, 1.f); }
-                    float qq = t.firePh - 0.5f;
-                    float p = (1.f / (1.f + 120.f * qq * qq) - 0.032f) * t.fireAmp * (1.f + 0.5f * white);
-                    float ex = p * 0.2f + t.dForm[0].bpNorm(p) + t.dForm[1].bpNorm(p) * 0.7f + t.dForm[2].bpNorm(p) * 0.4f;
-                    ex *= 2.5f;
-                    front += t.dLp.lp(ex / (1.f + std::fabs(ex))) * 1.2f * std::min(1.f, 0.5f + vr);
+                    front += t.engine.step(w3, t.front.pitch) * 1.5f * std::min(1.f, 0.5f + vr);
                     trac *= 0.4f;
                 }
                 if (variant == TRAIN) front += trac; else roll += trac;
-                // horn: three reeds, sawtooth-rich
-                if (t.hornLeft > 0.f) {
-                    t.hornLeft -= 1.f / sr;
-                    float s = 0.f;
-                    for (int k = 0; k < 3; k++) {
-                        t.hornPh[k] += hornInc[k];
-                        t.hornPh[k] -= (float)(int)t.hornPh[k];
-                        s += t.hornPh[k] * 2.f - 1.f;
-                    }
-                    float env = std::min(1.f, std::min((t.hornLen - t.hornLeft) * 20.f, t.hornLeft * 12.f));
-                    front += t.hornLp.lp(s) * env * 0.5f;
-                } else {
-                    front += t.hornLp.lp(0.f) * 0.5f;
-                }
                 if (variant == TRAM) {
                     float b = t.bellHit.step();
                     front += (t.bell[0].step(b) + t.bell[1].step(b) * 0.5f + t.bell[2].step(b) * 0.3f) * 1.2f;
