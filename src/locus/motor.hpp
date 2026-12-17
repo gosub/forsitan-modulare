@@ -1,27 +1,43 @@
-// locus - Motor, after Farnell chapters 44 and 45.
+// locus - Motor, a port of Andy Farnell's advanced car engine patch
+// (Designing Sound, practical 22 "Cars", ENGINES/engine003.pd).
 //
-// An engine is a firing clock and the places its pulses go. One phase runs
-// at the firing rate (rpm / 60, halved for a four-stroke, times the
-// cylinders); each firing is a smooth pressure pulse, a Hann bump whose
-// width is a share of the firing period, narrower under load (ch. 45: a
-// narrow pulse is harsh and rich, a wide one rounder). The cylinders are not
-// identical: each has its own fixed strength, so the sound repeats once per
-// engine cycle and not once per firing, the lumpy idle. A slow fuel stream
-// (lowpassed noise read at each firing) scales the firings in turn, as a
-// change in the mixture reaches the cylinders one after another; timing
-// jitter and misfires come from ROUGH. The pulse then goes three ways:
-//   exhaust  a circular waveguide (one delay line, damped feedback, a soft
-//            clip in the loop) whose read point is warped by the pulse
-//            itself, Farnell's trick for an overdriven pipe, then the
-//            silencer, a lowpass; from the tailpipe's own Spot
-//   block    two low modes, the dull thud of the block (ch. 45)
-//   clatter  a short noise burst into three metal modes, the diesel knock
-//            and valve tick, scaled per variant
-// and the chassis or hull radiates bandpassed noise under the pulse
-// envelope, on a Bed. The generator adds its alternator, a tone locked to
-// the shaft (four poles: 1500 rpm is 50 Hz). Speed changes go through a
-// slow inertia (ch. 45), heavier for the marine diesel. A misfire is an
-// event; a misfire may leave fuel in the pipe that bangs on the next firing.
+// The signal flow is the patch's, block for block:
+//   engine speed   a phasor at 30 Hz times the speed, one turn per engine
+//                  cycle, behind a 250 ms glide (the patch's line~, its
+//                  inertia)
+//   fourstroke     four copies of the 1 / (1 + (k cos)^2) shaper on the
+//                  phasor shifted by 3/4, 1/2, 1/4 and 0 of a cycle; k is
+//                  2 + 3 (1 - speed), narrow and rich when slow; noise
+//                  lowpassed twice at 20 Hz goes into two delay lines, read
+//                  5, 10, 15 and 20 ms apart for the firing time (so a change
+//                  in the mixture reaches the cylinders one after another)
+//                  and at no delay for the pulse width
+//   transmission   the phasor written into a delay line and read at three
+//                  transmission delays, each wrapped at 4, 8 or 16 times the
+//                  cycle to drive an overtone exciter: a parabolic wave
+//                  restarted at a phase point of the drive, 12 p f cycles
+//                  long, under the drive's complement, so a knock or clank
+//                  on every turn
+//   parabola       the delayed phasor through 3 (1 - 4 (x - 0.5)^2), the
+//                  vibration of the whole engine
+//   exhaust        the warping circular waveguide: four variable delays in a
+//                  ring (e1a > e2a > e1b > e2b > back, the feedback on the
+//                  last leg), the parabola entering at a, the overtones at b,
+//                  c, d; the delay times are scaled by 0.5 + (1 - cos) w and
+//                  0.5 + cos w, the cosine taken from the phasor at the warp
+//                  delay and w the speed times the warp behind a 0.2 Hz
+//                  lowpass, so the pipe is time-compressed and stretched once
+//                  a cycle, a cheap FM for an overdriven tube; out through
+//                  two 200 Hz highpasses
+//   out            half the waveguide plus half the cylinders through a
+//                  2 Hz highpass
+// Pd's objects are reproduced as Pd computes them (lop~, hip~, vd~'s
+// four-point interpolation, delread~'s whole-sample delay); the constants
+// are the patch's, its sliders at their saved positions.
+//
+// Added for the module: the knobs and variants are the patch's own controls
+// set differently (see Preset), the engine sits on a Spot, and an event marks
+// the start of each engine cycle.
 #pragma once
 
 #include "engine.hpp"
@@ -43,263 +59,269 @@ struct Motor : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {0.44f, 0.48f, 0.36f, 0.40f};
+        static const float t[4] = {0.95f, 0.667f, 0.82f, 0.51f};
         return t[variant];
     }
 
-    // per variant: rpm range (the knob is exponential), four-stroke or not,
-    // the default cylinder count (index into kCyl), inertia, pipe length,
-    // block mode, clatter, silencer, body band
-    struct Spec {
-        float rpmLo, rpmHi;
-        bool fourStroke;
-        int cylIdx;
-        float inertia;     // s
-        float pipeMs;      // waveguide loop, ms
-        float pipeFb;      // feedback at exhaust 0.5
-        float blockHz;
-        float clatter;     // knock level
-        float clatHz;      // lowest knock mode
-        float mufflerHz;   // silencer at exhaust 0.5
-        float bodyHz;      // chassis / hull band
-        float bodyLevel;
-        float exhLevel, blockLevel;
+    // Pd's lop~ and hip~ (0.44 and later), as Pd computes them
+    struct PdLop {
+        float c = 0.f, y = 0.f;
+        void set(float sr, float hz) { c = std::min(1.f, std::max(0.f, kTwoPi * hz / sr)); }
+        float step(float x) { y += c * (x - y); return y; }
+        void reset() { y = 0.f; }
     };
-    static const Spec& spec(int v) {
-        static const Spec s[4] = {
-            // Generator: a diesel set held near 1500 rpm by its governor
-            {1100.f, 2000.f, true, 3, 0.9f, 7.5f, 0.55f, 62.f, 0.55f, 1700.f, 1400.f, 500.f, 0.5f, 0.9f, 1.0f},
-            // Idling car: four-cylinder petrol, quiet valve tick, silenced
-            {450.f, 1450.f, true, 3, 0.35f, 5.5f, 0.5f, 85.f, 0.12f, 4200.f, 700.f, 260.f, 0.8f, 1.1f, 0.8f},
-            // Marine diesel: slow, six cylinders, long pipe, heavy knock
-            {200.f, 1000.f, true, 5, 2.5f, 14.f, 0.6f, 42.f, 1.4f, 1200.f, 900.f, 180.f, 0.7f, 1.0f, 1.3f},
-            // Two-stroke: one cylinder, a fast tuned expansion chamber
-            {1300.f, 7500.f, false, 0, 0.2f, 3.2f, 0.72f, 140.f, 1.0f, 2600.f, 2600.f, 700.f, 0.6f, 1.2f, 0.5f},
+    struct PdHip {
+        // double state: a primed DC integrator is large
+        double coef = 1.0, norm = 1.0, last = 0.0;
+        void set(float sr, float hz) {
+            coef = std::min(1.0, std::max(0.0, 1.0 - 2.0 * M_PI * hz / sr));
+            norm = 0.5 * (1.0 + coef);
+        }
+        float step(float x) {
+            double n = x + coef * last;
+            double y = norm * (n - last);
+            last = n;
+            return (float)y;
+        }
+        // as if x had always been there, so a reset does not thump
+        void prime(float x) { last = coef < 1.0 ? x / (1.0 - coef) : 0.0; }
+        void reset() { last = 0.0; }
+    };
+    // delwrite~ with vd~ (four-point) and delread~ (whole samples) readers
+    template <int N>
+    struct Line {
+        float buf[N];
+        int w = 0;
+        void clear() { std::memset(buf, 0, sizeof(buf)); w = 0; }
+        void push(float x) { buf[w] = x; w = (w + 1) & (N - 1); }
+        float at(int d) const { return buf[(w - 1 - d) & (N - 1)]; }
+        // d in samples, at least one (the sample pushed last is d = 0)
+        float vd(float d) const {
+            d = clampf(d, 1.f, (float)(N - 4));
+            int i = (int)d;
+            float f = d - (float)i;
+            float a = at(i - 1), b = at(i), c = at(i + 1), e = at(i + 2);
+            float cb = c - b;
+            return b + f * (cb - 0.1666667f * (1.f - f) * ((e - a - 3.f * cb) * f + (e + 2.f * a - 3.f * b)));
+        }
+    };
+
+    // The patch's sliders. The Idling car is the patch as saved.
+    struct Preset {
+        float speedLo, speedHi;     // engine-speed at rpm 0 and 1
+        int cyl;                    // cylinders in the sum at cylinders 0.5
+        float mixCyl, mixPara;
+        float td1, td2, td3;        // transmission delays, 0..1 = 0..100 ms
+        float paraDelay, warpDelay; // 0..1 = 0..100 ms
+        float warp, fb;
+        float l1, l2, w1, w2;       // waveguide quadrants, 0..1 = 0..40 ms
+        float ot[3][3];             // overtone 1..3: phase, freq, amp
+        float jitter;               // the timing / width noise, 1 = the patch
+        float factor;               // distance
+        float gain;                 // level, so the variants sit together
+    };
+    static const Preset& preset(int v) {
+        static const Preset p[4] = {
+            // Generator: a set on a frame held near 1800 rpm (speed 0.5),
+            // two cylinders, a short muffler, the frame shaking
+            {0.35f, 0.7f, 2, 0.84f, 1.4f, 0.10f, 0.15f, 0.30f, 0.12f, 0.30f, 0.45f, 0.25f,
+             0.20f, 0.38f, 0.25f, 0.18f,
+             {{0.55f, 0.35f, 0.05f}, {0.30f, 0.45f, 0.12f}, {0.75f, 0.40f, 0.08f}}, 0.7f, 1.2f, 1.f},
+            // Idling car: engine003.pd's sliders as saved (saved / 12700)
+            {0.08f, 1.0f, 4, 10700.f / 12700, 11800.f / 12700, 1600.f / 12700, 2500.f / 12700, 4900.f / 12700,
+             1800.f / 12700, 4300.f / 12700, 8000.f / 12700, 4100.f / 12700,
+             3800.f / 12700, 7900.f / 12700, 4800.f / 12700, 3500.f / 12700,
+             {{8200.f / 12700, 3500.f / 12700, 400.f / 12700},
+              {3400.f / 12700, 5200.f / 12700, 1400.f / 12700},
+              {9300.f / 12700, 4700.f / 12700, 1200.f / 12700}}, 1.f, 1.f, 1.f},
+            // Marine diesel: slow, a long and live pipe, heavy knocks, a
+            // rougher mixture
+            {0.04f, 0.35f, 4, 0.9f, 0.7f, 0.25f, 0.40f, 0.60f, 0.20f, 0.45f, 0.5f, 0.55f,
+             0.62f, 0.95f, 0.75f, 0.55f,
+             {{0.60f, 0.45f, 0.10f}, {0.25f, 0.60f, 0.25f}, {0.70f, 0.55f, 0.20f}}, 1.6f, 1.3f, 1.f},
+            // Two-stroke: one cylinder firing twice a cycle, fast, a short
+            // tuned chamber that rings (book: the two-stroke uses its
+            // exhaust as a tuned, deliberately amplified standing wave)
+            {0.2f, 1.6f, 1, 1.0f, 0.5f, 0.08f, 0.12f, 0.20f, 0.10f, 0.25f, 0.9f, 0.68f,
+             0.12f, 0.22f, 0.16f, 0.11f,
+             {{0.50f, 0.40f, 0.04f}, {0.30f, 0.50f, 0.08f}, {0.70f, 0.45f, 0.06f}}, 1.2f, 0.9f, 1.f},
         };
-        return s[v];
-    }
-    static int cylCount(int i) {
-        static const int k[8] = {1, 2, 3, 4, 5, 6, 8, 12};
-        return k[std::min(std::max(i, 0), 7)];
+        return p[v];
     }
 
-    enum { kPipe = 16384 }; // 32 ms at 384 kHz, longer than any loop
-    Ring<kPipe> pipe;
-    Spot blockSpot, tailSpot;
-    Bed body;
-    Mode blockM[2];
-    ModeBank<3> clatM;
-    OnePole excHp, pipeDamp, muffler, bodyEnv, fuelLp, fuelLp2, outHp;
-    Svf bodyBandL, bodyBandR, fanBand;
-    float cylGain[12];
+    enum { kTd = 32768, kWg = 16384 };
+    Line<kTd> td;           // the transmission delay line (the phasor)
+    Line<kWg> e1a, e2a, e1b, e2b;
+    Line<2048> jitA, jitB;  // the fuel-stream noise, read 5..20 ms apart
+    PdLop jl1, jl2, warpLop;
+    PdHip cylHip, aHip, outHip1, outHip2;
+    Spot spot;
 
-    int variant = 0;
-    float rpm = 800.f, rpmTarget = 800.f, rpmK = 0.f;
-    float load = 0.5f, rough = 0.5f, exhaust = 0.5f;
-    int nCyl = 4, cyl = 0;
-    float firePh = 0.f, nextAt = 1.f;
-    // the pulse in flight
-    float px = 1.f, pinc = 0.f, pamp = 0.f;
-    float clatEnv = 0.f, clatDec = 0.f;
-    bool backfire = false;
-    float fuel = 0.f;
-    float altPh = 0.f;   // the alternator, in cycles
-    float hunt = 0.f, huntPh = 0.f;
-    // per block, from control()
-    float pipeD = 300.f, fb = 0.5f, warp = 0.2f, drive = 1.f, width = 0.4f;
-    float misfireP = 0.f, jitter = 0.f, bodyGain = 0.3f;
-    float exhLevel = 1.f, blockLevel = 1.f;
+    int variant = 1;
+    double phase = 0.0;
+    float freq = 0.f, freqTarget = 0.f, freqStep = 0.f;
+    int freqLeft = 0;
+    float kLine = 5.f, kTarget = 5.f, kStep = 0.f;
+    int kLeft = 0;
+    // per block
+    int nCyl = 4;
+    float cylGain = 1.f, kMul = 1.f, otMul = 1.f, jitMul = 1.f;
+    float warpTarget = 0.f, fb = 0.3f;
+    float dLate = 64.f;
+    float dTd[3], dPara = 0.f, dWarp = 0.f, dJit[4];
+    float q[4]; // waveguide quadrants in samples at fm = 1
+    float lastSpeed = -1.f;
+    bool first = true;
+    bool primed = false;
 
     void reset(Context& ctx, int var) override {
         variant = var;
         float sr = ctx.sr;
         Rng& rng = *ctx.rng;
-        const Spec& s = spec(var);
-        pipe.clear();
-        blockSpot.reset();
-        tailSpot.reset();
-        body.reset();
-        for (int i = 0; i < 2; i++) blockM[i].reset();
-        clatM.reset();
-        excHp.reset(); pipeDamp.reset(); muffler.reset(); bodyEnv.reset();
-        fuelLp.reset(); fuelLp2.reset(); outHp.reset();
-        bodyBandL.reset(); bodyBandR.reset(); fanBand.reset();
-        excHp.setFreq(sr, 18.f);
-        outHp.setFreq(sr, 25.f);
-        bodyEnv.setFreq(sr, 30.f);
-        fuelLp.setFreq(sr, 20.f);
-        fuelLp2.setFreq(sr, 20.f);
-        // a low mode's gain at resonance is about 1 / sin(w): scale it out
-        float bw = kTwoPi * s.blockHz / sr;
-        blockM[0].set(sr, s.blockHz * rng.range(0.95f, 1.05f), 0.11f, bw);
-        blockM[1].set(sr, s.blockHz * 2.37f * rng.range(0.95f, 1.05f), 0.06f, 0.5f * bw * 2.37f);
-        static const float cr[3] = {1.f, 1.71f, 2.63f};
-        for (int i = 0; i < 3; i++) clatM.m[i].set(sr, s.clatHz * cr[i] * rng.range(0.93f, 1.07f), 0.035f - 0.008f * i, 1.f);
-        bodyBandL.set(sr, s.bodyHz, 0.9f);
-        bodyBandR.set(sr, s.bodyHz * 1.07f, 0.9f);
-        fanBand.set(sr, 900.f, 0.5f);
-        // no two cylinders burn alike
-        for (int i = 0; i < 12; i++) cylGain[i] = rng.range(-1.f, 1.f);
-        rpm = rpmTarget = expmap(0.5f, s.rpmLo, s.rpmHi);
-        rpmK = 1.f - std::exp(-1.f / (s.inertia * sr / kBlock));
-        nCyl = cylCount(s.cylIdx);
-        cyl = 0;
-        firePh = rng.uni();
-        nextAt = 1.f;
-        px = 1.f; pamp = 0.f; pinc = 0.f;
-        clatEnv = 0.f;
-        clatDec = std::exp(-6.9f / (0.004f * sr));
-        backfire = false;
-        fuel = 0.f;
-        altPh = 0.f;
-        hunt = 0.f;
-        huntPh = rng.uni();
-        pipeD = s.pipeMs * 0.001f * sr;
-        float az = rng.range(-0.35f, 0.35f);
-        float side = rng.chance(0.5f) ? 1.f : -1.f;
-        blockSpot.update(*ctx.space, az, 0.95f, true);
-        tailSpot.update(*ctx.space, az + side * 0.25f, 1.05f, true);
-        body.update(*ctx.space, 1.f, 0.6f);
-        jump = true;
+        const Preset& p = preset(var);
+        td.clear(); e1a.clear(); e2a.clear(); e1b.clear(); e2b.clear();
+        jitA.clear(); jitB.clear();
+        jl1.reset(); jl2.reset(); warpLop.reset();
+        jl1.set(sr, 20.f); jl2.set(sr, 20.f);
+        warpLop.set(sr, 0.2f);
+        cylHip.reset(); aHip.reset(); outHip1.reset(); outHip2.reset();
+        cylHip.set(sr, 2.f); aHip.set(sr, 30.f);
+        outHip1.set(sr, 200.f); outHip2.set(sr, 200.f);
+        spot.reset();
+        spot.update(*ctx.space, rng.range(-0.5f, 0.5f), p.factor * rng.range(0.9f, 1.1f), true);
+        phase = rng.uni();
+        freq = freqTarget = 0.f; freqLeft = 0;
+        kLine = kTarget = 5.f; kLeft = 0;
+        float ms = sr * 0.001f;
+        dTd[0] = p.td1 * 100.f * ms;
+        dTd[1] = p.td2 * 100.f * ms;
+        dTd[2] = p.td3 * 100.f * ms;
+        dLate = 64.f * sr / 48000.f;
+        dPara = p.paraDelay * 100.f * ms;
+        dWarp = p.warpDelay * 100.f * ms;
+        for (int i = 0; i < 4; i++) dJit[i] = 5.f * (i + 1) * ms;
+        q[0] = p.w2 * 40.f * ms; // e1a, scaled by fm2
+        q[1] = p.l1 * 40.f * ms; // e2a, fm1
+        q[2] = p.w1 * 40.f * ms; // e1b, fm1
+        q[3] = p.l2 * 40.f * ms; // e2b, fm2
+        lastSpeed = -1.f;
+        first = true;
+        primed = false;
     }
-    bool jump = true;
 
     void control(Context& ctx, const Controls& c) override {
-        const Spec& s = spec(variant);
+        const Preset& p = preset(variant);
         float sr = ctx.sr;
-        load = c.p[0];
-        exhaust = c.p[2];
-        rough = c.p[3];
-        int idx = s.cylIdx + (int)std::floor((c.p[1] - 0.5f) * 8.f + 0.5f);
-        nCyl = cylCount(idx);
-        if (cyl >= nCyl) cyl = 0;
-
-        // load drags the shaft down; a governed generator gives up less
-        float sag = (variant == 0 ? 0.03f : 0.09f) * load;
-        rpmTarget = expmap(c.amount, s.rpmLo, s.rpmHi) * (1.f - sag);
-        if (jump) { rpm = rpmTarget; jump = false; }
-        rpm += rpmK * (rpmTarget - rpm);
-        // a governor hunting slowly about its speed, more as it gets rough
-        huntPh += 0.35f * kBlock / sr;
-        huntPh -= (float)(int)huntPh;
-        hunt = (variant == 0 ? 0.012f : 0.006f) * rough * std::sin(kTwoPi * huntPh);
-
-        // the pipe: open is louder, livelier and more warped
-        fb = clampf(s.pipeFb + 0.35f * (exhaust - 0.5f), 0.1f, 0.88f);
-        warp = 0.1f + 0.35f * exhaust;
-        drive = 0.7f + 1.6f * load;
-        muffler.setFreq(sr, s.mufflerHz * expmap(exhaust, 0.35f, 2.9f));
-        pipeDamp.setFreq(sr, 1800.f + 3000.f * exhaust);
-        exhLevel = s.exhLevel * (0.5f + exhaust);
-        blockLevel = s.blockLevel;
-
-        float fireHz = rpm / 60.f * (s.fourStroke ? 0.5f : 1.f) * nCyl;
-        // pulse width as a share of the firing period: wider as the engine
-        // speeds up, narrower and harder under load
-        float share = clampf(0.28f + 0.35f * fireHz / 150.f, 0.25f, 0.75f) * (1.15f - 0.4f * load);
-        width = clampf(share / std::max(1.f, fireHz), 0.0008f, 0.05f);
-        // misfires: rare in a sound engine, common in a rough one; a
-        // two-stroke at low revs skips firings ("four-stroking")
-        misfireP = 0.002f + 0.09f * rough * rough * rough;
-        if (variant == 3) misfireP += 0.06f * rough * (1.f - c.amount);
-        jitter = 0.002f + 0.05f * rough * rough;
-        bodyGain = s.bodyLevel * (0.5f + load);
-        body.update(*ctx.space, 1.f, 0.6f);
-    }
-
-    static float sat(float x) {
-        x = clampf(x, -3.f, 3.f);
-        return x * (27.f + x * x) / (27.f + 9.f * x * x);
-    }
-
-    void fire(Context& ctx, Bus& bus, int n) {
-        Rng& rng = *ctx.rng;
-        float amp = (1.f + 0.25f * rough * cylGain[cyl]) * (0.55f + 0.9f * load);
-        // the mixture reaching this cylinder
-        amp *= clampf(1.f + rough * 1.6f * fuel, 0.3f, 1.8f);
-        bool mis = rng.chance(misfireP);
-        if (mis) {
-            amp *= 0.06f;
-            bus.event[n] = 1;
-            // unburnt fuel goes into the pipe and may go off there
-            if (variant != 0 && rng.chance(0.25f + 0.5f * rough)) backfire = true;
-        } else if (backfire) {
-            amp *= 2.4f;
-            backfire = false;
+        float speed = expmap(c.amount, p.speedLo, p.speedHi);
+        // line~ over 250 ms on each new value, as the patch's message boxes;
+        // the first value is taken at once
+        if (std::fabs(speed - lastSpeed) > 1e-6f) {
+            float f = 30.f * speed;
+            float k = 2.f + 3.f * (1.f - std::min(speed, 1.f));
+            if (first) {
+                freq = freqTarget = f; kLine = kTarget = k;
+                warpLop.y = speed * p.warp;
+                freqLeft = kLeft = 0;
+            } else {
+                int n = (int)(0.25f * sr);
+                freqTarget = f; freqStep = (f - freq) / n; freqLeft = n;
+                kTarget = k; kStep = (k - kLine) / n; kLeft = n;
+            }
+            lastSpeed = speed;
         }
-        float w = width * (1.f + jitter * 4.f * rng.bi());
-        px = 0.f;
-        pinc = 1.f / std::max(4.f, w * ctx.sr);
-        pamp = amp;
-        clatEnv = std::min(3.f, clatEnv + amp * (0.6f + 0.8f * load) * rng.range(0.7f, 1.f));
-        cyl = (cyl + 1) % nCyl;
-        nextAt = 1.f + jitter * rng.gauss();
+        first = false;
+        // load: narrower cylinder pulses and harder knocks
+        kMul = expmap(c.p[0], 0.5f, 2.f);
+        otMul = expmap(c.p[0], 0.4f, 2.5f);
+        // cylinders: how many of the patch's four are in the sum
+        nCyl = std::min(4, std::max(1, p.cyl + (int)std::floor((c.p[1] - 0.5f) * 4.f + 0.5f)));
+        cylGain = p.mixCyl * std::sqrt(4.f / nCyl);
+        // exhaust: the waveguide's warp and feedback
+        warpTarget = speed * p.warp * 2.f * c.p[2];
+        fb = clampf(p.fb + 0.6f * (c.p[2] - 0.5f), 0.f, 0.9f);
+        // rough: the fuel-stream noise
+        float r = 2.f * c.p[3];
+        jitMul = p.jitter * r * r;
     }
+
+    // the overtone exciter: drive d, phase point ph, freq f, amp a
+    static float overtone(float d, float env, float ph, float f, float a) {
+        float ramp = (std::max(d, ph) - ph) / (1.f - ph);
+        float w = ramp * 12.f * ph * f;
+        w -= std::floor(w);
+        w -= 0.5f;
+        float par = 0.5f * (1.f - 4.f * w * w);
+        return par * (1.f - env) * a * 12.f;
+    }
+    static float wrap(float x) { return x - std::floor(x); }
 
     void process(Context& ctx, Bus& bus) override {
-        float sr = ctx.sr;
+        const Preset& p = preset(variant);
         Rng& rng = *ctx.rng;
-        const Spec& s = spec(variant);
-        float r = rpm * (1.f + hunt);
-        float fireInc = r / 60.f * (s.fourStroke ? 0.5f : 1.f) * nCyl / sr;
-        // four poles: the alternator runs at rpm / 30
-        float altInc = r / 30.f / sr;
-        float gAlt = variant == 0 ? 0.05f + 0.08f * load : 0.f;
-        float gFan = variant == 0 ? 0.25f : (variant == 2 ? 0.12f : 0.f);
-        float gClat = 5.f;
-        // lowpassed noise loses power as the rate rises
-        float fuelScale = 12.f * std::sqrt(sr / 48000.f);
-
+        float isr = 1.f / ctx.sr;
+        static const float off[4] = {0.75f, 0.5f, 0.25f, 0.f};
+        const float* ot0 = p.ot[0];
+        const float* ot1 = p.ot[1];
+        const float* ot2 = p.ot[2];
         for (int n = 0; n < kBlock; n++) {
-            // the fuel stream, slow noise
-            fuel = fuelLp2.lp(fuelLp.lp(rng.bi())) * fuelScale;
-            firePh += fireInc;
-            if (firePh >= nextAt) {
-                firePh -= nextAt;
-                fire(ctx, bus, n);
+            if (freqLeft > 0) { freq += freqStep; if (--freqLeft == 0) freq = freqTarget; }
+            if (kLeft > 0) { kLine += kStep; if (--kLeft == 0) kLine = kTarget; }
+            float ph = (float)phase;
+            phase += freq * isr;
+            if (phase >= 1.0) { phase -= 1.0; bus.event[n] = 1; }
+            if (!primed) {
+                // the delay line holds the phasor's past, as if it had run
+                for (int k = kTd - 1; k >= 1; k--) td.push(wrap(ph - k * freq * isr));
             }
-            float e = 0.f;
-            if (px < 1.f) {
-                float sn = std::sin(kPi * px);
-                e = pamp * sn * sn;
-                px += pinc;
+            td.push(ph);
+
+            // fourstroke engine
+            float nz = jl2.step(jl1.step(rng.bi())) * jitMul;
+            jitA.push(nz * 0.5f);
+            jitB.push(nz * 10.f);
+            float width = (kLine + jitB.vd(1.f)) * kMul;
+            float cyl = 0.f;
+            for (int i = 0; i < nCyl; i++) {
+                float x = std::cos(kTwoPi * (ph + jitA.at((int)dJit[i]) - off[i])) * width;
+                cyl += 1.f / (1.f + x * x);
             }
-            float noise = rng.bi();
-            // combustion is not smooth: a little noise rides the pulse
-            float ex = excHp.hp(e * (1.f + 0.35f * noise));
+            if (!primed) cylHip.prime(cyl * cylGain);
+            cyl = cylHip.step(cyl * cylGain);
 
-            // the exhaust: a warped circular waveguide with a soft clip
-            float d = pipeD * (1.f + warp * e);
-            float y = pipe.read(d);
-            float v = ex * drive + fb * pipeDamp.lp(y);
-            pipe.push(sat(v));
-            float exh = muffler.lp(y * 0.8f + ex * 0.4f) * exhLevel;
+            // the transmission paths
+            float d2 = wrap(td.at((int)dTd[0]) * 8.f);
+            float d1 = wrap(td.at((int)dTd[1]) * 16.f);
+            float d3 = wrap(td.at((int)dTd[2]) * 4.f);
+            // the patch's overtone 1 takes its envelope through s~ / r~, which
+            // Pd runs a block (64 samples) late: the burst is cut off with a
+            // step at each wrap of the drive, part of its sound
+            float d1env = wrap(td.at((int)(dTd[1] + dLate)) * 16.f);
+            float b = overtone(d1, d1env, ot0[0], ot0[1], ot0[2] * otMul);
+            float cc = overtone(d2, d2, ot1[0], ot1[1], ot1[2] * otMul);
+            float dd = overtone(d3, d3, ot2[0], ot2[1], ot2[2] * otMul);
+            float px = td.at((int)dPara) - 0.5f;
+            float a = 3.f * (1.f - 4.f * px * px) * p.mixPara;
+            float wv = warpLop.step(warpTarget);
+            float cw = std::cos(kTwoPi * td.at((int)dWarp));
+            float fm1 = (1.f - cw) * wv + 0.5f;
+            float fm2 = cw * wv + 0.5f;
 
-            // the block's thud and the knock
-            float blk = (blockM[0].step(ex) + blockM[1].step(ex)) * blockLevel * 1.4f;
-            float clat = clatM.step(noise * clatEnv) * gClat * s.clatter;
-            clatEnv *= clatDec;
+            // the warping circular waveguide
+            float v1 = e1a.vd(fm2 * q[0]);
+            float v2 = e2a.vd(fm1 * q[1]);
+            float v3 = e1b.vd(fm1 * q[2]);
+            float v4 = e2b.vd(fm2 * q[3]);
+            float s17 = v1 + b;
+            float s15 = v2 + cc;
+            float s20 = v3 + dd;
+            if (!primed) { aHip.prime(a); primed = true; }
+            e1a.push(aHip.step(a) + fb * v4);
+            e2a.push(s17);
+            e1b.push(s15);
+            e2b.push(s20);
+            float wg = outHip2.step(outHip1.step(s17 + v2 + s20 + v4));
 
-            float alt = 0.f;
-            if (gAlt > 0.f) {
-                altPh += altInc;
-                altPh -= (float)(int)altPh;
-                float a = kTwoPi * altPh;
-                alt = (std::sin(a) + 0.5f * std::sin(2.f * a) + 0.2f * std::sin(3.f * a) + 0.12f * std::sin(36.f * a)) * gAlt;
-            }
-            blockSpot.put(outHp.hp(blk + clat + alt), bus, n);
-            tailSpot.put(exh, bus, n);
-
-            // the chassis or hull, and a cooling fan, around the engine
-            float env = bodyEnv.lp(e);
-            float nl = rng.bi(), nr = rng.bi();
-            float bl = bodyBandL.bp(nl) * (0.25f + 2.f * env) * bodyGain * 2.5f;
-            float br = bodyBandR.bp(nr) * (0.25f + 2.f * env) * bodyGain * 2.5f;
-            if (gFan > 0.f) {
-                float f = fanBand.bp(nl - nr) * gFan;
-                bl += f; br -= f;
-            }
-            body.put(bl, br, bus, n);
+            spot.put(0.5f * (cyl + wg) * p.gain, bus, n);
         }
     }
 };
