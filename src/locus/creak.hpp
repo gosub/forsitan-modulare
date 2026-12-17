@@ -1,27 +1,34 @@
-// locus - Creak, after Farnell chapter 32 (creaking, stick-slip friction).
+// locus - Creak, after Farnell chapter 32 (creaking): a port of his
+// Pure Data patch doorcreaker.pd and its dfbef.pd delay element, from the
+// book's code archive.
 //
-// The book's model: a mover pressed against a base by a force sticks until
-// the force stored in the spring between it and whatever pushes it beats
-// static friction, lurches forward, and sticks again. Each lurch is an
-// impulse; the impulses excite whatever the two parts are fixed to, which
-// acts as a formant filter and an amplifier. So each creaking place here is:
-//   force     a gesture (a board trodden on, a door swung, a timber worked by
-//             the swell, a rope swaying, a beam stressing) giving an applied
-//             force 0..1, lagged by 100 ms so the mover has mass
-//   stick-slip above the book's threshold of 0.3 a slip every 3 ms plus
-//             60 ms times (1 - force), with a random part proportional to the
-//             period; each slip's amplitude is the time since the last one,
-//             capped at 100 ms, normalised, square-rooted twice, its decay
-//             square-rooted once, and the pulse a squared falling line
-//   body      eight modes in the ratios of the material (the book's door
-//             membrane 1 : 1.58 : 2.24 : 2.92 : 2 : 2.55 : 3.16 over a 125 Hz
-//             fundamental with its 62.5 Hz subharmonic for wood, a free bar's
-//             for steel), some direct signal in parallel (the book's 0.2),
-//             and a short feedback delay at the fundamental's period, the
-//             book's delay-based resonator that gives the sound some life
-// Ice adds the sheet's own voice: big slips send a descending whistle across
-// it (high frequencies travel faster in a bending plate, so they arrive
-// first), over a low booming body.
+// Each creaking place is the patch's door, voice for voice:
+//   force      the patch's one slider, the force on the door, here moved by
+//              a gesture (a door swung, a board trodden on, a timber worked
+//              by the swell); `line` over 100 ms gives the mover its mass
+//   stickslip  a metronome runs while the lagged force is over 0.3; its
+//              period is 3 ms + 60 ms (1 - force) plus a random part up to
+//              6 ms (1 - force), drawn at every tick for the next one. At
+//              each tick the time since the last one, capped at 100 ms and
+//              normalised, is square-rooted: n. A vline~ jumps to
+//              sqrt(n + 0.1), falls to 0 in n milliseconds, and is squared
+//   wood       the formant bank: bp~ at 62.5, 125, 250, 395, 560, 790 Hz,
+//              Q 1, 1, 2, 2, 3, 3, plus 0.2 of the pulse straight through
+//   panel      the square panel: eight dfbef delays in parallel (4.52, 5.06,
+//              6.27, 8, 5.48, 7.14, 10.12, 16 ms, each fed back by 0.05),
+//              summed into hip~ 125, and * 0.2 out
+// The book: "for different sized doors, small floorboards, or different
+// materials you should recalculate the resonator and formant
+// characteristics", which is what the variants and SIZE, MATERIAL and
+// DAMPING do; at their centres the Door is the patch's own numbers. The
+// book also says metal grinding and other scraping needs "some adjustment
+// of the impulsive/noise excitation", so Rope and Steel beam add noise to
+// each slip, and that rope-like sounds need "more than one stick-slip
+// source", so the Rope runs several places together.
+// Added, not in the patch: the gestures that move the force; several
+// places spread across the field; and for Ice only, the descending whistle
+// a big slip sends across a sheet (high frequencies travel faster in a
+// bending plate), since without it ice is just a low door.
 #pragma once
 
 #include "engine.hpp"
@@ -43,52 +50,52 @@ struct Creak : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[6] = {0.0986f, 0.25f, 0.034f, 0.7f, 0.25f, 0.105f};
+        static const float t[6] = {0.29f, 0.44f, 0.72f, 0.19f, 1.18f, 2.03f};
         return t[variant];
     }
     enum { FLOOR, DOOR, HULL, ROPE, BEAM, ICE };
 
     enum { kSrc = 6 };
-    enum { kModes = 8 };
+    enum { kBands = 6 };
+    enum { kTaps = 8 };
+    enum { kTapLen = 4096 };
     enum { kChirps = 8 };
 
+    // Pd's hip~ (0.44 on): a one-pole highpass with its gain normalisation.
+    struct PdHip {
+        float coef = 0.f, norm = 1.f, last = 0.f;
+        void set(float sr, float hz) {
+            coef = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + coef);
+        }
+        float step(float x) {
+            float n = x + coef * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
+        void reset() { last = 0.f; }
+    };
+
+    // the patch's numbers, and what each variant recalculates
     struct Kind {
-        float fund;          // body fundamental at the size knob's centre, Hz
-        float ratio[kModes];
-        float gain[kModes];
-        float decay;         // the fundamental's decay at the centre, s
-        float direct;        // dry pulse in parallel with the body
-        float comb;          // feedback of the delay resonator
-        float rate;          // stretches the slip period (bigger, slower movers)
-        float jitter;        // random part of the slip period
-        float pulse;         // the longest slip pulse, s
-        float noise;         // share of noise in each slip (fibres, grit)
-        int sources;         // creaking places at High quality
-        float spread;        // across the field, -1..1
-        float ceiling;       // where a place's loudest slips are rounded off
+        float fund;      // the panel's fundamental, Hz (the door: 125)
+        float qMul;      // the formants' Q, times the patch's
+        float direct;    // pulse passed straight through (the patch: 0.2)
+        float fb;        // panel feedback at DAMPING's centre (the patch: 0.05)
+        float noise;     // share of noise in each slip
+        int sources;     // places at High quality
+        float spread;    // across the field, -1..1
+        float push;      // how hard the gesture pushes at TENSION's centre
     };
     const Kind& kind() const {
         static const Kind k[6] = {
-            // floor: boards, the door membrane a little lower, and the nails
-            // squeaking in them higher up
-            {95.f, {0.5f, 1.f, 1.58f, 2.24f, 2.92f, 6.3f, 10.1f, 16.4f},
-             {0.3f, 0.8f, 0.8f, 0.7f, 0.6f, 0.8f, 0.7f, 0.5f}, 0.09f, 0.2f, 0.35f, 1.f, 0.6f, 0.002f, 0.15f, 6, 0.85f, 16.f},
-            // door: the book's panel, and the hinge's small plate above it
-            {125.f, {0.5f, 1.f, 1.58f, 2.24f, 2.92f, 7.4f, 11.8f, 19.1f},
-             {0.3f, 0.8f, 0.8f, 0.7f, 0.6f, 0.9f, 0.8f, 0.6f}, 0.12f, 0.2f, 0.45f, 1.f, 0.4f, 0.0015f, 0.05f, 2, 0.6f, 6.f},
-            // hull: heavy timbers, low and long, slow movers; a few joints
-            // squeal over them
-            {52.f, {1.f, 1.47f, 2.09f, 2.56f, 3.18f, 7.7f, 12.4f, 19.f},
-             {1.f, 0.9f, 0.8f, 0.7f, 0.6f, 0.4f, 0.3f, 0.25f}, 0.28f, 0.12f, 0.55f, 1.7f, 0.5f, 0.004f, 0.1f, 6, 0.95f, 40.f},
-            // rope: fibres grinding on a small post, quick and gritty
-            {290.f, {1.f, 1.71f, 2.6f, 3.4f, 4.6f, 5.3f, 6.8f, 8.1f},
-             {1.f, 0.8f, 0.7f, 0.6f, 0.5f, 0.45f, 0.4f, 0.35f}, 0.05f, 0.35f, 0.3f, 0.55f, 0.5f, 0.001f, 0.6f, 4, 0.7f, 2.f},
-            // steel beam: a free bar, long rings, regular slips
-            {105.f, {1.f, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f, 1.5f, 3.9f},
-             {1.f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.5f, 0.5f}, 1.4f, 0.1f, 0.75f, 1.2f, 0.12f, 0.001f, 0.05f, 4, 0.8f, 40.f},
-            // ice: a sheet booming low
-            {42.f, {1.f, 1.6f, 2.3f, 3.1f, 4.2f, 5.0f, 6.3f, 7.7f},
-             {1.f, 0.8f, 0.7f, 0.6f, 0.5f, 0.45f, 0.4f, 0.35f}, 0.7f, 0.1f, 0.4f, 2.f, 0.5f, 0.003f, 0.2f, 4, 0.95f, 16.f},
+            {170.f, 1.f, 0.2f, 0.05f, 0.f, 6, 0.85f, 0.7f},   // floor: small boards
+            {125.f, 1.f, 0.2f, 0.05f, 0.f, 2, 0.6f, 0.72f},   // door: the patch
+            {55.f, 1.4f, 0.12f, 0.12f, 0.f, 6, 0.95f, 0.66f}, // hull: heavy timbers
+            {300.f, 0.8f, 0.3f, 0.05f, 0.5f, 4, 0.7f, 0.8f},  // rope on a post
+            {105.f, 2.5f, 0.15f, 0.3f, 0.25f, 4, 0.8f, 0.7f}, // steel: rings, grinds
+            {42.f, 2.f, 0.1f, 0.2f, 0.f, 4, 0.95f, 0.66f},    // ice sheet
         };
         return k[variant];
     }
@@ -98,17 +105,23 @@ struct Creak : Engine {
         bool active = false;
         float t = 0.f, dur = 1.f, peak = 0.f, att = 0.1f, rel = 0.2f;
         float wob = 0.f, wobT = 0.f, wobTimer = 0.f;
-        float force = 0.f, lag = 0.f, lagK = 0.f, gain = 1.f;
+        float force = 0.f, lag = 0.f, gain = 1.f;
         float phase = 0.f;              // hull and rope: place in the swell
-        // stick-slip
-        float slipTimer = 0.f, since = 1.f, quiet = 1.f;
-        float e = 0.f, dec = 0.f, amp = 0.f, prev = 0.f, dScale = 1.f;
+        // stickslip
+        bool running = false;
+        float next = 0.f;               // samples to the next tick
+        float period = 0.01f;           // ms, set at each tick for the next
+        float since = 1.f;              // s since the last tick
+        float quiet = 1.f;              // s since the last tick, for events
+        float v = 0.f, slope = 0.f;     // the vline~
+        float noiseAmt = 0.f;
         // the body
-        Mode mode[kModes];
-        float modeGain[kModes];
-        Ring<4096> comb;
-        float combD = 100.f, combFb = 0.4f;
-        OnePole combLp, exLp;
+        PdBp band[kBands];
+        float tapD[kTaps];
+        float tapBuf[kTaps][kTapLen];
+        int tapW = 0;
+        PdHip hip;
+        float idle = 1.f;               // s with nothing left ringing
         Spot spot;
         float az = 0.f, dist = 1.f;
     };
@@ -124,39 +137,38 @@ struct Creak : Engine {
     int nsrc = 2;
     float activity = 0.5f, tension = 0.5f, size = 0.5f, material = 0.5f, damping = 0.5f;
     float gestureTimer = 0.f;
-    float swell = 0.f, swellRate = 0.14f;
     // floor: a walk across the room, board by board
     int walkLeft = 0, walkBoard = 0, walkDir = 1;
     float walkTimer = 0.f;
     float srNow = 48000.f;
+    float lagK = 0.f;
+    float direct = 0.2f, fb = 0.05f;
     bool fresh = true;
-    // the gap to the next gesture: about 1 / rate, less random than a
-    // Poisson process so a door does not stay shut for half a minute
     static float gap(Rng& rng, float rate) { return (0.35f + 1.3f * rng.uni()) / rate; }
     float tunedSize = -1.f, tunedMat = -1.f, tunedDamp = -1.f;
 
     void tune(Context& ctx) {
         const Kind& k = kind();
         float sr = ctx.sr;
-        float fund = k.fund * expmap(size, 1.7f, 0.58f);
-        float dmul = expmap(material, 0.45f, 2.2f) * expmap(damping, 2.4f, 0.3f);
+        // the patch's formants (62.5 is the subharmonic "for a little extra
+        // weight", then the membrane 1 : 2 : 3.16 : 4.48 : 6.32) and its
+        // panel's periods, both as multiples of the fundamental
+        static const float fRatio[kBands] = {0.5f, 1.f, 2.f, 3.16f, 4.48f, 6.32f};
+        static const float fQ[kBands] = {1.f, 1.f, 2.f, 2.f, 3.f, 3.f};
+        static const float tapMs[kTaps] = {4.52f, 5.06f, 6.27f, 8.f, 5.48f, 7.14f, 10.12f, 16.f};
+        float fund = k.fund * expmap(size, 1.6f, 0.62f);
+        float qm = k.qMul * expmap(material, 0.6f, 1.6f);
+        direct = k.direct * expmap(material, 0.35f, 2.8f);
+        // DAMPING: the panel's feedback, the patch's value at the centre
+        fb = clampf(k.fb * 9.f * std::pow(1.f - damping, 3.17f), 0.f, 0.6f);
         for (int s = 0; s < kSrc; s++) {
             Source& o = src[s];
-            // each place a little different
-            float own = 1.f + 0.06f * (float)((s * 7) % 5 - 2);
-            for (int m = 0; m < kModes; m++) {
-                float hz = fund * own * k.ratio[m];
-                float dec = k.decay * dmul / (1.f + 0.25f * m);
-                if (hz > 0.4f * sr) { o.mode[m].set(sr, 100.f, 0.01f, 0.f); o.modeGain[m] = 0.f; continue; }
-                o.mode[m].set(sr, hz, dec, 1.f);
-                // a mode that rings longer takes less from each slip; give some
-                // of it back so steel rings rather than ticks
-                o.modeGain[m] = k.gain[m] * std::pow(dec / 0.1f, 0.7f);
-            }
-            o.combD = clampf(sr / (fund * own), 2.f, 4000.f);
-            o.combFb = clampf(k.comb * (0.7f + 0.6f * material) * (1.2f - 0.6f * damping), 0.f, 0.93f);
-            o.combLp.setFreq(sr, 1500.f + 6000.f * material);
-            o.exLp.setFreq(sr, 1200.f + 9000.f * material);
+            float own = 1.f + 0.06f * (float)((s * 7) % 5 - 2); // each place a little different
+            for (int b = 0; b < kBands; b++) o.band[b].set(sr, fund * own * fRatio[b], fQ[b] * qm);
+            for (int t = 0; t < kTaps; t++)
+                o.tapD[t] = clampf(tapMs[t] * 0.001f * sr * 125.f / (fund * own), 1.f, (float)(kTapLen - 2));
+            o.hip.set(sr, 125.f * fund / 125.f);
+            o.noiseAmt = k.noise;
         }
         tunedSize = size; tunedMat = material; tunedDamp = damping;
     }
@@ -167,10 +179,15 @@ struct Creak : Engine {
         const Kind& k = kind();
         for (int s = 0; s < kSrc; s++) {
             Source& o = src[s];
-            o = Source();
-            for (int m = 0; m < kModes; m++) o.mode[m].reset();
-            o.comb.clear();
-            o.combLp.reset(); o.exLp.reset();
+            o.active = false; o.t = 0.f; o.dur = 1.f; o.peak = 0.f;
+            o.wob = o.wobT = 0.f; o.force = o.lag = 0.f; o.gain = 1.f;
+            o.running = false; o.next = 0.f; o.period = 0.01f; o.since = 1.f; o.quiet = 1.f;
+            o.v = o.slope = 0.f;
+            for (int b = 0; b < kBands; b++) o.band[b].reset();
+            std::memset(o.tapBuf, 0, sizeof(o.tapBuf));
+            o.tapW = 0;
+            o.hip.reset();
+            o.idle = 1.f;
             o.spot.reset();
             // places spread across the field in order, so a walk crosses it
             float u = k.sources > 1 ? (float)s / (k.sources - 1) : 0.5f;
@@ -182,17 +199,15 @@ struct Creak : Engine {
         chirps.clear();
         for (int i = 0; i < kChirps; i++) chirps.v[i].spot.reset();
         gestureTimer = rng.range(0.2f, 1.f);
-        swell = rng.uni();
         walkLeft = 0; walkTimer = 0.f; walkBoard = 0; walkDir = 1;
         tunedSize = -1.f;
         fresh = true;
     }
 
     // start a gesture on a source: attack, hold, release in seconds
-    void gesture(Source& o, float att, float hold, float rel, float peak, float mass = 0.1f, float gain = 1.f) {
+    void gesture(Source& o, float att, float hold, float rel, float peak, float gain = 1.f) {
         o.active = true;
         o.gain = gain;
-        o.lagK = 1.f - std::exp(-1.f / (mass * srNow));
         o.t = 0.f;
         o.att = std::max(0.005f, att);
         o.rel = std::max(0.005f, rel);
@@ -209,13 +224,15 @@ struct Creak : Engine {
         tension = c.p[0]; size = c.p[1]; material = c.p[2]; damping = c.p[3];
         if (std::fabs(size - tunedSize) > 1e-3f || std::fabs(material - tunedMat) > 1e-3f ||
             std::fabs(damping - tunedDamp) > 1e-3f) tune(ctx);
-        nsrc = std::min(k.sources, ctx.cap(k.sources * 2) );
+        nsrc = std::min(k.sources, ctx.cap(k.sources * 2));
         nsrc = std::max(1, std::min<int>(nsrc, kSrc));
-        // how hard the movers are pushed: past 1 the force saturates and
-        // the slips run together into a squeal
-        float push = lerpf(0.62f, 1.25f, tension);
+        // the patch's line~ of 100 ms, per sample: a restarted ramp toward a
+        // target that moves every block is a lag of the same time
+        lagK = 1.f - std::exp(-1.f / (0.1f * ctx.sr));
+        // TENSION: how hard the mover is pushed, the slider's travel past
+        // the patch's threshold of 0.3; at 1 the slips run at 3 ms, a squeal
+        float push = clampf(k.push + (tension - 0.5f) * 0.6f, 0.f, 1.f);
 
-        // gestures
         gestureTimer -= dt;
         switch (variant) {
         case FLOOR: {
@@ -233,9 +250,9 @@ struct Creak : Engine {
                     walkTimer = rng.range(0.5f, 0.65f);
                     walkLeft--;
                     int b = std::min(std::max(walkBoard, 0), nsrc - 1);
-                    if (rng.chance(0.4f + 0.5f * activity))
-                        gesture(src[b], rng.range(0.08f, 0.2f), rng.range(0.1f, 0.3f), rng.range(0.2f, 0.45f),
-                                push * rng.range(0.75f, 1.05f));
+                    if (rng.chance(0.5f + 0.5f * activity))
+                        gesture(src[b], rng.range(0.1f, 0.2f), rng.range(0.15f, 0.3f), rng.range(0.25f, 0.45f),
+                                push * rng.range(0.85f, 1.1f));
                     if (rng.chance(0.6f)) walkBoard += walkDir;
                     if (walkBoard < 0 || walkBoard >= nsrc) walkLeft = 0;
                 }
@@ -243,13 +260,15 @@ struct Creak : Engine {
             break;
         }
         case DOOR:
+            // a door swung and swung back, the hand pushing all the way
             if (gestureTimer <= 0.f) {
-                gestureTimer = gap(rng, expmap(activity, 0.06f, 1.f)) + 0.5f;
                 Source& o = src[rng.below(nsrc)];
                 if (!o.active) {
-                    float d = rng.range(1.f, 3.5f);
-                    // a slow swing creaks low and long, a quick one higher
-                    gesture(o, d * 0.35f, d * 0.3f, d * 0.35f, push * rng.range(0.8f, 1.05f));
+                    float d = rng.range(1.5f, 4.5f);
+                    gesture(o, d * 0.2f, d * 0.6f, d * 0.2f, push * rng.range(0.85f, 1.1f));
+                    gestureTimer = d + gap(rng, expmap(activity, 0.1f, 3.f));
+                } else {
+                    gestureTimer = 0.2f;
                 }
             }
             break;
@@ -257,25 +276,20 @@ struct Creak : Engine {
         case ROPE: {
             // the swell (or the sway) works every place in turn
             float period = variant == HULL ? 7.f : 3.2f;
-            swell += dt / period;
-            if (swell >= 1.f) swell -= 1.f;
             for (int s = 0; s < nsrc; s++) {
                 Source& o = src[s];
                 float before = o.phase;
                 o.phase += dt / period;
                 if (o.phase >= 1.f) o.phase -= 1.f;
-                // a new strain at each cycle's start (and on the first block);
-                // some cycles say nothing
+                // a new strain at each cycle's start; some cycles say nothing
                 if (o.phase < before || fresh) {
-                    float p = variant == HULL ? 0.1f + 0.6f * activity : 0.25f + 0.75f * activity;
-                    o.peak = rng.chance(p) ? push * rng.range(0.6f, 1.05f) : 0.f;
+                    float p = variant == HULL ? 0.15f + 0.6f * activity : 0.25f + 0.75f * activity;
+                    o.peak = rng.chance(p) ? push * rng.range(0.85f, 1.15f) : 0.f;
                 }
                 float w = std::sin(kTwoPi * o.phase);
                 if (variant == ROPE) w = std::fabs(w); // the load peaks at both ends of the swing
                 float shape = std::max(0.f, w);
-                // the strain only tells near the top of the swell
-                o.force = o.peak * shape * shape * shape;
-                o.lagK = 1.f - std::exp(-1.f / (0.1f * ctx.sr));
+                o.force = o.peak * shape * shape;
                 o.active = false;
             }
             fresh = false;
@@ -284,17 +298,17 @@ struct Creak : Engine {
         case BEAM:
         case ICE:
             if (gestureTimer <= 0.f) {
-                gestureTimer = gap(rng, expmap(activity, 0.06f, 1.5f)) + 0.1f;
+                gestureTimer = gap(rng, expmap(activity, 0.15f, 3.f)) + 0.1f;
                 Source& o = src[rng.below(nsrc)];
                 if (!o.active) {
-                    if (rng.chance(0.6f)) {
+                    if (rng.chance(0.5f)) {
                         // a pop: the stress lets go at once, a slip or two
-                        gesture(o, 0.005f, 0.01f, 0.04f, push * rng.range(0.6f, 0.9f), 0.004f, rng.range(0.25f, 0.6f));
-                        o.since = 0.1f;
+                        gesture(o, 0.005f, 0.04f, 0.04f, push * rng.range(0.9f, 1.1f), rng.range(0.4f, 0.8f));
+                        o.lag = o.peak;
                     } else {
                         // a groan: slow loading, slow ratchet
                         float d = rng.range(1.f, 3.f);
-                        gesture(o, d * 0.4f, d * 0.3f, d * 0.3f, push * rng.range(0.55f, 0.85f));
+                        gesture(o, d * 0.4f, d * 0.3f, d * 0.3f, push * rng.range(0.85f, 1.05f));
                     }
                 }
             }
@@ -314,11 +328,12 @@ struct Creak : Engine {
                 else if (o.t < o.dur - o.rel) f = 1.f;
                 else f = std::max(0.f, (o.dur - o.t) / o.rel);
                 f = f * f * (3.f - 2.f * f);
-                o.force = o.peak * f * (1.f + 0.12f * o.wob);
+                o.force = o.peak * f * (1.f + 0.08f * o.wob);
                 if (o.t >= o.dur) { o.active = false; o.force = 0.f; }
             } else if (variant != HULL && variant != ROPE) {
                 o.force = 0.f;
             }
+            o.force = clampf(o.force, 0.f, 1.f); // the slider's range
             o.spot.update(*ctx.space, o.az, o.dist);
         }
     }
@@ -344,61 +359,76 @@ struct Creak : Engine {
 
     void process(Context& ctx, Bus& bus) override {
         Rng& rng = *ctx.rng;
-        const Kind& k = kind();
         float sr = ctx.sr, isr = 1.f / sr;
-        float jitter = k.jitter * (1.3f - 0.8f * material);
-        float pulseMax = k.pulse * (1.4f - 0.8f * material);
+        float msToS = 0.001f * sr;
         for (int s = 0; s < nsrc; s++) {
             Source& o = src[s];
-            if (o.force <= 0.f && o.lag < 1e-3f && o.e <= 0.f && o.prev == 0.f && o.quiet > 4.f * k.decay + 0.3f) {
-                o.quiet += kBlock * isr;
+            if (!o.running && o.force <= 0.f && o.lag < 0.3f && o.v <= 0.f && o.idle > 0.25f) {
+                // nothing moving and the panel rung out
+                o.lag += (1.f - std::pow(1.f - lagK, (float)kBlock)) * (o.force - o.lag);
                 o.since += kBlock * isr;
+                o.quiet += kBlock * isr;
                 continue;
             }
             for (int n = 0; n < kBlock; n++) {
-                o.lag += o.lagK * (o.force - o.lag); // the mover's mass
-                float f = std::min(o.lag, 1.f);
+                o.lag += lagK * (o.force - o.lag);
                 o.since += isr;
                 o.quiet += isr;
-                if (f > 0.3f) {
-                    o.slipTimer -= isr;
-                    if (o.slipTimer <= 0.f) {
-                        float period = (0.003f + 0.06f * (1.f - f)) * k.rate;
-                        o.slipTimer = period * (1.f + jitter * rng.uni());
-                        float norm = std::min(o.since, 0.1f) / 0.1f;
-                        float r = std::sqrt(norm);
-                        o.amp = std::sqrt(r) * o.gain;
-                        o.e = 1.f;
-                        float len = std::max(2.f, r * pulseMax * sr);
-                        o.dec = 1.f / len;
-                        o.dScale = 0.5f * std::min(len, 0.002f * sr);
+                // [> 0.3] -> [change] -> [metro]: on, it bangs at once
+                bool on = o.lag > 0.3f;
+                if (on && !o.running) { o.running = true; o.next = 0.f; }
+                if (!on) o.running = false;
+                if (o.running) {
+                    o.next -= 1.f;
+                    if (o.next <= 0.f) {
+                        float x = std::min(o.lag, 1.f);
+                        float inv = 1.f - x;
+                        // the next period: 3 + 60 (1 - x) ms plus a random
+                        // part up to 6 (1 - x) ms
+                        o.period = 3.f + 60.f * inv + rng.uni() * 6.f * inv;
+                        o.next += o.period * msToS;
+                        // [timer] -> [min 100] -> [/ 100] -> [sqrt]
+                        float n2 = std::sqrt(std::min(o.since * 1000.f, 100.f) / 100.f);
+                        float a = std::sqrt(n2 + 0.1f);
+                        float len = std::max(1.f, n2 * msToS); // n2 ms
+                        o.v = a * o.gain;
+                        o.slope = o.v / len;
                         if (o.quiet > 0.25f) bus.event[n] = 1;
-                        if (variant == ICE && norm > 0.6f && rng.chance(0.35f)) fireChirp(ctx, o, o.amp);
+                        if (variant == ICE && n2 > 0.6f && rng.chance(0.35f)) fireChirp(ctx, o, a * o.gain);
                         o.since = 0.f;
                         o.quiet = 0.f;
                     }
-                } else {
-                    o.slipTimer = 0.f;
                 }
-                // the slip is a lurch of velocity; what radiates is its
-                // change, so the pulse is differentiated (no thump at the
-                // slip rate, no DC)
+                // the vline~, squared
                 float p = 0.f;
-                if (o.e > 0.f) {
-                    p = o.e * o.e * o.amp;
-                    o.e -= o.dec;
-                    if (o.e < 0.f) o.e = 0.f;
+                if (o.v > 0.f) {
+                    p = o.v * o.v;
+                    o.v -= o.slope;
+                    if (o.v < 0.f) o.v = 0.f;
                 }
-                float x = (p - o.prev) * o.dScale;
-                o.prev = p;
-                if (k.noise > 0.f) x = x * (1.f - k.noise) + p * k.noise * rng.bi() * 2.f;
-                x = o.exLp.lp(x);
+                if (o.noiseAmt > 0.f) p = p * (1.f - o.noiseAmt) + p * o.noiseAmt * 2.f * rng.bi();
+                // the wood: formants and 0.2 direct
+                float w = p * direct;
+                for (int b = 0; b < kBands; b++) w += o.band[b].step(p);
+                // the square panel: dfbef delays in parallel, then hip~ 125
                 float y = 0.f;
-                for (int m = 0; m < kModes; m++) y += o.mode[m].step(x) * o.modeGain[m];
-                float cb = o.combLp.lp(o.comb.read(o.combD));
-                o.comb.push(x + y * 0.3f + cb * o.combFb);
-                // the first slip after a rest is the loudest; round it off
-                o.spot.put(softLimit((x * k.direct + y + cb * 0.6f) * 2.f, k.ceiling), bus, n);
+                int wi = o.tapW;
+                for (int t = 0; t < kTaps; t++) {
+                    float d = o.tapD[t];
+                    int i = (int)d;
+                    float f = d - (float)i;
+                    const float* buf = o.tapBuf[t];
+                    float a0 = buf[(wi - i) & (kTapLen - 1)];
+                    float a1 = buf[(wi - i - 1) & (kTapLen - 1)];
+                    float r = a0 + (a1 - a0) * f;
+                    o.tapBuf[t][wi] = w + fb * r;
+                    y += r;
+                }
+                o.tapW = (wi + 1) & (kTapLen - 1);
+                y = o.hip.step(y) * 0.2f;
+                if (std::fabs(y) > 1e-5f || p > 0.f) o.idle = 0.f;
+                else o.idle += isr;
+                o.spot.put(y * 8.f, bus, n);
             }
         }
         for (int i = 0; i < chirps.size(); i++) {
@@ -414,7 +444,7 @@ struct Creak : Engine {
                 c.ph += c.f * isr;
                 c.ph -= (float)(int)c.ph;
                 c.f = std::max(c.fEnd, c.f * c.fk);
-                c.spot.put(std::sin(kTwoPi * c.ph) * c.e * c.amp * 0.5f, bus, n);
+                c.spot.put(std::sin(kTwoPi * c.ph) * c.e * c.amp * 0.3f, bus, n);
             }
             if (c.att <= 0.f && c.e < 1e-4f) c.on = false;
         }
