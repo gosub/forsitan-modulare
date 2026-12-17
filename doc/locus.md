@@ -618,3 +618,8 @@ so it takes yours without a second room under it.
   of one core at 48 kHz, Normal quality, AMOUNT at 80%
   (`test/locus_probe cpu`).
 - The design and the sources of each engine are in `doc/design/locus.md`.
+- The panel's background is "Robur III", an oak branch with a gall, a
+  woodcut from Carolus Clusius, *Rariorum alioquot stirpium per Hispanias
+  observatarum historia* (Antwerp, Plantin, 1576), p. 22, in the public
+  domain; the scan is the Biodiversity Heritage Library's, via Wikimedia
+  Commons, traced by `tools/panels/gen_locus_plate.py`.
