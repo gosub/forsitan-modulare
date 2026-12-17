@@ -38,16 +38,102 @@
 
 #include "engine.hpp"
 #include "gens.hpp"
-#include "rain.hpp"
 
 namespace locus {
+
+// Pd's lop~, hip~ and bp~ and two of Farnell's rain generators (Designing
+// Sound ch. 38: cpulse, drops), as first ported for Rain. Rain now builds
+// its drops otherwise; the shore keeps these.
+struct PdRain {
+    // lop~: y += k (x - y), k = 2 pi f / sr clipped to 0..1
+    struct PdLop {
+        float y = 0.f, k = 0.f;
+        void set(float sr, float hz) { k = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += k * (x - y); return y; }
+        void reset() { y = 0.f; }
+    };
+    // hip~ (Pd 0.44 on): a one-pole/one-zero highpass, coef = 1 - 2 pi f / sr,
+    // scaled so that the gain at Nyquist is one. Above sr / 2 pi the coefficient
+    // clips to zero and it is half the first difference (hip~ 9000 at 48 kHz).
+    struct PdHip {
+        float last = 0.f, coef = 0.f, norm = 1.f;
+        void set(float sr, float hz) {
+            coef = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + coef);
+        }
+        float step(float x) {
+            if (coef >= 1.f) return x;
+            float n = x + coef * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
+        void reset() { last = 0.f; }
+    };
+    // bp~: pole radius 1 - w/q, Pd's truncated-series cosine (zero above a
+    // quarter of the sample rate) and Pd's gain.
+    struct PdBp {
+        float c1 = 0.f, c2 = 0.f, g = 0.f, y1 = 0.f, y2 = 0.f;
+        static float qcos(float f) {
+            if (f < -0.5f * kPi || f > 0.5f * kPi) return 0.f;
+            float g = f * f;
+            return ((g * g * g * (-1.f / 720.f) + g * g * (1.f / 24.f)) - g * 0.5f) + 1.f;
+        }
+        void set(float sr, float hz, float q) {
+            if (hz < 0.001f) hz = 10.f;
+            float w = hz * kTwoPi / sr;
+            float o = q < 0.001f ? 1.f : std::min(1.f, w / q);
+            float r = 1.f - o;
+            c1 = 2.f * qcos(w) * r;
+            c2 = -r * r;
+            g = 2.f * o * (o + r * w);
+        }
+        float step(float x) {
+            float y = g * x + c1 * y1 + c2 * y2;
+            y2 = y1; y1 = y;
+            return y;
+        }
+        void reset() { y1 = y2 = 0.f; }
+    };
+    // cpulse: vline~ 1 -> 0 over w ms, x = v - 0.5, (1 - 4 x^2) sqrt(w + 0.1)
+    struct CPulse {
+        float v = 0.f, dec = 0.f, amp = 0.f;
+        void fire(float sr, float wms) {
+            v = 1.f;
+            dec = 1000.f / std::max(1.f, wms * sr);
+            amp = std::sqrt(wms + 0.1f);
+        }
+        bool live() const { return v > 0.f; }
+        float step() {
+            if (v <= 0.f) return 0.f;
+            float x = v - 0.5f;
+            float y = (1.f - 4.f * x * x) * amp;
+            v -= dec;
+            return y;
+        }
+    };
+
+    // drops f q t a: noise~ -> bp~ f q -> clip~ 0 1 -> what passes t, shifted
+    // to zero -> ^4 -> x a
+    struct Drops {
+        PdBp bp;
+        float th = 0.16f, a = 3.f;
+        void init(float sr, float f, float q) { bp.set(sr, f, q); bp.reset(); }
+        float step(Rng& rng) {
+            float x = clampf(bp.step(rng.bi()), 0.f, 1.f);
+            x = std::max(x, th) - th;
+            x *= x;
+            return x * x * a;
+        }
+    };
+};
 
 // Farnell's running-water source and bubble (Designing Sound ch. 35-36:
 // waterflow, fig. 36.6, and the bubble factory's bubble, fig. 35.12), as
 // first ported for Water. Water now uses van den Doel's bubble model; the
 // rocks' drainage and the foam's pops keep these.
 struct PdWater {
-    typedef Rain::PdLop PdLop;
+    typedef PdRain::PdLop PdLop;
 
     // bilexp: random 8192, the sign from its top bit, the magnitude
     // exp(9 m) / 23000 for m the rest over 4096
@@ -161,9 +247,9 @@ struct Surf : Engine {
         Svf bwL, bwR;
         Mode pebL[4], pebR[4];
         PdWater::Flow flowL, flowR;
-        Rain::Drops foamL, foamR, sandL, sandR;
-        Rain::PdHip fhpL, fhpR, khL, khR;
-        Rain::CPulse knL, knR;
+        PdRain::Drops foamL, foamR, sandL, sandR;
+        PdRain::PdHip fhpL, fhpR, khL, khR;
+        PdRain::CPulse knL, knR;
         float dripT = 0.f;
         int rrL = 0, rrR = 0;
         // block envelopes, ramped: approach, crash, foam, backwash
@@ -216,7 +302,7 @@ struct Surf : Engine {
         w.ap1.reset(); w.ap2.reset(); w.aph.reset(); w.body1.reset(); w.body2.reset();
         w.crash.reset(); w.thump.reset(); w.kick = Parabola();
         w.fhpL.reset(); w.fhpR.reset(); w.flpL.reset(); w.flpR.reset();
-        w.khL.reset(); w.khR.reset(); w.knL = Rain::CPulse(); w.knR = Rain::CPulse();
+        w.khL.reset(); w.khR.reset(); w.knL = PdRain::CPulse(); w.knR = PdRain::CPulse();
         w.bwL.reset(); w.bwR.reset();
         for (int k = 0; k < 4; k++) { w.pebL[k].reset(); w.pebR[k].reset(); }
         for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k] = 0.f; }
@@ -340,7 +426,7 @@ struct Surf : Engine {
     }
 
     // each stone knock rings at its own pitch: the oldest mode is retuned
-    static void knock(float sr, Rng& rng, Mode& m, Rain::CPulse& p) {
+    static void knock(float sr, Rng& rng, Mode& m, PdRain::CPulse& p) {
         m.reset();
         m.set(sr, expmap(rng.uni(), 1500.f, 8000.f), rng.range(0.002f, 0.008f), 1.f);
         // cpraingen's width: random(12) / 100 + base ms
