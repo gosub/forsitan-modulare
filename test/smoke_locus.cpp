@@ -93,16 +93,16 @@ static void testCv() {
     Locus m; long fr = 0;
     m.onSampleRateChange({SR, 1.f / SR});
     patchOutputs(m);
-    m.params[Locus::ENGINE_PARAM].setValue(0.f); // rain
+    m.params[Locus::ENGINE_PARAM].setValue(1.f); // water: its level follows AMOUNT steadily
     m.params[Locus::AMOUNT_PARAM].setValue(0.05f);
     run(m, fr, 0.5f);
     Stats quiet;
-    run(m, fr, 3.f, &quiet);
+    run(m, fr, 6.f, &quiet);
     connect(m, Locus::AMOUNT_INPUT, 10.f);
     m.params[Locus::AMOUNT_ATT_PARAM].setValue(1.f);
     run(m, fr, 0.5f);
     Stats loud;
-    run(m, fr, 3.f, &loud);
+    run(m, fr, 6.f, &loud);
     report("locus", "cv_amount_louder", loud.rms() / std::max(1e-6, quiet.rms()), loud.rms() > 1.5 * quiet.rms());
     // the attenuverter at zero ignores the jack
     m.params[Locus::AMOUNT_ATT_PARAM].setValue(0.f);
