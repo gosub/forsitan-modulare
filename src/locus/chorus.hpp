@@ -1,23 +1,47 @@
-// locus - Chorus, insect populations after Farnell chapter 50.
+// locus - Chorus, insect populations: Farnell's insect patches, one per
+// animal, with the population on top.
 //
-// Each individual is a call cycle (a phase) driving a call:
-//   field cricket  the book's first model, everything from one phasor: a
-//                  0.7 s cycle, a 0.12 s chirp under a parabolic hump, seven
-//                  cos^2 pulses inside it, a 4.5 kHz carrier with its second
-//                  harmonic at a third; the carrier sags 10% over the chirp
-//                  and the pulses grow, as the book's analysis measures
-//   tree cricket   the same machinery as a long trill: seconds of pulses
-//                  at a lower, purer carrier, then a pause
-//   grasshopper    noise through a high band in short pulses, phrases of a
-//                  second or two
-//   cicada         the book's model: noise cut hard below 5 kHz, two bands at
-//                  5.5 and 7.5 kHz (Q 40) ring-modulated at 500 Hz, shaped by
-//                  the call pulse 1 / (1 + (W cos 2 pi F t)^2), the call type
-//                  (F, W) changing now and then
-// Sync couples the call phases (Kuramoto, through the mean field): from
-// every animal on its own clock to the whole field chirping as one.
-// Temperature moves call rate and pitch together (Dolbear's law: crickets
-// chirp faster when warm).
+// Each animal is a port of the signal flow of one of Andy Farnell's Pure
+// Data patches for Designing Sound (MIT Press 2010, chapter 50 and the
+// insects collection that comes with it); the patch named is the one each
+// part follows. Pd's own objects are reproduced where the sound depends on
+// them: lop~ and hip~ with Pd's coefficient laws (a lop~ above about 7.6 kHz
+// at 48 kHz passes everything, as in Pd), bp~ as PdBp, cos~/osc~ as a
+// 2048-point table read with interpolation.
+//   field cricket  cricket1.pd, the book's figure 50.7: one phasor at 1.43 Hz
+//                  is everything. min(p, 0.1714) * 5.84 wrapped, made into a
+//                  parabolic hump 1 - 4 (x - 0.5)^2 (the chirp, 0.12 s of
+//                  0.7); cos^2 of 40.6 p (the clicks); cos 3147 p plus 0.3
+//                  of its double (the 4.5 kHz carrier and its second
+//                  harmonic); out = hump * clicks * carrier * 0.1
+//   tree cricket   "cricket japanese" from insectsall.pd: an osc~ at
+//                  3 kHz frequency-modulated by 300 Hz at 120 Hz, under
+//                  ((1 + cos 3.6 Hz) / 2)^4, switched by a random gate (the
+//                  sign of noise through two lop~ 0.1), * 0.05
+//   grasshopper    "rattler" from insectsall.pd: noise through bp~ 7000 Q13,
+//                  pulsed by 1 / (1 + (6 cos 10 Hz)^2) plus a tenth of the
+//                  unpulsed band, through bp~ 6000 Q16, gated by
+//                  clip(3 cos 0.5 Hz, 0, 1), * 0.2
+//   cicada         cicada3.pd, the book's figure 50.10: noise through two
+//                  hip~ 5000 (and two lop~ 8000, which pass everything at
+//                  this rate), bp~ 7500 and 5500 Q40 summed, ring-modulated
+//                  by osc~ 500, pulsed by 1 / (1 + (W cos F)^2), hip~ 4000,
+//                  * 0.7; the call type (F, W) is drawn every 5 s from the
+//                  patch's three: (30, 3), (8, 6), (0.5, 128)
+// The knobs map onto the patches' own numbers: Temp scales the call rates
+// (1.43 Hz, 3.6 Hz, 10 and 0.5 Hz, F) as crickets chirp faster when warm
+// (Dolbear's law) and drifts pitch half a percent a degree; Pitch scales the
+// carriers and the filter centres; Pulse the click count (40.6), the
+// envelope power (4), the pulse sharpness (6) or W.
+//
+// What is ours, the population: each animal's call cycle is the patch's
+// slowest oscillator, coupled to the others' (Kuramoto, through the mean
+// field: Sync takes the field from every animal on its own clock to one);
+// each rests now and then and comes back (a fade of 20 ms in and out); each
+// has its own small spread of rate and pitch and its place. One deviation in
+// the field cricket: the carrier runs on its own phase at 3147 * 1.43 Hz
+// instead of riding the call phasor, so Temp and the coupling move the
+// chirp rate without dragging the 4.5 kHz carrier along with it.
 #pragma once
 
 #include "engine.hpp"
@@ -39,84 +63,130 @@ struct Chorus : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {2.81f, 1.43f, 0.555f, 2.58f};
+        static const float t[4] = {5.0f, 6.85f, 18.5f, 11.9f};
         return t[variant];
     }
     enum { FIELD, TREE, GRASS, CICADA };
 
+    // Pd's lop~: k = 2 pi f / sr, clipped to 0..1
+    struct Lop {
+        float y = 0.f, k = 0.f;
+        void set(float sr, float hz) { k = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += k * (x - y); return y; }
+        void reset() { y = 0.f; }
+    };
+    // Pd's hip~ (0.44 on): coef = 1 - 2 pi f / sr, output scaled by (1 + coef) / 2
+    struct Hip {
+        float last = 0.f, coef = 0.f, norm = 1.f;
+        void set(float sr, float hz) { coef = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f); norm = 0.5f * (1.f + coef); }
+        float step(float x) { float n = x + coef * last; float y = norm * (n - last); last = n; return y; }
+        void reset() { last = 0.f; }
+    };
+    // cos(2 pi x), Pd's way: a table read with linear interpolation
+    enum { kCos = 2048 };
+    static const float* cosTable() {
+        static float t[kCos + 1];
+        static bool done = false;
+        if (!done) {
+            for (int i = 0; i <= kCos; i++) t[i] = std::cos(kTwoPi * i / kCos);
+            done = true;
+        }
+        return t;
+    }
+    static float cosT(const float* t, float x) {
+        x -= std::floor(x);
+        float f = x * kCos;
+        int i = (int)f;
+        f -= (float)i;
+        i &= kCos - 1;
+        return t[i] + (t[i + 1] - t[i]) * f;
+    }
+
     enum { kMax = 24 };
     struct Animal {
-        float theta = 0.f;      // call cycle phase, 0..1
-        float omega = 1.f;      // own rate, cycles per second
-        float carrier = 0.f;    // carrier phase
+        float theta = 0.f;      // the call oscillator's phase, 0..1
+        float omega = 1.f;      // own rate, relative
+        float car = 0.f, vib = 0.f, ring = 0.f, slow = 0.f;
         float pitchMul = 1.f;
-        float twin = 0.f, twinMul = 1.f;
         float az = 0.f, dist = 1.f, level = 1.f;
-        float call = 0.f;       // cicada call phase
-        float callF = 2.f, callW = 67.f, callTimer = 0.f;
         bool resting = false;
         float restTimer = 0.f;
-        // cicada / grasshopper noise path
-        OnePole h1, h2, l1, l2;
+        float fade = 0.f;       // 0..1, the rest fade
+        // the tree cricket's random gate: noise, two lop~ 0.1, its sign
+        Lop g1, g2;
+        bool gate = false;
+        // the cicada's call type and its metro
+        float callF = 30.f, callW = 3.f, callTimer = 0.f;
+        Hip h1, h2, h3;
         PdBp b1, b2;
-        float am = 0.f;
         Spot spot;
     };
     Animal an[kMax];
+    const float* cs = cosTable();
     int count = 4;
     int variant = FIELD;
     float temp = 0.5f, sync = 0.3f, pitch = 0.5f, shape = 0.5f;
     float rateMul = 1.f, pitchMulT = 1.f, kuramoto = 0.f;
     float meanC = 0.f, meanS = 0.f;
+    float sr = 48000.f;
+    bool callEvent = false;
 
-    // the call cycle's own rate at 25 C, cycles per second
+    // the call oscillator's rate at 25 C: the patch's slowest
     float baseRate() const {
         switch (variant) {
-        case FIELD: return 1.43f;
-        case TREE: return 0.16f;   // a trill of a few seconds, then a pause
-        case GRASS: return 0.35f;
-        default: return 0.2f;
+        case FIELD: return 1.43f;   // cricket1: phasor~ 1.43
+        case TREE: return 3.6f;     // japanese: osc~ 3.6
+        case GRASS: return 10.f;    // rattler: osc~ 10
+        default: return 1.f;        // cicada3: F, scaled per animal
         }
     }
-    float baseCarrier() const {
-        switch (variant) {
-        case FIELD: return 4500.f;
-        case TREE: return 2800.f;
-        case GRASS: return 7000.f;
-        default: return 1.f;
+
+    void setFilters(Animal& a) {
+        float m = a.pitchMul * pitchMulT;
+        if (variant == GRASS) {
+            a.b1.set(sr, 7000.f * m, 13.f);
+            a.b2.set(sr, 6000.f * m, 16.f);
+        } else if (variant == CICADA) {
+            a.b1.set(sr, 7500.f * m, 40.f);
+            a.b2.set(sr, 5500.f * m, 40.f);
         }
     }
 
     void reset(Context& ctx, int var) override {
         variant = var;
-        float sr = ctx.sr;
+        sr = ctx.sr;
         Rng& rng = *ctx.rng;
         for (int i = 0; i < kMax; i++) {
             Animal& a = an[i];
             a.theta = rng.uni();
-            a.omega = rng.range(0.88f, 1.12f);
-            a.carrier = rng.uni();
-            a.pitchMul = rng.range(0.94f, 1.06f);
-            a.twinMul = rng.range(1.02f, 1.05f); // the second wing, a touch higher
-            a.twin = rng.uni();
+            a.omega = rng.range(0.9f, 1.1f);
+            a.car = a.vib = a.ring = 0.f;
+            a.slow = rng.uni();
+            a.pitchMul = rng.range(0.95f, 1.05f);
             a.az = rng.bi();
             a.dist = rng.range(0.5f, 2.f);
             a.level = rng.range(0.5f, 1.f);
-            a.call = rng.uni();
-            a.callTimer = rng.range(0.f, 5.f);
-            a.callF = 2.f; a.callW = 67.f;
             a.resting = false;
             a.restTimer = rng.expo(40.f);
-            a.h1.setFreq(sr, 5000.f); a.h2.setFreq(sr, 5000.f);
-            a.l1.setFreq(sr, 8000.f); a.l2.setFreq(sr, 8000.f);
-            a.h1.reset(); a.h2.reset(); a.l1.reset(); a.l2.reset();
-            float m = rng.range(0.95f, 1.05f);
-            a.b1.set(sr, (var == GRASS ? 6500.f : 5500.f) * m, var == GRASS ? 4.f : 40.f);
-            a.b2.set(sr, (var == GRASS ? 9000.f : 7500.f) * m, var == GRASS ? 4.f : 40.f);
+            a.fade = 0.f;
+            a.g1.reset(); a.g2.reset();
+            a.g1.set(sr / kBlock, 0.1f); a.g2.set(sr / kBlock, 0.1f);
+            // the gate starts open for the first, at random for the rest
+            float g0 = (i == 0 || rng.chance(0.5f)) ? 1.f : -1.f;
+            a.g1.y = a.g2.y = g0 * 0.01f;
+            a.gate = g0 > 0.f;
+            a.callTimer = rng.range(0.f, 5.f);
+            int k = rng.below(3);
+            static const float F[3] = {30.f, 8.f, 0.5f}, W[3] = {3.f, 6.f, 128.f};
+            a.callF = F[k]; a.callW = W[k];
+            a.h1.reset(); a.h2.reset(); a.h3.reset();
+            a.h1.set(sr, 5000.f); a.h2.set(sr, 5000.f); a.h3.set(sr, 4000.f);
             a.b1.reset(); a.b2.reset();
-            a.am = rng.uni();
             a.spot.reset();
         }
+        callEvent = false;
+        pitchMulT = 1.f;
+        for (int i = 0; i < kMax; i++) setFilters(an[i]);
     }
 
     void control(Context& ctx, const Controls& c) override {
@@ -124,17 +194,22 @@ struct Chorus : Engine {
         count = std::min(cap, 1 + (int)(c.amount * c.amount * (kMax - 1) + 0.5f));
         temp = c.p[0];
         sync = c.p[1];
-        pitch = c.p[2];
+        float newPitch = c.p[2];
         shape = c.p[3];
-        // temperature 10..35 C; the call rate scales as (T - 5) / 20, so 1 at
-        // 25 C, a quarter at 10 C; pitch drifts up half a percent a degree
-        float tC = 10.f + 25.f * temp;
+        // temperature 10..40 C, 25 C (the patches' own rates) at the centre;
+        // the call rate scales as (T - 5) / 20, so a quarter at 10 C; pitch
+        // drifts up half a percent a degree
+        float tC = 10.f + 30.f * temp;
         rateMul = (tC - 5.f) / 20.f;
-        pitchMulT = (1.f + 0.005f * (tC - 25.f)) * expmap(pitch, 0.7f, 1.4f);
+        float pm = (1.f + 0.005f * (tC - 25.f)) * expmap(newPitch, 0.7f, 1.4f);
+        bool retune = std::fabs(pm - pitchMulT) > 1e-5f;
+        pitchMulT = pm;
+        pitch = newPitch;
         // coupling strength, past the critical value at the top
         kuramoto = sync * sync * 4.f;
         Space& sp = *ctx.space;
         float dt = kBlock / ctx.sr;
+        Rng& rng = *ctx.rng;
         // the mean field of the call phases
         float sc = 0.f, ss = 0.f;
         int awake = 0;
@@ -148,86 +223,150 @@ struct Chorus : Engine {
         for (int i = 0; i < count; i++) {
             Animal& a = an[i];
             a.spot.update(sp, a.az, a.dist);
+            if (retune) setFilters(a);
             // some rest now and then and come back; nobody calls forever
             a.restTimer -= dt;
             if (a.restTimer <= 0.f) {
                 a.resting = !a.resting;
-                a.restTimer = a.resting ? ctx.rng->expo(6.f) : ctx.rng->expo(40.f);
+                a.restTimer = a.resting ? rng.expo(6.f) : rng.expo(40.f);
+            }
+            if (variant == TREE) {
+                // the patch's gate: clip(1e9 * lop(lop(noise))), its sign
+                float g = a.g2.step(a.g1.step(rng.bi()));
+                a.gate = g > 0.f;
             }
             if (variant == CICADA) {
+                // metro 5000 -> random 3 -> the three call types
                 a.callTimer -= dt;
                 if (a.callTimer <= 0.f) {
-                    // the book's three calls: (F, W)
-                    static const float F[3] = {0.5f, 8.f, 30.f}, W[3] = {128.f, 6.f, 3.f};
-                    int k = ctx.rng->below(3);
+                    static const float F[3] = {30.f, 8.f, 0.5f}, W[3] = {3.f, 6.f, 128.f};
+                    int k = rng.below(3);
                     a.callF = F[k]; a.callW = W[k];
-                    a.callTimer = ctx.rng->range(3.f, 7.f);
+                    a.callTimer += 5.f;
+                    if (!a.resting) callEvent = true;
                 }
             }
         }
     }
 
     void process(Context& ctx, Bus& bus) override {
-        float sr = ctx.sr;
         Rng& rng = *ctx.rng;
+        const float* t = cs;
+        if (callEvent) { bus.event[0] = 1; callEvent = false; }
         float base = baseRate() * rateMul;
-        float carrier = baseCarrier() * pitchMulT;
-        // pulse shape: the cos^2 pulses sharpen toward cos^12
-        float sharp = 1.f + 5.f * shape;
-        // how much of each cycle is the call
-        float duty = variant == FIELD ? 0.1714f : (variant == TREE ? 0.7f : (variant == GRASS ? 0.45f : 1.f));
-        // pulses per call: the field cricket's seven; the others trill at a
-        // pulse rate (45 and 25 a second at 25 C) for the length of the call
-        float pulses = 7.f;
-        if (variant == TREE) pulses = 45.f * rateMul * duty / std::max(1e-3f, base);
-        if (variant == GRASS) pulses = 25.f * rateMul * duty / std::max(1e-3f, base);
-
-        for (int i = 0; i < count; i++) {
+        float isr = 1.f / sr;
+        // fade for rests and gates in the continuous calls: 20 ms
+        float fk = 1.f - std::exp(-1.f / ((variant == TREE ? 0.002f : 0.02f) * sr));
+        // Pulse: the patches' own shape numbers, the patch's value at 0.5
+        float clicks = 40.6f * std::pow(2.f, shape - 0.5f);
+        int power = 2 + (int)(shape * 4.f + 0.5f);       // 4 at the centre
+        float sharp = 6.f * std::pow(2.f, 2.f * shape - 1.f);
+        float wMul = std::pow(2.f, 2.f * shape - 1.f);
+        for (int i = 0; i < kMax; i++) {
             Animal& a = an[i];
-            if (a.resting && a.theta < 0.02f) continue; // finishes its call, then rests
-            float w = base * a.omega;
+            bool present = i < count;
+            if (variant == FIELD) {
+                if ((a.resting || !present) && a.theta < 0.02f) continue; // finishes its chirp, then rests
+            } else {
+                bool on = present && !a.resting && (variant != TREE || a.gate);
+                if (!on && a.fade == 0.f) {
+                    // silent: the call oscillator runs on for the coupling
+                    if (present) {
+                        float r = variant == CICADA ? a.callF * rateMul : base;
+                        a.theta += r * a.omega * kBlock * isr;
+                        a.theta -= (float)(int)a.theta;
+                    }
+                    continue;
+                }
+            }
+            float rate = variant == CICADA ? a.callF * rateMul : base;
+            float w = rate * a.omega;
             // Kuramoto, through the mean field: dtheta = w + K R sin(psi - theta)
             float th = kTwoPi * a.theta;
-            float pull = kuramoto * base * (meanS * std::cos(th) - meanC * std::sin(th));
-            float inc = (w + pull) / sr;
-            float cf = carrier * a.pitchMul;
-            for (int n = 0; n < kBlock; n++) {
-                a.theta += std::max(0.f, inc);
-                if (a.theta >= 1.f) {
-                    a.theta -= 1.f;
-                    if (!a.resting) bus.event[n] = 1;
-                }
-                float y = 0.f;
-                if (variant == CICADA) {
-                    float noise = rng.bi();
-                    float x = a.h2.hp(a.h1.hp(noise));
-                    x = a.l2.lp(a.l1.lp(x));
-                    a.am += 500.f / sr; a.am -= (float)(int)a.am;
-                    float bands = (a.b1.step(x) + a.b2.step(x)) * std::cos(kTwoPi * a.am);
-                    a.call += a.callF * rateMul / sr; a.call -= (float)(int)a.call;
-                    float cw = std::cos(kTwoPi * a.call) * a.callW;
-                    y = bands / (1.f + cw * cw) * 6.f;
-                    if (a.resting) y = 0.f;
-                } else if (a.theta < duty && !a.resting) {
-                    float r = a.theta / duty;          // 0..1 through the call
-                    float env = 1.f - 4.f * (r - 0.5f) * (r - 0.5f);
-                    float c = std::cos(kPi * r * pulses);
-                    float p = std::pow(c * c, sharp);
-                    float grow = 0.5f + 0.5f * r;      // later pulses louder
-                    if (variant == GRASS) {
-                        float x = a.b1.step(rng.bi()) + 0.5f * a.b2.step(rng.bi());
-                        y = x * env * p * 1.5f;
-                    } else {
-                        float sag = 1.f - 0.1f * r;    // the carrier drops 10% over the chirp
-                        a.carrier += cf * sag / sr; a.carrier -= (float)(int)a.carrier;
-                        a.twin += cf * sag * a.twinMul / sr; a.twin -= (float)(int)a.twin;
-                        float car = std::cos(kTwoPi * a.carrier) + 0.3f * std::cos(2.f * kTwoPi * a.carrier);
-                        if (variant == FIELD) car = 0.7f * car + 0.4f * std::cos(kTwoPi * a.twin);
-                        else car = std::cos(kTwoPi * a.carrier); // the tree cricket's purer tone
-                        y = car * env * p * grow * 0.35f;
+            float pull = kuramoto * rate * (meanS * std::cos(th) - meanC * std::sin(th));
+            float inc = std::max(0.f, w + pull) * isr;
+            float pm = a.pitchMul * pitchMulT;
+            float lv = a.level;
+            switch (variant) {
+            case FIELD: {
+                float carInc = 3147.f * 1.43f * pm * isr;
+                for (int n = 0; n < kBlock; n++) {
+                    a.theta += inc;
+                    if (a.theta >= 1.f) {
+                        a.theta -= 1.f;
+                        if (!a.resting && present) bus.event[n] = 1;
                     }
+                    a.car += carInc; a.car -= (float)(int)a.car;
+                    float p = a.theta;
+                    float x = std::min(p, 0.1714f) * 5.84f;
+                    x -= (float)(int)x;                             // wrap~
+                    x -= 0.5f;
+                    float hump = x * x * -4.f + 1.f;
+                    float k = cosT(t, clicks * p);
+                    float c = cosT(t, a.car);
+                    float car = c + 0.3f * (2.f * c * c - 1.f);     // cos + 0.3 cos(2x)
+                    a.spot.put(hump * k * k * car * 0.1f * lv, bus, n);
                 }
-                a.spot.put(y * a.level, bus, n);
+                break;
+            }
+            case TREE: {
+                bool on = present && !a.resting && a.gate;
+                float vibInc = 120.f * isr;
+                for (int n = 0; n < kBlock; n++) {
+                    a.theta += inc;
+                    if (a.theta >= 1.f) a.theta -= 1.f;
+                    float target = on ? 1.f : 0.f;
+                    if (on && a.fade == 0.f) bus.event[n] = 1;
+                    a.fade += fk * (target - a.fade);
+                    if (!on && a.fade < 1e-4f) a.fade = 0.f;
+                    a.vib += vibInc; a.vib -= (float)(int)a.vib;
+                    float f = (3000.f + 300.f * cosT(t, a.vib)) * pm;
+                    a.car += f * isr; a.car -= (float)(int)a.car;
+                    float e = (1.f + cosT(t, a.theta)) * 0.5f;
+                    float am = e;
+                    for (int k = 1; k < power; k++) am *= e;
+                    a.spot.put(cosT(t, a.car) * am * 0.05f * a.fade * lv, bus, n);
+                }
+                break;
+            }
+            case GRASS: {
+                bool on = present && !a.resting;
+                float slowInc = 0.5f * rateMul * a.omega * isr;
+                for (int n = 0; n < kBlock; n++) {
+                    a.theta += inc;
+                    if (a.theta >= 1.f) a.theta -= 1.f;
+                    a.slow += slowInc;
+                    if (a.slow >= 1.f) { a.slow -= 1.f; if (on) bus.event[n] = 1; }
+                    a.fade += fk * ((on ? 1.f : 0.f) - a.fade);
+                    if (!on && a.fade < 1e-4f) a.fade = 0.f;
+                    float c = sharp * cosT(t, a.theta);
+                    float pulse = 1.f / (1.f + c * c);
+                    float band = a.b1.step(rng.bi());
+                    float y = a.b2.step(band * pulse + 0.1f * band);
+                    float g = clampf(3.f * cosT(t, a.slow), 0.f, 1.f);
+                    a.spot.put(y * g * 0.2f * a.fade * lv, bus, n);
+                }
+                break;
+            }
+            default: {
+                bool on = present && !a.resting;
+                float ringInc = 500.f * pm * isr;
+                float W = a.callW * wMul;
+                for (int n = 0; n < kBlock; n++) {
+                    a.theta += inc;
+                    if (a.theta >= 1.f) a.theta -= 1.f;
+                    if (on && a.fade == 0.f) bus.event[n] = 1;
+                    a.fade += fk * ((on ? 1.f : 0.f) - a.fade);
+                    if (!on && a.fade < 1e-4f) a.fade = 0.f;
+                    float x = a.h2.step(a.h1.step(rng.bi()));      // lop~ 8000 x2: unity here
+                    float bands = (a.b1.step(x) + a.b2.step(x)) * cosT(t, a.ring);
+                    a.ring += ringInc; a.ring -= (float)(int)a.ring;
+                    float c = W * cosT(t, a.theta);
+                    float y = a.h3.step(bands / (1.f + c * c));
+                    a.spot.put(y * 0.7f * a.fade * lv, bus, n);
+                }
+                break;
+            }
             }
         }
     }
