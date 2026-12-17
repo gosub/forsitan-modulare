@@ -1,10 +1,11 @@
 # locus - design doc
 
 Status: design v0.2, 2026-12-14. Phases 0 and 1 built that day, phases 2
-to 4 (all twenty engines) on 2026-12-16, on branch `locus`; audition
-pending. `doc/locus.md` is the manual; where the build departs from this
-doc, the section "As built" at the end says how. Translated and revised
-from the user's Italian draft ("Genius Loci", same date).
+to 4 (all twenty engines) on 2026-12-16, on branch `locus`; every engine
+rebuilt on 2026-12-17 as a port of Farnell's patches (see "As built");
+audition pending. `doc/locus.md` is the manual; where the build departs
+from this doc, the section "As built" at the end says how. Translated and
+revised from the user's Italian draft ("Genius Loci", same date).
 
 locus generates environmental sound procedurally: a field recording in a
 box, with no samples and no loops. One module, a selectable engine, two
@@ -73,8 +74,11 @@ from the corresponding practical; SDT (`src/sdt/` on the tag is GPL-3 and
 may be borrowed piecemeal), van den Doel, Selfridge, Reiss, Baldan and the
 rest are consulted for ideas on a specific part, not followed as a whole.
 
-The book's Pd patches are not copied; the models are reimplemented in C++
-from the text and diagrams.
+The engines were first written from the book's text and diagrams, and
+drifted from what the book plays. They are now ports of the book's Pd
+patches: the signal flow and the constants re-implemented in C++, checked
+against the patches rendered headless (see "As built"). The patches carry
+no licence, so they are not in the repo and none of their code is copied.
 
 ## The module's interface
 
@@ -250,7 +254,8 @@ first development cycle.
 
 One song model serves every species: a species is a set of phrases, and each
 phrase is a frequency envelope plus an amplitude envelope on a sinusoid, with
-optional partials or noise. Species are data, not code.
+optional partials or noise. Species are data, not code. (As built, the
+envelopes drive Farnell's syrinx instead of sinusoids; see "As built".)
 
 ### Sources
 
@@ -440,8 +445,53 @@ species; Snd's licence is compatible.
   0.5 V RMS at the default knobs (`Engine::trim()`), measured with
   `locus_probe wav`. Rain's surfaces are peakier and sit lower, so their
   peaks stay under about 6 V.
-- **Rain's hard knob** is 0 soft, 0.5 ordinary rain, 1 hail, so every
-  knob's default of 0.5 is an ordinary setting.
+- **The engines are ports of Farnell's patches.** The first build
+  followed the book's text and diagrams and drifted from what the book
+  plays; on 2026-12-17 every engine was rebuilt from the signal flow of the
+  patches in the book's code archive, constants and control laws as the
+  patches are saved, with Pd's own objects (lop~, hip~, bp~, vcf~, rzero~,
+  vd~) reproduced by Pd's formulas. Each was compared with the patch
+  rendered headless: `tools/locus/pd_render.py` runs Pd in batch mode on a
+  copy of a patch, its sliders driven by a script, and
+  `tools/locus/compare.py` sets the two renders side by side (octave bands,
+  centroid, the loudness envelope and its modulation spectrum,
+  spectrograms). The patches carry no licence, so they are not in the
+  repo; the tools take the archive's path on the command line. Each engine
+  header names the patches it follows and what is added: what the patches
+  do not have is the scene (several sources, placing, behaviour over time)
+  and the module's knobs mapped onto the patches' own controls.
+- **Where the book has no patch**: Surf is built from the rain, bubble and
+  running-water patches under the wind chapter's envelope shaping; Foliage
+  from the wind patches' leaves and the fire's crackle; Train from the
+  clock tick (rail joints), the rolling patch, the electric motor and the
+  car engine; the propeller from the helicopter's engine and rotor;
+  Machinery's Factory, Workshop, Pump and Press from the electric motor
+  driving the clock's ticks.
+- **Birds and Frogs** keep the breakpoint data (animals.scm and our own
+  species) but no longer voice it on sinusoids: every bird note is sung by
+  Farnell's syrinx model (the bird patches of ch. 51), and every frog call
+  by the frog of his insect collection, a sharp pulse into three resonant
+  formants.
+- **Dropped with the rebuild**, as no patch has them: Rain's hail, bounces
+  and audible wind band; Wind's per-source delay of the speed (the
+  patches ask for one, but Pd's vd~ ignores it, so every source hears the
+  speed at once); Thunder's N-wave crack and tearing; Machinery's
+  modal parts, loose-part rattle and breathing pump and press; Traffic's
+  horn and air brakes; Train's horn; Aircraft's added rumble, crackle and
+  beating; Buzz's harmonic wingbeat, rasp and warble; Foliage's sigh,
+  grains and skitters; Fire's separate pops; Electric's Radio static
+  (four variants now, Neon renamed Arcing as it is the sparks patch). Kept
+  although no patch has them, because a knob or a variant needs them:
+  Train's brake squeal, tram bell and enclosure, the tyres in Traffic, the
+  splash of Footsteps' Puddles, the whistle across Ice.
+- **Knobs renamed** to what they now do: Rain hard is wash (the ambient
+  wash level); Water bubble and splash are depth and soft; Wind turbul is
+  squall, and its variants Cracks and Building edges are Doorways and
+  Warm; Fire pop is density (how readily a crackle fires); Footsteps hard
+  is roll and Asphalt is Dirt, the patch's own surface; Fan imbalance is
+  width (the blade pulses' width). Machinery's rattle now sets how much of
+  each tick's burst sounds. Chorus temp spans 10 to 40 °C, the patches'
+  rates at 25 °C.
 - **Determinism** holds after any history: `locus_probe measure` plays a
   second of a different engine before each seeded run, which is what found
   the state that resets forgot.
