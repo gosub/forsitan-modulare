@@ -1,18 +1,36 @@
-// locus - Fire, after Farnell chapter 34.
+// locus - Fire, a port of Andy Farnell's Pure Data patch `fire_all.pd` from
+// Designing Sound (MIT Press, 2010), chapter 34, with its `pd firegen`
+// (the same as `fire_generator.pd`) and the steps it is built from,
+// `fire_crackling3.pd`, `fire_hissing3.pd`, `fire_lapping3.pd`.
 //
-// A fire is a volume, not a point: several independent fire generators
-// (the book's "fire-all" uses four), each a shared noise feeding three
-// layers that rise and fall together because they come from the same noise:
-//   hiss     highpassed noise, amplitude-modulated by (10 lp1(n))^4: long
-//            near-silences and loud bursts, gas escaping through cracks
-//   crackle  short bursts of bandpassed noise under an env^4, the decay in
-//            ms and the centre (1500 + 500 k Hz) drawn from the same number,
-//            so longer crackles are higher; fired when the slow noise wanders
-//            through a window, so they come in bunches
-//   lapping  noise through a 30 Hz resonator at Q 5, gained, clipped and
-//            DC-blocked: the flames' low flutter
-// Each generator then goes through its own band (600, 1200, 2600 Hz, high).
-// Pops, the rarer loud explosions of trapped gas, are added on top.
+// A fire generator is one noise feeding three parts, so they rise and fall
+// together:
+//   crackles  the noise through lop~ 1 into env~ (a Hann window of 1024
+//             samples every 512, in dB with 100 at unity): when it reads from
+//             50 up to 51, a crackle: r = random 30, a line from 1 to 0 over
+//             r ms, squared, on the noise through bp~ 1500 + 500 r Hz, Q 1.
+//             Mixed at 0.2
+//   hissing   the noise through hip~ 1000, times 600 (10 lop~ 1)^4: long
+//             near silences and sudden loud bursts. Mixed at 0.3
+//   lapping   the noise through bp~ 30 Q 5, times 100, hip~ 25, clip~ +-0.9,
+//             hip~ 25, x 0.6. Mixed at 0.6
+// `fire_all` runs four generators, each through its own band: hip~ 1000,
+// bp~ 1200 Q 0.6, bp~ 2600 Q 0.4, bp~ 600 Q 0.2, summed at 0.2.
+//
+// What is added: the generators are placed across the width of the fire,
+// and SIZE sets how many there are (1 to 7; the patch's four at the middle,
+// the extra ones taking the four bands again, detuned). The noise into the
+// slow lop~ 1 and into the 30 Hz band is scaled by sqrt(sr / 48 kHz) and the
+// env~ window by sr / 48 kHz, so the crackle rate and the flutter are the
+// patch's at 48 kHz whatever the rate.
+//
+// Knobs: SIZE the number of generators; CRACKLE, HISS and ROAR the three
+// mix levels (0.2, 0.3, 0.6 at the middle, 0 to double); DENSITY the width
+// of the env~ window that fires a crackle (1 dB at the middle, 0.25 to 4).
+// Variants are settings of the same patch: Wood is fire_all as it is; Brush
+// takes the crackle envelope of fire_crackling3 (the line to the fourth
+// power, sharper), twice the crackle window and half the lapping; Fireplace
+// half the hiss and the crackle window and more lapping.
 #pragma once
 
 #include "engine.hpp"
@@ -25,7 +43,7 @@ struct Fire : Engine {
     const char* family() const override { return "Air and fire"; }
     const char* amountLabel() const override { return "size"; }
     const char* paramLabel(int i) const override {
-        static const char* l[4] = {"crackle", "pop", "hiss", "roar"};
+        static const char* l[4] = {"crackle", "density", "hiss", "roar"};
         return l[i];
     }
     int variantCount() const override { return 3; }
@@ -34,193 +52,160 @@ struct Fire : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {0.201f, 0.383f, 0.14f};
+        static const float t[3] = {0.98f, 1.95f, 0.67f};
         return t[variant];
     }
 
-    struct Crackle {
-        bool on = false;
-        float e = 0.f, dec = 0.f, amp = 0.f;
-        PdBp band;
-        Spot spot;
-        float weight() const { return amp * e; }
+    // Pd's lop~
+    struct Lop {
+        float y = 0.f, c = 0.f;
+        void set(float sr, float hz) { c = clampf(hz * kTwoPi / sr, 0.f, 1.f); }
+        float step(float x) { y += c * (x - y); return y; }
     };
-    struct Pop {
-        bool on = false;
-        float e = 0.f, dec = 0.f, amp = 0.f;
-        PdBp body;
-        Parabola click;
-        Spot spot;
-        float weight() const { return amp * e; }
+    // Pd's hip~ (0.44 and later)
+    struct Hip {
+        float last = 0.f, c = 1.f, norm = 1.f;
+        void set(float sr, float hz) {
+            c = clampf(1.f - hz * kTwoPi / sr, 0.f, 1.f);
+            norm = 0.5f * (1.f + c);
+        }
+        float step(float x) {
+            float n = x + c * last;
+            float y = norm * (n - last);
+            last = n;
+            return y;
+        }
     };
-    enum { kGens = 4 };
+
+    enum { kGens = 8, kWin = 8192 };
     struct Gen {
-        OnePole hissHp, slow, lapHp1, lapHp2;
-        PdBp lap, colour;
-        bool colourIsHp = false;
-        OnePole colourHp;
-        float az = 0.f;
-        float trig = 0.f;  // time to the next crackle opportunity
-        float pan = 0.5f;
+        Lop slow;
+        // env~: two overlapping windows, half a window apart
+        double sumA = 0.0, sumB = 0.0;
+        int pos = 0;
+        // crackle
+        PdBp crack;
+        float line = 0.f, dec = 0.f;
+        // hissing
+        Hip hissHp;
+        // lapping
+        PdBp lap;
+        Hip lapHp1, lapHp2;
+        // the band fire_all gives it
+        PdBp band;
+        Hip bandHp;
+        bool isHp = false;
+        float level = 0.f;   // fades in and out as SIZE moves
+        Spot spot;
     };
-    Gen gen[kGens];
-    Pool<Crackle, 32> crackles;
-    Pool<Pop, 6> pops;
-    Bed bed;
-    OnePole chimney;
-    PdBp chimneyBand;
+    Gen gens[kGens];
+    float win[kWin];
+    int winN = 1024;
 
     int variant = 0;
-    float size = 0.5f, crackle = 0.5f, pop = 0.3f, hiss = 0.5f, roar = 0.5f;
-    int active = 2;
-    float popTimer = 1.f;
-    float crackleRate = 10.f;
+    float sr = 48000.f, isr = 1.f / 48000.f, nk = 1.f;
+    float count = 4.f, gCrack = 0.2f, gHiss = 0.3f, gLap = 0.6f, winDb = 1.f;
+    float fadeK = 0.f;
+    bool quartic = false;
 
-    void reset(Context& ctx, int var) override {
-        variant = var;
-        float sr = ctx.sr;
+    void reset(Context& ctx, int v) override {
+        variant = v;
+        sr = ctx.sr;
+        isr = 1.f / sr;
+        nk = std::sqrt(sr / 48000.f);
         Rng& rng = *ctx.rng;
-        crackles.clear();
-        pops.clear();
-        bed.reset();
-        static const float bandHz[4] = {600.f, 1200.f, 2600.f, 1000.f};
-        static const float bandQ[4] = {0.2f, 0.6f, 0.4f, 1.f};
+        winN = std::min((int)kWin, std::max(64, (int)std::lround(1024.f * sr / 48000.f)));
+        for (int i = 0; i < winN; i++) win[i] = (1.f - std::cos(kTwoPi * i / winN)) / winN;
+        fadeK = 1.f - std::exp(-1.f / (0.5f * sr / kBlock));
+        quartic = v == 1;
+        // the patch's four bands, then again a little apart
+        static const float bandHz[4] = {1000.f, 1200.f, 2600.f, 600.f};
+        static const float bandQ[4] = {0.f, 0.6f, 0.4f, 0.2f};
         for (int i = 0; i < kGens; i++) {
-            Gen& g = gen[i];
-            g.hissHp.setFreq(sr, 1000.f); g.hissHp.reset();
-            g.slow.setFreq(sr, 1.f); g.slow.reset();
-            g.lap.set(sr, var == 2 ? 22.f : 30.f, 5.f); g.lap.reset();
-            g.lapHp1.setFreq(sr, 25.f); g.lapHp1.reset();
-            g.lapHp2.setFreq(sr, 25.f); g.lapHp2.reset();
-            g.colourIsHp = i == 3;
-            g.colour.set(sr, bandHz[i], bandQ[i]); g.colour.reset();
-            g.colourHp.setFreq(sr, 1000.f); g.colourHp.reset();
-            g.pan = (i + 0.5f) / kGens;
-            g.trig = rng.uni() * 0.05f;
+            Gen& g = gens[i];
+            g = Gen();
+            g.slow.set(sr, 1.f);
+            g.pos = rng.below(winN / 2);
+            g.crack.set(sr, 4000.f, 1.f);
+            g.hissHp.set(sr, 1000.f);
+            g.lap.set(sr, 30.f, 5.f);
+            g.lapHp1.set(sr, 25.f);
+            g.lapHp2.set(sr, 25.f);
+            int k = i & 3;
+            float f = bandHz[k] * (i < 4 ? 1.f : rng.range(0.8f, 1.25f));
+            g.isHp = k == 0;
+            if (g.isHp) g.bandHp.set(sr, f);
+            else g.band.set(sr, f, bandQ[k]);
+            g.level = i < 4 ? 1.f : 0.f;
+            g.spot.reset();
+            // across the width of the fire, the first four spread evenly
+            float az = i < 4 ? -0.45f + 0.3f * i + rng.range(-0.1f, 0.1f) : rng.range(-0.6f, 0.6f);
+            g.spot.update(*ctx.space, az, rng.range(0.9f, 1.15f), true);
         }
-        chimneyBand.set(sr, 110.f, 2.f);
-        chimneyBand.reset();
-        popTimer = rng.expo(2.f);
     }
 
-    void control(Context& ctx, const Controls& c) override {
-        size = c.amount;
-        crackle = c.p[0];
-        pop = c.p[1];
-        hiss = c.p[2];
-        roar = c.p[3];
-        active = 1 + (int)(size * 3.99f);
-        Space& sp = *ctx.space;
-        // a bigger fire is wider and a little nearer in feel
-        bed.update(sp, 1.f, 0.3f + 0.7f * size);
-        crackleRate = expmap(crackle, 1.f, 60.f) * (variant == 1 ? 2.f : 1.f) * (0.4f + 0.6f * size);
-    }
-
-    void fireCrackle(Context& ctx, Bus& bus, int n, float az, float strength) {
-        Rng& rng = *ctx.rng;
-        Crackle* c = crackles.grab(ctx.cap(32));
-        // the book draws one integer k in 0..29: the decay is k ms and the
-        // centre 1500 + 500 k Hz. Wood sits lower (the text: 100-1000 Hz
-        // suits burning wood); brush is brighter and shorter.
-        int k = 1 + rng.below(29);
-        float ms = (float)k;
-        float hz = 1500.f + 500.f * k;
-        if (variant == 0) hz = 300.f + 120.f * k;
-        if (variant == 2) { hz = 200.f + 80.f * k; ms *= 1.3f; }
-        if (variant == 1) ms *= 0.6f;
-        c->on = true;
-        c->e = 1.f;
-        c->dec = 1.f / std::max(1.f, ms * 0.001f * ctx.sr);
-        c->amp = strength * rng.range(0.4f, 1.f);
-        c->band.set(ctx.sr, hz, 1.f);
-        c->band.reset();
-        c->spot.reset();
-        float spread = 0.2f + 0.7f * size;
-        c->spot.update(*ctx.space, az * spread, rng.range(0.8f, 1.2f), true);
-        if (c->amp > 0.7f) bus.event[n] = 1;
+    void control(Context&, const Controls& c) override {
+        static const float vCrack[3] = {1.f, 1.5f, 1.f};
+        static const float vHiss[3] = {1.f, 1.f, 0.5f};
+        static const float vLap[3] = {1.f, 0.5f, 1.5f};
+        static const float vWin[3] = {1.f, 2.f, 0.5f};
+        count = 1.f + 6.f * c.amount;
+        gCrack = 0.4f * c.p[0] * vCrack[variant];
+        winDb = expmap(c.p[1], 0.25f, 4.f) * vWin[variant];
+        gHiss = 0.6f * c.p[2] * vHiss[variant];
+        gLap = 1.2f * c.p[3] * vLap[variant];
+        for (int i = 0; i < kGens; i++) {
+            float want = clampf(count - (float)i, 0.f, 1.f);
+            gens[i].level += fadeK * (want - gens[i].level);
+        }
     }
 
     void process(Context& ctx, Bus& bus) override {
-        float sr = ctx.sr;
         Rng& rng = *ctx.rng;
-        float dt = 1.f / sr;
-        // the levels of the three layers and of the whole fire
-        float gHiss = 0.3f * hiss * 1.6f * (variant == 2 ? 0.6f : 1.f);
-        float gLap = 0.6f * roar * 1.8f * (variant == 1 ? 0.5f : 1.f);
-        float gCr = 0.2f * 4.f;
-        float whole = 0.6f + 0.4f * size;
-
+        int half = winN / 2;
         for (int n = 0; n < kBlock; n++) {
-            float sumL = 0.f, sumR = 0.f;
-            for (int i = 0; i < active; i++) {
-                Gen& g = gen[i];
-                float noise = rng.bi();
-                // hiss: highpassed noise under (10 lp1)^4
-                float lp = g.slow.lp(noise);
-                float m = lp * 10.f * 7.f; // the book tunes this by ear; scaled for this lowpass
-                m = m * m; m = m * m;
-                float h = g.hissHp.hp(noise) * std::min(m * 600.f * 0.002f, 4.f);
-                // lapping: 30 Hz resonance, gained, clipped
-                float l = g.lap.step(noise) * 100.f;
-                l = g.lapHp1.hp(l);
-                l = clampf(l, -0.9f, 0.9f);
-                l = g.lapHp2.hp(l) * 0.6f;
-                // crackles come when the slow noise wanders up: bunched
-                g.trig -= dt;
-                if (g.trig <= 0.f) {
-                    float wander = std::fabs(lp) * 60.f;
-                    g.trig = rng.expo(1.f / std::max(0.2f, crackleRate * (0.3f + 2.f * wander) / active));
-                    if (crackle > 0.02f) fireCrackle(ctx, bus, n, 2.f * g.pan - 1.f, 0.6f + 0.4f * rng.uni());
+            for (int i = 0; i < kGens; i++) {
+                Gen& g = gens[i];
+                if (g.level < 1e-4f && i >= 4 && g.line <= 0.f) continue;
+                float w = rng.bi();
+                float sl = g.slow.step(w * nk);
+                // env~ on the slow noise
+                float s2 = sl * sl;
+                g.sumA += win[g.pos] * s2;
+                g.sumB += win[g.pos + half] * s2;
+                if (++g.pos >= half) {
+                    g.pos = 0;
+                    // window B has seen all of its samples: read it, it
+                    // starts again, and A takes its place
+                    double ms = g.sumB;
+                    g.sumB = g.sumA;
+                    g.sumA = 0.0;
+                    float db = ms > 0.0 ? 100.f + 10.f * (float)std::log10(ms) : 0.f;
+                    if (db >= 50.f && db < 50.f + winDb) {
+                        int r = rng.below(30);
+                        g.crack.set(sr, 1500.f + 500.f * r, 1.f);
+                        g.line = r > 0 ? 1.f : 0.f;
+                        g.dec = r > 0 ? 1000.f / (r * sr) : 0.f;
+                        if (r >= 28 && g.level > 0.5f) bus.event[n] = 1;
+                    }
                 }
-                float y = h * gHiss + l * gLap;
-                y = g.colourIsHp ? g.colourHp.hp(y) : g.colour.step(y) * 1.5f;
-                float p = g.pan;
-                sumL += y * (1.f - p) * 1.4f;
-                sumR += y * p * 1.4f;
-            }
-            if (variant == 2) {
-                // the chimney: a low resonance under the flames
-                float ch = chimneyBand.step(0.5f * (sumL + sumR)) * 0.8f;
-                sumL += ch; sumR += ch;
-            }
-            bed.put(sumL * whole, sumR * whole, bus, n);
-
-            for (int i = 0; i < crackles.size(); i++) {
-                Crackle& c = crackles.v[i];
-                if (!c.on) continue;
-                float e2 = c.e * c.e;
-                float y = c.band.step(rng.bi()) * e2 * e2 * c.amp * gCr * 3.f;
-                c.e -= c.dec;
-                if (c.e <= 0.f) c.on = false;
-                c.spot.put(y, bus, n);
-            }
-
-            // pops: rare, loud, low; trapped gas forcing the fuel apart
-            popTimer -= dt;
-            if (popTimer <= 0.f) {
-                popTimer = rng.expo(1.f / std::max(0.01f, expmap(pop, 0.02f, 3.f) * (0.5f + size)));
-                if (pop > 0.02f) {
-                    Pop* p = pops.grab(ctx.cap(6));
-                    p->on = true;
-                    p->e = 1.f;
-                    p->dec = 1.f / (rng.range(0.03f, 0.09f) * sr);
-                    p->amp = rng.range(0.6f, 1.f);
-                    p->body.set(sr, rng.range(250.f, 900.f) * (variant == 2 ? 0.7f : 1.f), 2.f);
-                    p->body.reset();
-                    p->click.fire(sr, rng.range(0.0003f, 0.0012f), 1.f);
-                    p->spot.reset();
-                    p->spot.update(*ctx.space, rng.range(-0.6f, 0.6f) * (0.3f + 0.7f * size), 1.f, true);
-                    bus.event[n] = 1;
+                float yc = 0.f;
+                if (g.line > 0.f) {
+                    float e = g.line * g.line;
+                    if (quartic) e *= e;
+                    yc = g.crack.step(w) * e;
+                    g.line -= g.dec;
+                } else {
+                    g.crack.step(w);
                 }
-            }
-            for (int i = 0; i < pops.size(); i++) {
-                Pop& p = pops.v[i];
-                if (!p.on) continue;
-                float e2 = p.e * p.e;
-                float y = (p.body.step(rng.bi()) * 6.f * e2 * e2 + p.click.step() * 0.8f) * p.amp;
-                p.e -= p.dec;
-                if (p.e <= 0.f && !p.click.live()) p.on = false;
-                p.spot.put(y, bus, n);
+                float h = 10.f * sl;
+                h *= h;
+                float yh = g.hissHp.step(w) * h * h * 600.f;
+                float yl = g.lapHp1.step(g.lap.step(w * nk) * 100.f);
+                yl = g.lapHp2.step(clampf(yl, -0.9f, 0.9f)) * 0.6f;
+                float y = yc * gCrack + yh * gHiss + yl * gLap;
+                y = g.isHp ? g.bandHp.step(y) : g.band.step(y);
+                g.spot.put(y * 0.2f * g.level, bus, n);
             }
         }
     }
