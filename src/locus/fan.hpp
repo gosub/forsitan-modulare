@@ -1,24 +1,30 @@
-// locus - Fan, after Farnell chapter 46.
+// locus - Fan, a port of Andy Farnell's ventilation system (Designing
+// Sound, practical 23 "Fans", FAN/fan5.pd: "a full ventilation system with
+// pipe simulation and shutdown effect").
 //
-// A fan is heard as a pulse at the blade-pass frequency (blades times the
-// rotation) and the turbulence the blades leave behind. One rotor phase
-// drives everything. The pulse is Farnell's 1 / (1 + k sin^2) shaper, a
-// narrow positive bump once per blade; the blade noise is bandpassed noise
-// modulated by the same pulse, its band swept up and down across each blade
-// passage, the Doppler shift of the tip coming toward and going away from
-// the listener (ch. 46). Fewer blades are louder and throb; more blades
-// smooth into a hiss. No real rotor is balanced: each blade has its own
-// weight and the whole turn wobbles once per revolution, so a subharmonic
-// at the rotation rate sits under the blade tone; IMBALANCE scales that and
-// brings episodes where the guard starts to tick once per turn (an event).
+// The signal flow is the patch's:
+//   speed    the main speed behind a 0.1 Hz lowpass (the patch's lop~, the
+//            fan's inertia), into a phasor, one cycle a turn
+//   fan      the pulse 1 / (1 + (w cos)^2), one per blade passing (the
+//            patch's cosine gives two a turn, its two blades); noise through
+//            a band pass at 700 Hz, Q 1, modulated by the pulse and mixed
+//            under it (0.4 times the fan-noise level)
+//   motor    the rotor turns at 20 times the fan (motor-ratio): the rotor
+//            is its phase to the fourth power gating a constant plus brush
+//            noise (a band pass at 4 kHz), the stator 1 / (1 + cos^2) at
+//            twice the rotor, less a half; both under the motor level
+//   pipe     fan and motor into two delay lines, a (22 ms) and b (70 ms),
+//            each fed back into both, 0.3 from a and 0.499 from b; what is
+//            heard is b's feedback, the fan only through the pipe
+// Pd's objects are reproduced as Pd computes them (lop~, bp~, delread~'s
+// whole-sample delay); the constants are the patch's loadbang preset.
 //
-// The air the fan moves is a broadband bed around the listener, lowpassed
-// lower for a slower fan, with TURBUL adding flutter and level. The
-// placed sound can go through a duct: a delay line in damped feedback, the
-// standing waves of a pipe of fixed length (DUCT is how live it is). An
-// electric motor hums at twice the mains (magnetostriction, 100 Hz); the
-// air conditioner adds its compressor, the extractor the whistle of its
-// grille.
+// Added for the module: a DC blocker on the output (the pulses are all
+// positive, the patch's output sits well off zero); the number of blades
+// (the cosine runs at half the blade count a turn, so two blades is the
+// patch); the variants as other settings of the patch's own controls; the
+// fan on a Spot. A reset starts at speed: the patch's spin-up from zero is
+// heard when SPEED moves.
 #pragma once
 
 #include "engine.hpp"
@@ -31,7 +37,7 @@ struct Fan : Engine {
     const char* family() const override { return "City and machines"; }
     const char* amountLabel() const override { return "speed"; }
     const char* paramLabel(int i) const override {
-        static const char* l[4] = {"blades", "turbul", "duct", "imbalance"};
+        static const char* l[4] = {"blades", "turbul", "duct", "width"};
         return l[i];
     }
     int variantCount() const override { return 4; }
@@ -40,226 +46,145 @@ struct Fan : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {0.39f, 0.32f, 0.40f, 0.36f};
+        static const float t[4] = {2.67f, 9.2f, 1.5f, 11.f};
         return t[variant];
     }
 
-    struct Spec {
-        float rotLo, rotHi;   // rotation, Hz
-        int bladeIdx;         // into kBlades
-        float k;              // pulse narrowness
-        float noiseHz;        // blade noise centre at the middle speed
-        float noiseQ;
-        float doppler;        // sweep depth, fraction of the centre
-        float tonal, bladeNoise, air;
-        float airHz;          // the bed's lowpass at the middle speed
-        float ductMs, ductFb; // feedback at DUCT 0.5
-        float ductLevel;
-        float hum;            // the motor's 100 Hz
-        float compressor;
-        float whistle;
-        float factor;         // how far the fan stands
+    // Pd's lop~
+    struct PdLop {
+        float c = 0.f, y = 0.f;
+        void set(float sr, float hz) { c = std::min(1.f, std::max(0.f, kTwoPi * hz / sr)); }
+        float step(float x) { y += c * (x - y); return y; }
     };
-    static const Spec& spec(int v) {
-        static const Spec s[4] = {
-            // rot lo, hi, blades, k, noise Hz, Q, doppler, tonal, blade noise, air, air Hz,
-            // duct ms, fb, level, hum, compressor, whistle, factor
-            // Fan: a desk fan, five blades, on a stand nearby
-            {9.f, 30.f, 3, 5.f, 700.f, 1.2f, 0.25f, 0.35f, 1.6f, 0.6f, 1800.f, 3.f, 0.12f, 0.6f, 0.04f, 0.f, 0.f, 0.7f},
-            // Air conditioner: the outdoor unit, a slow three-bladed
-            // propeller over a compressor
-            {6.f, 17.f, 1, 4.f, 450.f, 0.9f, 0.2f, 0.37f, 2.4f, 0.8f, 1100.f, 6.f, 0.22f, 0.7f, 0.12f, 1.f, 0.f, 1.1f},
-            // Duct: a fan somewhere up a ventilation duct, heard at the vent
-            {14.f, 40.f, 6, 6.f, 900.f, 1.f, 0.15f, 0.21f, 1.f, 0.72f, 900.f, 17.f, 0.72f, 1.2f, 0.05f, 0.f, 0.f, 1.f},
-            // Extractor: a small, fast kitchen extractor behind a grille
-            {24.f, 62.f, 5, 6.f, 1600.f, 1.4f, 0.18f, 0.36f, 1.5f, 0.6f, 3000.f, 4.5f, 0.45f, 0.8f, 0.06f, 0.f, 0.16f, 0.8f},
+    // delwrite~ / delread~ (whole samples)
+    template <int N>
+    struct Line {
+        float buf[N];
+        int w = 0;
+        void clear() { std::memset(buf, 0, sizeof(buf)); w = 0; }
+        void push(float x) { buf[w] = x; w = (w + 1) & (N - 1); }
+        float at(int d) const { return buf[(w - 1 - std::min(std::max(d, 0), N - 1)) & (N - 1)]; }
+    };
+
+    // The patch's controls (fan5.pd's loadbang message for the Fan).
+    struct Preset {
+        float speedLo, speedHi; // main-speed at SPEED 0 and 1, turns a second
+        int blades;             // index into bladeCount at BLADES 0.5
+        float width;            // fan-pulsewidth at WIDTH 0.5
+        float fanNoise, noiseHz, fanLevel;
+        float motorRatio, motorLevel, brush, rotor, stator;
+        float aMs, fbA, bMs, fbB; // the pipe
+        float factor;           // distance
+    };
+    static const Preset& preset(int v) {
+        static const Preset p[4] = {
+            // Fan: the patch's preset (main-speed 22, two blades, width 4,
+            // fan-noise 0.2, fan-level 0.5, motor 20 / 0.2 / 0.05 / 0.1 /
+            // 0.3, pipe 22 ms 0.3, 70 ms 0.499)
+            {11.f, 44.f, 1, 4.f, 0.2f, 700.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 22.f, 0.3f, 70.f, 0.499f, 0.8f},
+            // Air conditioner: a slow three-bladed propeller over a heavier
+            // motor, a box rather than a pipe
+            {6.f, 24.f, 2, 3.f, 0.3f, 500.f, 0.5f, 25.f, 0.4f, 0.08f, 0.1f, 0.4f, 13.f, 0.3f, 31.f, 0.4f, 1.f},
+            // Duct: the fan far up a long ventilation duct, the pipe live
+            {10.f, 40.f, 3, 5.f, 0.25f, 600.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 37.f, 0.35f, 150.f, 0.5f, 1.f},
+            // Extractor: small and fast behind a grille, a short housing,
+            // the motor geared lower
+            {20.f, 80.f, 4, 6.f, 0.35f, 1200.f, 0.5f, 12.f, 0.25f, 0.1f, 0.1f, 0.3f, 9.f, 0.25f, 26.f, 0.35f, 0.8f},
         };
-        return s[v];
+        return p[v];
     }
     static int bladeCount(int i) {
-        static const int k[9] = {2, 3, 4, 5, 6, 7, 9, 11, 13};
+        static const int k[9] = {1, 2, 3, 4, 5, 6, 7, 8, 10};
         return k[std::min(std::max(i, 0), 8)];
     }
 
-    enum { kDuct = 16384 }; // 42 ms at 384 kHz
-    Ring<kDuct> duct;
-    OnePole ductLp, ductHp;
-    Svf bladeBand, whistleBand;
-    Pink pinkL, pinkR;
-    OnePole airL1, airL2, airR1, airR2, flutterLp, flutterLp2;
+    enum { kA = 16384, kB = 65536 };
+    Line<kA> la;
+    Line<kB> lb;
+    PdLop speedLop;
+    PdBp fanBand, brushBand;
+    DcBlock dc;
     Spot spot;
-    Bed bed;
-    Mode guard[2];
-    float bladeDev[13];
 
     int variant = 0;
-    float rot = 15.f, rotTarget = 15.f, rotK = 0.f, rotMid = 15.f;
-    double rotPh = 0.0;
-    float humPh = 0.f, compPh = 0.f;
-    int nBlades = 5;
-    float turbul = 0.5f, ductAmt = 0.5f, imbalance = 0.5f;
-    float wobPh0 = 0.f;
-    float fb = 0.2f, ductD = 100.f;
-    float pMean = 0.4f, kNow = 5.f;
-    float tonalGain = 0.f, airGain = 0.f;
-    // imbalance episodes
-    Drift wobble;
-    bool rattling = false;
-    float guardEnv = 0.f;
-    float flutter = 0.f;
-    bool jump = true;
+    double phase = 0.0;
+    float speedTarget = 22.f;
+    float halfBlades = 1.f, width = 4.f, fanNoise = 0.2f, fbA = 0.3f, fbB = 0.499f;
+    int dA = 1056, dB = 3360;
+    float fba = 0.f, fbb = 0.f;
+    bool first = true;
 
     void reset(Context& ctx, int var) override {
         variant = var;
         float sr = ctx.sr;
         Rng& rng = *ctx.rng;
-        const Spec& s = spec(var);
-        duct.clear();
-        ductLp.reset(); ductHp.reset();
-        ductLp.setFreq(sr, 2500.f);
-        ductHp.setFreq(sr, 30.f);
-        bladeBand.reset(); whistleBand.reset();
-        pinkL = Pink(); pinkR = Pink();
-        airL1.reset(); airL2.reset(); airR1.reset(); airR2.reset();
-        flutterLp.reset(); flutterLp2.reset();
-        flutterLp.setFreq(sr, 4.f);
-        flutterLp2.setFreq(sr, 4.f);
+        const Preset& p = preset(var);
+        la.clear(); lb.clear();
+        speedLop.set(sr, 0.1f);
+        speedLop.y = 0.f;
+        fanBand.reset(); brushBand.reset();
+        fanBand.set(sr, p.noiseHz, 1.f);
+        brushBand.set(sr, 4000.f, 1.f);
+        dc = DcBlock();
+        dc.setSampleRate(sr);
         spot.reset();
-        bed.reset();
-        guard[0].reset(); guard[1].reset();
-        float gh = rng.range(2200.f, 3000.f);
-        guard[0].set(sr, gh, 0.04f, 1.f);
-        guard[1].set(sr, gh * rng.range(1.5f, 1.8f), 0.03f, 0.8f);
-        // no two blades are alike
-        for (int i = 0; i < 13; i++) bladeDev[i] = rng.bi();
-        rotMid = expmap(0.5f, s.rotLo, s.rotHi);
-        rot = rotTarget = rotMid;
-        rotK = 1.f - std::exp(-1.f / (1.5f * sr / kBlock));
-        rotPh = rng.uni();
-        humPh = 0.f;
-        compPh = rng.uni();
-        nBlades = bladeCount(s.bladeIdx);
-        wobPh0 = rng.uni();
-        wobble.set(sr / kBlock, 0.6f);
-        wobble.reset(0.f);
-        rattling = false;
-        guardEnv = 0.f;
-        flutter = 0.f;
-        ductD = s.ductMs * 0.001f * sr * rng.range(0.95f, 1.05f);
-        spot.update(*ctx.space, rng.range(-0.4f, 0.4f), s.factor, true);
-        bed.update(*ctx.space, 1.f, 0.9f);
-        jump = true;
+        spot.update(*ctx.space, rng.range(-0.4f, 0.4f), p.factor * rng.range(0.9f, 1.1f), true);
+        phase = rng.uni();
+        dA = std::max(1, (int)(p.aMs * 0.001f * sr));
+        dB = std::max(1, (int)(p.bMs * 0.001f * sr));
+        fba = fbb = 0.f;
+        first = true;
     }
 
-    void control(Context& ctx, const Controls& c) override {
-        const Spec& s = spec(variant);
-        float sr = ctx.sr;
-        int idx = s.bladeIdx + (int)std::floor((c.p[0] - 0.5f) * 6.f + 0.5f);
-        nBlades = bladeCount(idx);
-        turbul = c.p[1];
-        ductAmt = c.p[2];
-        imbalance = c.p[3];
-        rotTarget = expmap(c.amount, s.rotLo, s.rotHi);
-        if (jump) { rot = rotTarget; jump = false; }
-        rot += rotK * (rotTarget - rot);
-
-        kNow = s.k;
-        pMean = 1.f / std::sqrt(1.f + kNow);
-        // many blades are quieter (ch. 46)
-        float sp = rot / rotMid;
-        tonalGain = s.tonal * 2.2f / std::sqrt((float)nBlades) * sp;
-        airGain = s.air * sp * sp * (0.5f + 1.2f * turbul);
-        float airHz = clampf(s.airHz * sp, 200.f, 12000.f);
-        airL1.setFreq(sr, airHz); airL2.setFreq(sr, airHz);
-        airR1.setFreq(sr, airHz * 1.1f); airR2.setFreq(sr, airHz * 1.1f);
-        fb = clampf(s.ductFb + 1.4f * (ductAmt - 0.5f), 0.f, 0.93f);
-        whistleBand.set(sr, 2100.f * sp, 35.f);
-        bed.update(*ctx.space, 1.f, 0.9f);
-
-        // imbalance: a slow drift; above a threshold the guard ticks
-        float w = wobble.tick(sr / kBlock, *ctx.rng, 4.f);
-        float on = w * imbalance * 1.6f;
-        if (!rattling && on > 0.7f) rattling = true;
-        if (rattling && on < 0.55f) rattling = false;
+    void control(Context&, const Controls& c) override {
+        const Preset& p = preset(variant);
+        speedTarget = expmap(c.amount, p.speedLo, p.speedHi);
+        if (first) { speedLop.y = speedTarget; first = false; }
+        int idx = p.blades + (int)std::floor((c.p[0] - 0.5f) * 6.f + 0.5f);
+        halfBlades = 0.5f * bladeCount(idx);
+        float t = 2.f * c.p[1];
+        fanNoise = p.fanNoise * t * std::sqrt(t);
+        float d = 0.4f + 1.2f * c.p[2];
+        fbA = p.fbA * d;
+        fbB = p.fbB * d;
+        // both lines feed both: the loop gain is their sum, kept under one
+        float sum = fbA + fbB;
+        if (sum > 0.92f) { fbA *= 0.92f / sum; fbB *= 0.92f / sum; }
+        width = expmap(c.p[3], 0.25f, 4.f) * p.width;
     }
 
     void process(Context& ctx, Bus& bus) override {
-        float sr = ctx.sr;
+        const Preset& p = preset(variant);
         Rng& rng = *ctx.rng;
-        const Spec& s = spec(variant);
-        float sp = rot / rotMid;
-        double inc = rot / sr;
-        float N = (float)nBlades;
-        float fc0 = s.noiseHz * sp;
-        float humInc = 100.f / sr;
-        float compInc = 48.3f / sr; // the compressor's induction motor, with slip
-        float wobDepth = 0.45f * imbalance;
-        float ductLevel = s.ductLevel * (0.4f + 1.2f * ductAmt);
-        float guardDec = std::exp(-6.9f / (0.004f * sr));
-        // lowpassed noise loses power as the rate rises
-        float flutterScale = 40.f * std::sqrt(sr / 48000.f);
-
+        float isr = 1.f / ctx.sr;
         for (int n = 0; n < kBlock; n++) {
-            double prev = rotPh;
-            rotPh += inc;
-            if (rotPh >= 1.0) rotPh -= 1.0;
-            float ph = (float)rotPh;
-            // the guard ticks once a turn while the rotor wobbles
-            if (rattling && prev < 0.3 && rotPh >= 0.3) {
-                guardEnv = 0.6f + 0.4f * rng.uni();
-                bus.event[n] = 1;
-            }
-            float bp = ph * N;
-            int j = (int)bp;
-            float pb = bp - (float)j;
-            float sn = std::sin(kPi * pb);
-            float pulse = 1.f / (1.f + kNow * sn * sn);
-            float gj = 1.f + 0.6f * imbalance * bladeDev[j % 13];
-            float wob = 1.f + wobDepth * std::sin(kTwoPi * (ph + wobPh0));
-            float tonal = (pulse - pMean) * gj * wob * tonalGain;
+            float sp = speedLop.step(speedTarget);
+            float ph = (float)phase;
+            phase += sp * isr;
+            phase -= std::floor(phase);
 
-            // the blade noise, its band swept across each passage
-            float fc = fc0 * (1.f + s.doppler * std::cos(kTwoPi * pb));
-            bladeBand.set(sr, fc, s.noiseQ);
-            float white = rng.bi();
-            float bn = bladeBand.bpNorm(white) * (0.3f + pulse * gj) * wob * s.bladeNoise * sp;
+            // the fan
+            float cs = std::cos(kTwoPi * ph * halfBlades) * width;
+            float pulse = 1.f / (1.f + cs * cs);
+            float fan = (pulse + 0.4f * pulse * fanBand.step(rng.bi()) * fanNoise) * p.fanLevel;
 
-            // the motor and the extras
-            float extra = 0.f;
-            humPh += humInc;
-            humPh -= (float)(int)humPh;
-            extra += std::sin(kTwoPi * humPh) * s.hum;
-            if (s.compressor > 0.f) {
-                compPh += compInc;
-                compPh -= (float)(int)compPh;
-                float th = kTwoPi * compPh;
-                float cp = std::sin(th) + 0.6f * std::sin(2.f * th + 0.5f) + 0.35f * std::sin(3.f * th) + 0.2f * std::sin(5.f * th);
-                cp += white * 0.25f * (1.f + std::sin(th));
-                extra += cp * 0.12f * s.compressor;
-            }
-            if (s.whistle > 0.f) extra += whistleBand.bp(white) * 0.6f * s.whistle * sp * (0.3f + turbul);
-            float g = 0.f;
-            if (guardEnv > 1e-4f) {
-                float gx = rng.bi() * guardEnv;
-                g = (guard[0].step(gx) + guard[1].step(gx)) * 1.5f;
-                guardEnv *= guardDec;
-            } else {
-                g = guard[0].step(0.f) + guard[1].step(0.f);
-            }
+            // the motor
+            float d = ph * p.motorRatio;
+            d -= std::floor(d);
+            float d2 = d * d;
+            float rotor = (p.rotor + brushBand.step(rng.bi()) * p.brush) * d2 * d2;
+            float c2 = std::cos(kTwoPi * (2.f * d - std::floor(2.f * d)));
+            float stator = (1.f / (1.f + c2 * c2) - 0.5f) * p.stator;
+            float x = fan + (rotor + stator) * p.motorLevel;
 
-            // through the duct: standing waves in a pipe
-            float x = tonal + bn;
-            float dy = duct.read(ductD);
-            duct.push(x + fb * ductLp.lp(dy));
-            float placed = x * (1.f - 0.5f * fb) + ductHp.hp(dy) * ductLevel + extra + g * 0.4f;
-            spot.put(placed, bus, n);
+            // the pipe
+            float ra = la.at(dA), rb = lb.at(dB);
+            fba = fbA * ra;
+            fbb = fbB * rb;
+            la.push(x + fba + fbb);
+            lb.push(fba + fbb);
 
-            // the moving air around the listener, with flutter
-            flutter = flutterLp2.lp(flutterLp.lp(rng.bi())) * flutterScale;
-            float fl = clampf(1.f + turbul * flutter, 0.2f, 2.5f);
-            float al = airL2.lp(airL1.lp(pinkL.step(rng.bi()))) * airGain * fl;
-            float ar = airR2.lp(airR1.lp(pinkR.step(rng.bi()))) * airGain * fl;
-            bed.put(al, ar, bus, n);
+            spot.put(dc.step(fbb), bus, n);
         }
     }
 };
