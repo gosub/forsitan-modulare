@@ -1,6 +1,11 @@
 // locus - Surf: waves on a shore, after an analysis of field recordings of
-// surf, a pebble beach and rocks (Wikimedia Commons, used for measurement
-// only), read as spectrograms one wave at a time.
+// surf, a pebble beach and rocks (Wikimedia Commons), and for Sand of
+// "Atlantic waves at sandy beach" by Panamatom (Freesound, CC0), all used for
+// measurement only, read as spectrograms one wave at a time, A-weighted and
+// in the ear's critical bands, so the balance is the one that is heard. On
+// sand the crash sits in 800 Hz to 3 kHz, with 3 to 8 kHz some 6 dB under it
+// and above 8 kHz some 15; the wash after it, 10 to 14 dB below the crash,
+// is darker still: a hiss centred near 1 kHz.
 //
 // What the recordings show:
 //   - a breaking wave is noise, not bubbles. Physically it is bubbles, but
@@ -8,9 +13,9 @@
 //     pitched streak at all, only a dense fine-grained noise with tiny clicks
 //     across the whole band. (An earlier version voiced the loudest bubbles
 //     and sounded like a bath.)
-//   - each wave is a soft hill: the roar rises in about a second, peaks for
-//     half a second and falls in a second or so to a tail 15 to 20 dB down,
-//     the foam, which fades over seconds. The highs, the spray and the fizz,
+//   - each wave is a hill: the roar rises in under a second, stays full for
+//     one to three as the white water runs up the beach, and falls to a
+//     wash 10 dB down that lasts seconds more. The highs, the spray and the fizz,
 //     come a moment after the lows and outlast them.
 //   - the drag of a pebble beach is not single knocks but rushes: bursts of
 //     bright noise, 2 to 15 kHz, a tenth to a third of a second each, each
@@ -98,7 +103,7 @@ struct Surf : Engine {
     struct Wave {
         bool on = false;
         float t = 0.f, A = 0.5f;
-        float tb = 1.f, ta = 0.8f, tauR = 0.8f, tail = 3.f, bwStart = 3.f, bwLen = 3.f, end = 10.f;
+        float tb = 1.f, ta = 0.8f, hold = 1.f, tauR = 0.8f, tail = 3.f, bwStart = 3.f, bwLen = 3.f, end = 10.f;
         float az0 = 0.f, az1 = 0.f, az = 0.f, plunge = 0.5f;
         bool broke = false, sloshed = false;
         float sloshAt = 1.f;
@@ -145,8 +150,8 @@ struct Surf : Engine {
         for (int i = 0; i < kWaves; i++) { clearWave(waves.v[i]); waves.v[i].brown.setSampleRate(sr); }
         seaL = Pink(); seaR = Pink();
         seaH1L.setFreq(sr, 250.f); seaH1R.setFreq(sr, 250.f);
-        sea1L.setFreq(sr, 4000.f); sea2L.setFreq(sr, 4000.f);
-        sea1R.setFreq(sr, 4000.f); sea2R.setFreq(sr, 4000.f);
+        sea1L.setFreq(sr, 6000.f); sea2L.setFreq(sr, 12000.f);
+        sea1R.setFreq(sr, 6000.f); sea2R.setFreq(sr, 12000.f);
         seaH1L.reset(); seaH1R.reset();
         sea1L.reset(); sea2L.reset(); sea1R.reset(); sea2R.reset();
         seaBed.reset();
@@ -191,10 +196,11 @@ struct Surf : Engine {
         w->plunge = clampf(brk + rng.range(-0.15f, 0.15f), 0.f, 1.f);
         w->ta = expmap(w->plunge, 1.6f, 0.6f) * (0.8f + 0.4f * Ac) * rng.range(0.85f, 1.15f);
         w->tauR = (0.3f + 0.4f * Ac) * (variant == SAND ? 1.2f : 1.f) * rng.range(0.85f, 1.15f);
-        w->tail = (1.2f + 4.f * foam) * (0.6f + 0.6f * Ac);
-        w->bwStart = w->tb + w->ta + w->tauR * (variant == PEBBLES ? rng.range(0.2f, 0.6f) : rng.range(1.2f, 2.f));
-        w->bwLen = (1.f + 3.5f * under) * (0.6f + 0.6f * Ac) * rng.range(0.8f, 1.2f);
-        w->end = std::max(w->tb + w->ta + 4.f * w->tail, w->bwStart + w->bwLen) + 0.3f;
+        w->hold = (0.4f + 1.4f * Ac) * rng.range(0.7f, 1.3f);
+        w->tail = (2.f + 5.f * foam) * (0.6f + 0.6f * Ac);
+        w->bwStart = w->tb + w->ta + w->hold + w->tauR * (variant == PEBBLES ? rng.range(0.2f, 0.6f) : rng.range(1.2f, 2.f));
+        w->bwLen = (1.5f + 4.f * under) * (0.6f + 0.6f * Ac) * rng.range(0.8f, 1.2f);
+        w->end = std::max(w->tb + w->ta + w->hold + 4.f * w->tail, w->bwStart + w->bwLen) + 0.3f;
         float c = rng.range(-0.55f, 0.55f);
         float dir = rng.chance(0.5f) ? 1.f : -1.f;
         float run = 0.3f + 0.5f * Ac;
@@ -211,9 +217,9 @@ struct Surf : Engine {
             Side& s = w->s[k];
             float sp = k ? 1.07f : 1.f;
             s.b1.setFreq(sr, w->bodyHz * sp); s.b2.setFreq(sr, w->bodyHz * sp);
-            s.hiss.set(sr, 3000.f * sp, 0.3f);
-            s.fh1.setFreq(sr, 2500.f); s.fh2.setFreq(sr, 2500.f); s.fl.setFreq(sr, 9000.f);
-            s.rh1.setFreq(sr, 2200.f); s.rh2.setFreq(sr, 2200.f); s.rl.setFreq(sr, 13000.f);
+            s.hiss.set(sr, 2800.f * sp, 0.4f);
+            s.fh1.setFreq(sr, 1800.f); s.fh2.setFreq(sr, 1800.f); s.fl.setFreq(sr, 4500.f);
+            s.rh1.setFreq(sr, 2200.f); s.rh2.setFreq(sr, 2200.f); s.rl.setFreq(sr, variant == SAND ? 5000.f : 13000.f);
             s.bw.set(sr, 2500.f * sp, 0.6f);
             s.gout.tau = 0.06f; s.bgout.tau = 0.04f;
         }
@@ -235,16 +241,18 @@ struct Surf : Engine {
     }
 
     // the hill: up over ta, evenly in decibels from -26 dB as the
-    // recordings rise, down with tau to a tail that fades over `tail`;
+    // recordings rise, held a while (sagging 2 dB) as the white water runs
+    // up the beach, down with tau to a tail that fades over `tail`;
     // tailLvl is where the fall levels out, relative
-    static float hill(float t, float ta, float tau, float tail, float tailLvl) {
+    static float hill(float t, float ta, float hold, float tau, float tail, float tailLvl) {
         if (t <= 0.f) return 0.f;
         if (t < ta) {
             float u = 1.f - t / ta;
             return std::exp(-3.f * u) - 0.05f * u;
         }
-        float d = t - ta;
-        return (1.f - tailLvl) * std::exp(-d / tau) + tailLvl * std::exp(-d / tail);
+        if (t < ta + hold) return 1.f - 0.2f * (t - ta) / hold;
+        float d = t - ta - hold;
+        return 0.8f * ((1.f - tailLvl) * std::exp(-d / tau) + tailLvl * std::exp(-d / tail));
     }
 
     void control(Context& ctx, const Controls& c) override {
@@ -267,9 +275,9 @@ struct Surf : Engine {
             float eA = 0.f;
             if (t < w.tb) { float x = t / w.tb; eA = x * x; }
             else eA = std::exp(-(t - w.tb) / 0.4f);
-            float eR = hill(tc, w.ta, w.tauR, w.tail, 0.2f);
+            float eR = hill(tc, w.ta, w.hold, w.tauR, w.tail, 0.35f);
             // the fizz comes a moment later and stays longer
-            float eF = hill(tc - 0.3f * w.ta - 0.1f, w.ta, w.tauR * 1.6f, w.tail * 1.3f, 0.25f + 0.25f * foam);
+            float eF = hill(tc - 0.3f * w.ta - 0.1f, w.ta, w.hold, w.tauR * 1.3f, w.tail, 0.08f + 0.12f * foam);
             float eB = 0.f, tw = t - w.bwStart;
             if (tw > 0.f && tw < w.bwLen) {
                 float x = tw / w.bwLen;
@@ -279,13 +287,13 @@ struct Surf : Engine {
             for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k]; w.e1[k] = e[k] * level; }
             for (int k = 0; k < 2; k++) {
                 // the body brightens at the peak
-                float f = w.bodyHz * (k ? 1.07f : 1.f) * (0.7f + 0.8f * eR);
+                float f = w.bodyHz * (k ? 1.07f : 1.f) * (0.9f + 0.5f * eR);
                 w.s[k].b1.setFreq(sr, f); w.s[k].b2.setFreq(sr, f);
                 // the sand's hiss falls as the sheet drains
-                if (variant == SAND) w.s[k].bw.set(sr, (1300.f + 2200.f * eB) * (k ? 1.07f : 1.f), 0.6f);
+                if (variant == SAND) w.s[k].bw.set(sr, (750.f + 900.f * eB) * (k ? 1.07f : 1.f), 0.7f);
             }
             // the front runs along the beach while it breaks
-            float kk = clampf(tc / (w.ta + 2.f * w.tauR), 0.f, 1.f);
+            float kk = clampf(tc / (w.ta + w.hold + w.tauR), 0.f, 1.f);
             w.az = lerpf(w.az0, w.az1, kk);
             w.pan0[0] = w.pan1[0]; w.pan0[1] = w.pan1[1];
             panOf(w.az, w.pan1);
@@ -293,7 +301,7 @@ struct Surf : Engine {
             sum += eR * level + 0.4f * eB * level;
         }
         seaLevel0 = seaLevel;
-        seaLevel = (0.08f + 0.22f * swell) * (0.7f + 0.5f * std::min(1.f, sum));
+        seaLevel = (0.05f + 0.14f * swell) * (0.7f + 0.5f * std::min(1.f, sum));
         seaBed.update(sp, 2.f, 1.f);
     }
 
@@ -341,7 +349,7 @@ struct Surf : Engine {
                     w.kick.fire(sr, 0.012f, kk * std::min(1.f, w.A));
                     if (w.A > 0.25f) bus.event[n] = 1;
                 }
-                if (!w.sloshed && w.t >= w.tb + w.ta + w.sloshAt) {
+                if (!w.sloshed && w.t >= w.tb + w.ta + w.hold + w.sloshAt) {
                     // rocks: the water thrown up falls back
                     w.sloshed = true;
                     w.kick.fire(sr, 0.02f, 0.3f * std::min(1.f, w.A));
@@ -364,21 +372,21 @@ struct Surf : Engine {
                         s.gout.step(rng, dt);
                         float g = std::exp(0.3f * s.gout.x);
                         float body = s.b2.lp(s.b1.lp(s.pink.step(rng.bi()))) * 1.6f;
-                        float hs = s.hiss.bp(rng.bi()) * 1.1f * e[1];
+                        float hs = s.hiss.bp(rng.bi()) * 0.6f * e[1];
                         y += (body + hs) * g * e[1];
                     }
                     if (e[2] > 1e-5f) {
                         float d = dust(rng, 9000.f * e[2], dt);
-                        y += s.fl.lp(s.fh2.hp(s.fh1.hp(d))) * 1.4f * std::sqrt(e[2]) * (0.5f + foam);
+                        y += s.fl.lp(s.fh2.hp(s.fh1.hp(d))) * 0.6f * e[2] * (0.5f + foam);
                     }
                     if (e[3] > 1e-5f) {
                         float u = e[3] * (0.4f + 1.2f * under);
                         s.bgout.step(rng, dt);
                         float g = std::exp(0.45f * s.bgout.x);
                         if (variant == SAND) {
-                            y += s.bw.bp(rng.bi()) * u * 0.28f * g;
+                            y += s.bw.bp(rng.bi()) * u * 0.5f * g;
                             float d = dust(rng, 2500.f * e[3], dt);
-                            y += s.rl.lp(s.rh2.hp(s.rh1.hp(d))) * u * 0.3f;
+                            y += s.rl.lp(s.rh2.hp(s.rh1.hp(d))) * u * 0.08f;
                         } else if (variant == PEBBLES) {
                             // the rattle: a fine crowd of stones always, and
                             // the rushes, thousands of them at once
