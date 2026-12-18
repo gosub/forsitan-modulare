@@ -25,17 +25,25 @@
 //             pocket it traps
 //   foam      the fizz: tiny bubbles bursting at the surface, ticks of noise
 //             and the high rings of the smallest, thinning out
-//   backwash  the water drawn back, heard from behind the foam: well
-//             under the crash, darker, roughened as the sheet breaks into
-//             rivulets, over the low slosh of the water's weight; by beach:
+//   backwash  the water drawn back, well under the crash and inside the
+//             wash, roughened as the sheet breaks into rivulets, over the
+//             low slosh of the water's weight; by beach:
 //             Sand     a sheet draining, a falling band of hiss, and the
 //                      crackle of air leaving the sand
 //             Pebbles  the drag: stones knocking stones, a click and a short
 //                      ring each, hundreds a second, the rattle of shingle
 //             Rocks    water draining from the gaps, streams of bubbles, and
 //                      drips; the water thrown up falls back first
-// Under the waves a far bed of low noise breathes with them: the rest of the
-// sea. Wave size drifts slowly, so sets of bigger waves come and go.
+// Between the waves the sea never goes quiet. Recordings of surf, measured
+// wave by wave (aligned on each crash and averaged), sink only 6 to 11 dB
+// between crashes and keep the crash's colour while they do, centred near
+// 2 kHz, and every band of them is grainy, the highs most of all: they are
+// made of events, spray and bursting bubbles, not of hiss. So a wash runs
+// under everything: a band with the crash's colour, broken into gouts, and
+// a crackle of rounded clicks, rising with the breaks and lingering after.
+// The crash carries its own crackle the same way. Under it all a far bed of
+// low noise breathes with the waves. Wave size drifts slowly, so sets of
+// bigger waves come and go.
 #pragma once
 
 #include "engine.hpp"
@@ -97,6 +105,8 @@ struct Surf : Engine {
         Pink bwPink;
         OnePole bwBody1, bwBody2;
         float rough = 0.f, roughK = 0.99f;
+        // the crash's own crackle: spray and bursting bubbles, events not noise
+        OnePole sp1L, sp2L, sp1R, sp2R, spl1L, spl2L, spl1R, spl2R, cbL, cbR;
         float bwAcc = 0.f, bwAccL = 0.f, bwAccR = 0.f;
         // block envelopes, ramped: approach, crash, foam, backwash
         float e0[4] = {0.f, 0.f, 0.f, 0.f}, e1[4] = {0.f, 0.f, 0.f, 0.f};
@@ -117,6 +127,16 @@ struct Surf : Engine {
     Bed seaBed;
     Drift sets;
     float seaLevel = 0.f, seaLevel0 = 0.f;
+    // the wash: the broken water that never quite stops, the foam of the
+    // last waves and the breakers further along, with the crash's colour
+    // and its crackle. Recordings of surf sink only 6 to 11 dB between
+    // waves, and keep the spectrum of the break while they do.
+    Pink washPL, washPR;
+    OnePole wh1L, wh2L, wl1L, wl2L, wh1R, wh2R, wl1R, wl2R;
+    OnePole ch1L, ch2L, ch1R, ch2R, cl1L, cl2L, cl1R, cl2R;
+    Bed washBed;
+    float washEnv = 0.f, washLevel = 0.f, washLevel0 = 0.f;
+    float washGrainL = 0.f, washGrainR = 0.f, washGrainK = 0.99f;
 
     int variant = 0;
     float swell = 0.5f, period = 0.5f, brk = 0.5f, foam = 0.5f, under = 0.5f;
@@ -144,6 +164,19 @@ struct Surf : Engine {
         sea1R.setFreq(sr, 2500.f); sea2R.setFreq(sr, 2500.f);
         sea1L.reset(); sea2L.reset(); sea1R.reset(); sea2R.reset();
         seaBed.reset();
+        washPL = Pink(); washPR = Pink();
+        OnePole* hp[] = {&wh1L, &wh2L, &wh1R, &wh2R};
+        OnePole* lp[] = {&wl1L, &wl2L, &wl1R, &wl2R};
+        OnePole* ck[] = {&ch1L, &ch2L, &ch1R, &ch2R};
+        for (OnePole* f : hp) { f->setFreq(sr, 450.f); f->reset(); }
+        for (OnePole* f : lp) { f->setFreq(sr, 3500.f); f->reset(); }
+        for (OnePole* f : ck) { f->setFreq(sr, 3000.f); f->reset(); }
+        OnePole* cl[] = {&cl1L, &cl2L, &cl1R, &cl2R};
+        for (OnePole* f : cl) { f->setFreq(sr, 5000.f); f->reset(); }
+        washBed.reset();
+        washEnv = 0.f; washLevel = washLevel0 = 0.f;
+        washGrainL = washGrainR = 0.f;
+        washGrainK = std::exp(-1.f / (0.03f * sr));
         sets.set(sr / kBlock, 6.f);
         sets.reset(0.5f);
         seaLevel = seaLevel0 = 0.f;
@@ -161,6 +194,9 @@ struct Surf : Engine {
         w.bwLp1L.reset(); w.bwLp2L.reset(); w.bwLp1R.reset(); w.bwLp2R.reset();
         w.bwPink = Pink(); w.bwBody1.reset(); w.bwBody2.reset();
         w.rough = 0.f;
+        w.sp1L.reset(); w.sp2L.reset(); w.sp1R.reset(); w.sp2R.reset();
+        w.spl1L.reset(); w.spl2L.reset(); w.spl1R.reset(); w.spl2R.reset();
+        w.cbL.reset(); w.cbR.reset();
         w.bwAcc = w.bwAccL = w.bwAccR = 0.f;
         for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k] = 0.f; }
         w.acc = w.accL = w.accR = 0.f;
@@ -211,10 +247,15 @@ struct Surf : Engine {
         w->cloudHz = rng.range(800.f, 1300.f) / std::sqrt(0.5f + A);
         w->grainK = std::exp(-1.f / (0.004f * sr));
         w->roughK = std::exp(-1.f / (0.025f * sr));
-        float bwCut = variant == SAND ? 1800.f : variant == PEBBLES ? 2600.f : 2200.f;
+        float bwCut = variant == SAND ? 5000.f : variant == PEBBLES ? 9000.f : 5000.f;
         w->bwLp1L.setFreq(sr, bwCut); w->bwLp2L.setFreq(sr, bwCut);
         w->bwLp1R.setFreq(sr, bwCut * 1.1f); w->bwLp2R.setFreq(sr, bwCut * 1.1f);
         w->bwBody1.setFreq(sr, 300.f); w->bwBody2.setFreq(sr, 300.f);
+        w->sp1L.setFreq(sr, 3000.f); w->sp2L.setFreq(sr, 3000.f);
+        w->sp1R.setFreq(sr, 3000.f); w->sp2R.setFreq(sr, 3000.f);
+        w->spl1L.setFreq(sr, 5000.f); w->spl2L.setFreq(sr, 5000.f);
+        w->spl1R.setFreq(sr, 5000.f); w->spl2R.setFreq(sr, 5000.f);
+        w->cbL.setFreq(sr, 3500.f); w->cbR.setFreq(sr, 3500.f);
         w->bubT = w->tickT = w->dripT = 0.f;
         float fac = 1.f + 0.3f * (1.f - std::min(1.f, A));
         w->spot.update(*ctx.space, w->az0, fac, true);
@@ -276,8 +317,15 @@ struct Surf : Engine {
             sum += eC * level + 0.5f * eB * level;
         }
         seaLevel0 = seaLevel;
-        seaLevel = (0.08f + 0.25f * swell) * (0.7f + 0.5f * std::min(1.f, sum));
+        seaLevel = (0.05f + 0.16f * swell) * (0.7f + 0.5f * std::min(1.f, sum));
         seaBed.update(sp, 2.f, 1.f);
+        // the wash rises with the breaks in a second or two and lingers
+        float blk = kBlock / sr;
+        float tgt = std::min(1.2f, sum);
+        washEnv += (tgt - washEnv) * (1.f - std::exp(-blk / (tgt > washEnv ? 1.2f : 5.f)));
+        washLevel0 = washLevel;
+        washLevel = std::sqrt(swell) * (0.5f + 0.6f * washEnv);
+        washBed.update(sp, 1.4f, 1.f);
     }
 
     Tick* tick(Context& ctx, int wi, float ms, float amp, float hz, bool high) {
@@ -344,19 +392,25 @@ struct Surf : Engine {
                     while (w.bubT <= 0.f) {
                         w.bubT += rng.expo(1.f / std::max(1.f, rate));
                         float r = cloudRadius(rng, 1.4f + 1.f * std::min(1.f, w.A));
-                        bubble(ctx, i, r, 0.1f * std::exp(0.4f * rng.gauss()), 0.07f * std::sqrt(r) * std::exp(0.5f * rng.gauss()));
+                        bubble(ctx, i, r, 0.1f * std::exp(0.4f * rng.gauss()), 0.06f * std::sqrt(std::sqrt(r)) * std::exp(0.35f * rng.gauss()));
                         // and the spray falling back: a splash per few bubbles
                         if (rng.chance(0.3f)) tick(ctx, i, rng.range(0.2f, 1.f), 0.1f * std::exp(0.6f * rng.gauss()), 1500.f, true);
                     }
                     // the rest of the cloud: a band grained by arrivals
                     if (rng.uni() < 2500.f * dt) w.grain += rng.uni();
                     w.grain *= w.grainK;
-                    float gr = 0.2f + std::min(1.5f, w.grain);
-                    float bl = w.cloudL.bp(rng.bi()) * gr, br = w.cloudR.bp(rng.bi()) * gr;
+                    float gr = 0.6f + 0.5f * std::min(1.2f, w.grain);
+                    float bl = w.cbL.lp(w.cloudL.bp(rng.bi())) * gr, br = w.cbR.lp(w.cloudR.bp(rng.bi())) * gr;
                     float lo = w.body2.lp(w.body1.lp(w.pink.step(rng.bi()))) * 1.2f;
                     float cr = e[1] * (1.f + 0.6f * w.plunge);
                     wl += (bl * 0.8f + lo * 0.25f) * cr;
                     wr += (br * 0.8f + lo * 0.25f) * cr;
+                    // the crackle: thousands of clicks a second, uneven
+                    float dl = 0.f, dr = 0.f;
+                    if (rng.uni() < 1500.f * e[1] * dt) dl = rng.bi() * std::exp(0.8f * rng.gauss());
+                    if (rng.uni() < 1500.f * e[1] * dt) dr = rng.bi() * std::exp(0.8f * rng.gauss());
+                    wl += w.spl2L.lp(w.spl1L.lp(w.sp2L.hp(w.sp1L.hp(dl)))) * 4.f * std::sqrt(e[1]);
+                    wr += w.spl2R.lp(w.spl1R.lp(w.sp2R.hp(w.sp1R.hp(dr)))) * 4.f * std::sqrt(e[1]);
                 }
                 mono += w.thump.step(w.kick.step()) * 0.5f;
                 if (e[2] > 1e-5f) {
@@ -393,14 +447,14 @@ struct Surf : Engine {
                     } else if (variant == PEBBLES) {
                         // stones knocking stones, densest mid-drag: many and
                         // small, a rattle rather than clicks
-                        float rate = (1500.f + 4000.f * under) * e[3] / std::max(0.2f, std::min(1.f, w.A));
+                        float rate = (2500.f + 5000.f * under) * e[3] / std::max(0.2f, std::min(1.f, w.A));
                         while (w.dripT <= 0.f) {
                             w.dripT += rng.expo(1.f / std::max(1.f, rate));
-                            Tick* k = tick(ctx, i, rng.range(0.1f, 0.4f), 0.07f * u * rg * std::exp(0.7f * rng.gauss()), 600.f, true);
+                            Tick* k = tick(ctx, i, rng.range(0.05f, 0.2f), 0.35f * u * rg * std::exp(0.7f * rng.gauss()), 2000.f, true);
                             k->ring = true;
                             k->back = true;
                             float dec = rng.range(0.003f, 0.01f);
-                            k->mode.set(sr, expmap(rng.uni(), 450.f, 3000.f), dec, 1.5f);
+                            k->mode.set(sr, expmap(rng.uni(), 1500.f, 7000.f), dec, 1.5f);
                             k->life = (int)((dec * 1.3f + 0.001f) * sr);
                         }
                         w.bwAccL += w.bwL.bp(rng.bi()) * u * 0.18f * rg;
@@ -472,6 +526,24 @@ struct Surf : Engine {
             float a = sea2L.lp(sea1L.lp(seaL.step(rng.bi()))) * 0.75f * sl;
             float b = sea2R.lp(sea1R.lp(seaR.step(rng.bi()))) * 0.75f * sl;
             seaBed.put(a, b, bus, n);
+            // the wash: a band with the crash's colour, and its crackle
+            float wv = washLevel0 + (washLevel - washLevel0) * x;
+            if (wv > 1e-5f) {
+                // grained: broken water arrives in gouts, not as a steady hiss
+                if (rng.uni() < 40.f * dt) washGrainL += rng.uni();
+                if (rng.uni() < 40.f * dt) washGrainR += rng.uni();
+                washGrainL *= washGrainK; washGrainR *= washGrainK;
+                float gl = 0.3f + std::min(1.5f, 1.5f * washGrainL), gr = 0.3f + std::min(1.5f, 1.5f * washGrainR);
+                float nl = wl2L.lp(wl1L.lp(wh2L.hp(wh1L.hp(washPL.step(rng.bi()))))) * gl;
+                float nr = wl2R.lp(wl1R.lp(wh2R.hp(wh1R.hp(washPR.step(rng.bi()))))) * gr;
+                float dl = 0.f, dr = 0.f;
+                float cr = 1000.f * wv * dt;
+                if (rng.uni() < cr) dl = rng.bi() * std::exp(0.8f * rng.gauss());
+                if (rng.uni() < cr) dr = rng.bi() * std::exp(0.8f * rng.gauss());
+                nl = nl * 0.5f + cl2L.lp(cl1L.lp(ch2L.hp(ch1L.hp(dl)))) * 2.2f;
+                nr = nr * 0.5f + cl2R.lp(cl1R.lp(ch2R.hp(ch1R.hp(dr)))) * 2.2f;
+                washBed.put(nl * wv, nr * wv, bus, n);
+            }
         }
         for (int i = 0; i < kBub; i++) if (bubs.v[i].on) bubs.v[i].tidy();
     }
