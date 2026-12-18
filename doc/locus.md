@@ -79,7 +79,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Foliage | wind | density | leaf | swell | gusts | Leaves, Grass, Pines |
 | Fire | size | crackle | density | hiss | roar | Wood, Brush, Fireplace |
 | Thunder | rate | power | rumble | crack | echo |  |
-| Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Mix |
+| Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Crow, Tawny owl, Mix |
 | Insects | count | temp | sync | pitch | pulse | Field cricket, Tree cricket, Grasshopper, Cicada |
 | Buzz | count | wingbeat | erratic | fly-by | texture | Mosquito, Fly, Bee, Swarm |
 | Frogs | count | activity | sync | pitch | response | Spring peeper, Green tree frog, American toad, Bullfrog, Chorus frog, Pond |
@@ -290,15 +290,16 @@ Thunder is mostly bass: it is thin on small speakers.
 
 Every note is sung by Farnell's model of a bird's voice box (ch. 51, the
 bird patches): two pulse oscillators for the bronchi through a ring
-modulator into the syrinx, two resonances for the trachea, a beak.
-Farnell says the hard part is not the voice but the control data, and
-proposes breakpoint lists; that is what a species is: its notes as pitch
-and loudness envelopes, its phrases, how it strings them into bouts and how
-long it rests. The house sparrow, the two owls and the gull come from the
-models in Bill Schottstaedt's `animals.scm` (the Snd package), taken from
-sonograms and converted by `tools/locus/gen_birds.py`; the robin,
-blackbird, cuckoo, collared dove and scops owl are written for locus from
-descriptions of their songs (`tools/locus/birds_eu.json`).
+modulator into the syrinx, two resonances for the trachea, a beak. Farnell
+says the hard part is not the voice but the control data, and proposes
+breakpoint lists; that is what a species is: its notes as pitch and
+loudness envelopes, its phrases, how it strings them into bouts and how
+long it rests. The house sparrow, the two owls, the gull and the crow come
+from the models in Bill Schottstaedt's `animals.scm` (the Snd package),
+taken from sonograms and converted by `tools/locus/gen_birds.py`; the
+robin, blackbird, cuckoo, collared dove, scops owl and tawny owl are
+written for locus from descriptions of their songs
+(`tools/locus/birds_eu.json`).
 
 - **count**: one bird up to twenty-four, of which only the species' usual
   share sings at once (so the middle is two cuckoos, not seven).

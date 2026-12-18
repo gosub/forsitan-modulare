@@ -432,8 +432,10 @@ species; Snd's licence is compatible.
   Train and Aircraft use it; Buzz has a smaller one of its own.
 - **The panel**: ENGINE with a small VARIANT knob under it on the left;
   AMOUNT and P1-P4 on big knobs in the other five places.
-- **Birds** has ten variants: the six European species, then the long-eared
-  owl, barn owl and common gull from animals.scm, then Mix. The species not
+- **Birds** has twelve variants: the six European species, then the
+  long-eared owl, barn owl and common gull from animals.scm, then the crow
+  (animals.scm's American crow, whose caw is close to ours) and the tawny
+  owl (written from descriptions), then Mix. The species not
   in animals.scm are written from descriptions of their songs, not
   transcribed from recordings, so no recording licence is involved.
   **Frogs** has five animals.scm species and a pond of all five.

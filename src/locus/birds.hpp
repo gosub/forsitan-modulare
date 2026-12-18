@@ -403,7 +403,7 @@ struct Birds : Engine {
         return v < birdsdata::kBirdCount ? birdsdata::kSpecies[v].name : "Mix";
     }
     float trim() const override {
-        static const float t[kVariants] = {1.09f, 0.85f, 1.88f, 1.92f, 1.27f, 2.66f, 2.08f, 4.49f, 1.43f, 1.11f};
+        static const float t[kVariants] = {1.09f, 0.85f, 1.88f, 1.92f, 1.27f, 2.66f, 2.08f, 4.49f, 1.43f, 1.6f, 1.8f, 1.11f};
         return t[variant];
     }
 
