@@ -19,7 +19,11 @@ float levelKnob(float g) { return std::sqrt(std::max(0.f, g) * 0.5f); }
 struct LevelQuantity : ParamQuantity {
     float getDisplayValue() override {
         float g = levelGain(getValue());
-        return g > 1e-5f ? 20.f * std::log10(g) : -100.f;
+        if (g <= 1e-5f) return -100.f;
+        // to a thousandth of a dB: the default's float error (sqrt(0.5)
+        // squared and doubled is not exactly 1) would show as -5.2e-07;
+        // + 0 turns the -0 that rounding leaves into 0
+        return std::round(20.f * std::log10(g) * 1000.f) / 1000.f + 0.f;
     }
     void setDisplayValue(float db) override { setValue(levelKnob(std::pow(10.f, db / 20.f))); }
 };
