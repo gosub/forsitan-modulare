@@ -266,8 +266,10 @@ struct Footsteps : Engine {
         people = c.amount; pace = c.p[0]; weight = c.p[1]; irregular = c.p[2]; roll = c.p[3];
         int cap = std::min<int>(kWalkers, ctx.cap(kWalkers));
         slots = std::min(cap, 1 + (int)(people * people * 5.f + 0.5f));
-        // PACE is the patch's walkspeed slider, its saved 0.14 at the centre
-        ws = expmap(pace, 0.03f, 0.653f);
+        // PACE is the patch's walkspeed slider, 0.057 at the centre (the
+        // patch saves 0.14, two steps a second, which reads as hurried):
+        // 1.2 steps a second at the bottom, 1.5 at the centre, a run at the top
+        ws = expmap(pace, 0.005f, 0.653f);
         weightMul = expmap(weight, 0.62f, 1.6f);
         // ROLL is the patch's roll slider, its saved 0.173 at the centre
         rollSlider = 0.6f * std::pow(roll, 1.8f);

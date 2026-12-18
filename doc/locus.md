@@ -464,7 +464,8 @@ the patch: it walks on dirt and adds a splash at each step, bubbles and
 drops falling back. Added: several walkers crossing the field.
 
 - **people**: one walker to six.
-- **pace**: a stroll to a run, the weight moving from heel to ball.
+- **pace**: a slow stroll (about 1.2 steps a second) to a run, the weight
+  moving from heel to ball; 1.5 steps a second at the centre.
 - **weight**: light to heavy.
 - **irregular**: an even gait to strides and steps that change from one to
   the next.
