@@ -456,12 +456,14 @@ reflection sweeps a comb as it nears, the book's "phasing on approach".
 Farnell's walker (ch. 49). The patch separates the walker from the ground,
 and so does this: a stride cycle sets each foot's contact, overlapping
 when walking and with a flight between them when running; each contact is
-the book's ground force, heel, the outer edge of the foot and ball; and the
-surface turns that force into sound. Dirt is a thud over a crackle,
+the book's ground force, heel, the outer edge of the foot and ball; and
+the surface turns that force into sound. Dirt is a thud over a crackle,
 Gravel's crunch is filtered noise, Wood a few narrow board resonances,
-Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not in
-the patch: it walks on dirt and adds a splash at each step, bubbles and
-drops falling back. Added: several walkers crossing the field.
+Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not
+in the patch: it walks on dirt, heard through the water, and each step is
+a slap on the surface, a spray that falls back as a patter of droplets (a
+few trapping a bubble), and a short suck as the foot lifts. Added: several
+walkers crossing the field.
 
 - **people**: one walker to six.
 - **pace**: a slow stroll (about 1.2 steps a second) to a run, the weight

@@ -34,9 +34,8 @@
 // Each foot has its own texture, as each has its own texturesource in the
 // patch. The patch's menu also names concrete and metal but builds neither.
 // Asphalt is replaced by the patch's dirt. Puddles is not in the patch: it
-// walks on dirt and keeps the splash this engine had (a band of noise at
-// the strike, bubbles, drops falling back), since without it there is no
-// water.
+// walks on dirt, heard softer through the water, and adds a foot into
+// shallow water (see splash()), since without it there is no water.
 // Added, not in the patch: several walkers crossing the field, each on a
 // straight line placed by a Spot that follows it; IRREGULAR, a little
 // change of stride and force from step to step (the patch's phasor is
@@ -45,6 +44,7 @@
 
 #include "engine.hpp"
 #include "gens.hpp"
+#include "liquid.hpp"
 
 namespace locus {
 
@@ -68,7 +68,7 @@ struct Footsteps : Engine {
     enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES };
 
     enum { kWalkers = 6 };
-    enum { kBubbles = 6 };
+    enum { kBubbles = 4, kDrops = 8 };
     enum { kCos = 2048 };
 
     // Pd's cos~ / osc~ table, read with linear interpolation; x in cycles
@@ -165,11 +165,13 @@ struct Footsteps : Engine {
         float lopAcc = 0.f, snapTimer = 0.f, ball = 0.5f;
         Foot foot[2];
         // puddles
-        Bubble bub[kBubbles];
-        float bubAt[kBubbles];
-        float bubSize[kBubbles];
-        float splashE = 0.f, splashDec = 0.f;
-        Svf splashBp;
+        VdBubble bub[kBubbles];
+        float dropAt[kDrops], dropAmp[kDrops];
+        NoiseBurst drop[kDrops];
+        float slapE = 0.f, slapDec = 0.f, sprayE = 0.f, sprayDec = 0.f, sprayHz = 2000.f;
+        float suckAt = -1.f, suckT = 1.f, suckLen = 0.1f, suckAmp = 0.f;
+        OnePole slapLp, slapLp2, sprayLp, sprayLp2, dropLp, dropLp2;
+        Svf sprayBp, suckBp;
         Spot spot;
     };
     Walker w[kWalkers];
@@ -222,9 +224,12 @@ struct Footsteps : Engine {
             a.rateMul = 1.f;
             a.lopAcc = 0.f; a.snapTimer = 0.f; a.ball = 0.5f;
             for (int k = 0; k < 2; k++) { a.foot[k].reset(); tuneFoot(ctx.sr, a.foot[k]); }
-            for (int k = 0; k < kBubbles; k++) { a.bub[k].on = false; a.bubAt[k] = -1.f; }
-            a.splashE = 0.f;
-            a.splashBp.reset();
+            for (int k = 0; k < kBubbles; k++) a.bub[k].on = false;
+            for (int k = 0; k < kDrops; k++) { a.dropAt[k] = -1.f; a.drop[k].e = 0.f; a.drop[k].tone.reset(); }
+            a.slapE = a.sprayE = 0.f;
+            a.suckAt = -1.f; a.suckT = 1.f;
+            a.slapLp.reset(); a.slapLp2.reset(); a.sprayLp.reset(); a.dropLp.reset(); a.dropLp2.reset(); a.sprayLp2.reset();
+            a.sprayBp.reset(); a.suckBp.reset();
             a.spot.reset();
             // the first walker is on its way at once, the others follow
             a.idle = i == 0 ? rng.range(0.f, 0.3f) : rng.range(0.5f, 6.f);
@@ -276,6 +281,7 @@ struct Footsteps : Engine {
         float idleMean = expmap(people, 12.f, 1.f);
         for (int i = 0; i < kWalkers; i++) {
             Walker& a = w[i];
+            for (int b = 0; b < kBubbles; b++) if (a.bub[b].on) a.bub[b].tidy();
             if (!a.walking) {
                 if (i >= slots) continue;
                 a.idle -= dt;
@@ -360,9 +366,10 @@ struct Footsteps : Engine {
                     // gravel, grass and snow scale their output by g: a foot
                     // in the air (g near 0, the ramp resting) adds nothing
                     if (g < 1e-3f && (variant == GRAVEL || variant == GRASS || variant == SNOW)) continue;
-                    out += texture(ct, f, g, sr, rng);
+                    // in water the ground is heard through it, softer
+                    out += texture(ct, f, g, sr, rng) * (variant == PUDDLES ? 0.6f : 1.f);
                 }
-                if (variant == PUDDLES) out += water(a, sr, rng);
+                if (variant == PUDDLES) out += water(ctx, a, sr, rng);
                 a.spot.put(out * lv * 4.f, bus, n);
             }
         }
@@ -424,36 +431,93 @@ struct Footsteps : Engine {
         return x;
     }
 
-    // Puddles only: the splash this engine had before the port
+    // Puddles only, not in the patch: a foot into shallow water. The sole
+    // slaps the surface (a short burst, dark); a sheet of spray goes up and
+    // falls back as a patter of droplets over the next half second, a few
+    // of them trapping a bubble (van den Doel's, as Water has it: damped by
+    // its size, its pitch rising); lifting the foot, the water closes under
+    // it with a short suck.
     void splash(Context& ctx, Walker& a, float lv) {
         Rng& rng = *ctx.rng;
         float sr = ctx.sr;
-        a.splashE = 0.25f * weightMul;
-        a.splashDec = std::exp(-6.9f / (rng.range(0.08f, 0.16f) * sr));
-        a.splashBp.set(sr, rng.range(900.f, 2200.f), 0.8f);
-        int nb = 1 + rng.below(3);
-        for (int k = 0; k < nb && k < kBubbles; k++) {
-            if (a.bub[k].on) continue;
-            a.bubAt[k] = rng.range(0.02f, 0.3f);
-            a.bubSize[k] = rng.range(0.05f, 0.4f);
+        float wk = weightMul * rng.range(0.8f, 1.2f);
+        a.slapE = 0.25f * wk;
+        a.slapDec = std::exp(-6.9f / (rng.range(0.012f, 0.025f) * sr));
+        float slapHz = rng.range(1800.f, 3000.f);
+        a.slapLp.setFreq(sr, slapHz);
+        a.slapLp2.setFreq(sr, slapHz);
+        a.sprayE = 0.1f * wk;
+        a.sprayDec = std::exp(-6.9f / (rng.range(0.12f, 0.22f) * sr));
+        a.sprayHz = rng.range(1800.f, 2800.f);
+        a.sprayLp.setFreq(sr, 4500.f);
+        a.sprayLp2.setFreq(sr, 4500.f);
+        a.dropLp.setFreq(sr, 4000.f);
+        a.dropLp2.setFreq(sr, 4000.f);
+        int nd = 4 + rng.below(5);
+        for (int k = 0; k < nd && k < kDrops; k++) {
+            // the spray falls back: most of it soon, the last later
+            float t = 0.04f + 0.4f * std::pow(rng.uni(), 1.6f);
+            a.dropAt[k] = t;
+            a.dropAmp[k] = rng.range(0.04f, 0.12f) * wk * (1.f - 0.8f * t / 0.44f);
         }
+        // the foot lifts some way into the step
+        float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
+        a.suckAt = stride * rng.range(0.35f, 0.5f);
+        a.suckT = 1.f;
+        a.suckLen = rng.range(0.07f, 0.13f);
+        a.suckAmp = rng.range(0.05f, 0.1f) * wk;
         (void)lv;
     }
-    float water(Walker& a, float sr, Rng& rng) {
-        float sp = 0.f;
-        if (a.splashE > 1e-4f) {
-            sp = a.splashBp.bpNorm(rng.bi()) * a.splashE;
-            a.splashE *= a.splashDec;
+    float water(Context& ctx, Walker& a, float sr, Rng& rng) {
+        float y = 0.f;
+        float isr = 1.f / sr;
+        if (a.slapE > 1e-4f) {
+            y += a.slapLp2.lp(a.slapLp.lp(rng.bi())) * a.slapE * 1.5f;
+            a.slapE *= a.slapDec;
         }
-        float bb = 0.f;
-        for (int k = 0; k < kBubbles; k++) {
-            if (a.bubAt[k] >= 0.f) {
-                a.bubAt[k] -= 1.f / sr;
-                if (a.bubAt[k] < 0.f) a.bub[k].fire(sr, a.bubSize[k], rng.range(0.03f, 0.08f) * weightMul, rng.range(0.8f, 2.2f));
+        if (a.sprayE > 1e-4f) {
+            // the band falls as the sheet thins; each sample a grain or not
+            float f = a.sprayHz * (0.6f + 0.4f * a.sprayE / 0.1f);
+            a.sprayBp.set(sr, f, 1.5f);
+            float g = rng.chance(0.3f) ? 1.f : 0.25f;
+            y += a.sprayLp2.lp(a.sprayLp.lp(a.sprayBp.bpNorm(rng.bi() * g))) * a.sprayE;
+            a.sprayE *= a.sprayDec;
+        }
+        float dr = 0.f;
+        for (int k = 0; k < kDrops; k++) {
+            if (a.dropAt[k] >= 0.f) {
+                a.dropAt[k] -= isr;
+                if (a.dropAt[k] < 0.f) {
+                    a.drop[k].fire(sr, rng.range(1.f, 3.f), a.dropAmp[k], 8000.f, false);
+                    if (rng.chance(0.35f)) {
+                        for (int b = 0; b < kBubbles; b++) {
+                            if (a.bub[b].on) continue;
+                            a.bub[b].fire(sr, rng.range(1.5f, 4.f), rng.range(0.1f, 0.3f), 0.25f * a.dropAmp[k], 0);
+                            break;
+                        }
+                    }
+                }
             }
-            if (a.bub[k].on) bb += a.bub[k].tick(sr);
+            if (a.drop[k].e > 1e-4f) dr += a.drop[k].step(rng);
         }
-        return sp + bb;
+        // the droplets land as soft ticks, nothing sharp above 4 kHz
+        y += 1.6f * a.dropLp2.lp(a.dropLp.lp(dr));
+        for (int b = 0; b < kBubbles; b++)
+            if (a.bub[b].on) y += a.bub[b].step();
+        if (a.suckAt >= 0.f) {
+            a.suckAt -= isr;
+            if (a.suckAt < 0.f) a.suckT = 0.f;
+        }
+        if (a.suckT < 1.f) {
+            // a rising hollow band under a bell
+            float u = a.suckT;
+            a.suckBp.set(sr, 300.f + 900.f * u, 4.f);
+            float e = std::sin(kPi * u);
+            y += a.suckBp.bpNorm(rng.bi()) * e * e * a.suckAmp;
+            a.suckT += isr / a.suckLen;
+        }
+        (void)ctx;
+        return y;
     }
 };
 
