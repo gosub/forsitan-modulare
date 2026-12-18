@@ -1,7 +1,8 @@
-// locus - Machinery, after Farnell's Designing Sound, the clocks and motors
-// practicals (chapters 43 and 44), re-implemented from the signal flow of the
-// book's Pure Data patches. The patches are Andy Farnell's; none of their
-// code is copied here.
+// locus - Machinery. Clockwork is Farnell's clock (Designing Sound, chapter
+// 43), re-implemented from the signal flow of the book's Pure Data patch;
+// the patches are Andy Farnell's, none of their code is copied here. The
+// four machine rooms are built here from the things a machine room is heard
+// as, around the motor of his chapter 44.
 //
 // Clockwork is the patch CLOCK/clock-all1.pd. A metro (125 ms at the default
 // speed) counts round eight steps. Every step fires the escapement (the
@@ -19,41 +20,45 @@
 // line also takes the first's output), size 0.09 in the patch. POLY puts
 // more of these clocks in the room, each its own rate, pitch and case.
 //
-// Factory, Workshop, Pump and Press are the motor of MOTORS/motor2.pd
-// driving the clock's mechanisms. The motor is the patch's: a phasor at the
-// drive rate, the rotor (drive^4 gating a 0.71 offset plus bp~ 4000 Q 1
-// brush noise at the brush level), the stator (1 / (1 + cos^2 of twice the
-// drive) - 0.5) and the tube (the cosine of the drive plus a 178 Hz
-// oscillator, through two hip~ 180), mixed at the patch's levels. The shaft
-// it drives turns at a fixed gearing below it, and mechanisms geared to the
-// shaft at rational ratios strike at fixed points of their turn (ch. 43: a
-// deterministic chain of events). Each strike is the clock's own voice: a
-// bangburst pattern into an mclick, three noise bands at the mechanism's
-// pitches under squared decays, so a heavy part is an mclick tuned low with
-// long decays, as the patch's clock hand is. All of them, and the motor,
-// excite one bodyresonance~ sized for the machine: the clock case becomes
-// the pump house or the press frame.
-//
-// Knobs onto the patches' controls:
-//   speed   clockwork: the metro period (125 ms at the centre); machines:
-//           the motor's drive rate (motor2's max-speed)
-//   load    clockwork: the body size (bodyresonance's argument, 0.09 at the
-//           centre, smaller cases higher); machines: the shaft drags (8%)
-//           and the brush level and tube resonance rise (motor2's
-//           brush-level and tube-res, the patch's values at the centre)
-//   poly    how many clocks, or how many mechanisms
-//   impact  the decay times of every sqdec (the patch's at the centre,
-//           half to twice)
-//   rattle  how much of each bangburst pattern sounds: one click at 0, the
-//           patch's pattern at the centre, extra counts of the burst filling
-//           in toward 1
-// Dropped from the earlier engine, as no patch has them: the per-mechanism
-// modal bodies, the loose-part bounces and chatter, the breathing noise
-// bands of the pump and press.
+// The machine rooms. An earlier version voiced every part of a machine with
+// the clock's tick, tuned lower, and a factory came out as a room of
+// pendulum clocks: a clock's tick is a click with narrow bands, and steel
+// struck in a hall is not. So here each machine is made of what it is
+// heard as:
+//   steel     a struck part rings: six modes of a free beam (1, 2.76, 5.40,
+//             8.93, 13.3, 18.6), each a damped phasor, the high ones dying
+//             first; a strike adds to what is ringing, so a part hit again
+//             does not click. The contact is a short lowpassed burst, harder
+//             strikes brighter
+//   thud      a heavy blow: three low plate modes (1, 1.6, 2.3 of 45-70 Hz)
+//             and a dark burst
+//   air       compressed air let out: noise through a wide band at 2.5-5
+//             kHz, swelling in 5 ms, dying over a few hundred
+//   whine     a hydraulic pump or a gearbox: a tone and two harmonics that
+//             fall under load
+//   motor     motor2.pd of chapter 44, as before: the hum of the drive
+// and the rooms are those layered:
+//   Factory   the drive's hum, two stamping presses on their own cycles
+//             (a thud and the die ringing), a conveyor's rollers, air let
+//             out of the tooling, parts dropped into a steel bin
+//   Workshop  a small motor, a hammer on steel in bursts of strokes, a
+//             grinder that bites and lets go, a drill press, a bin, air
+//   Pump      the motor, piston pumps (a thud per stroke, the valves
+//             knocking, water gurgling through), a relief valve hissing,
+//             the pipes knocking now and then
+//   Press     a hydraulic press: the pump whines up as the ram loads, the
+//             ram lands (thud, the frame ringing), the air goes out, the
+//             whine sinks; a second press out of step, a conveyor, a bin
+// Knobs: SPEED the motor's drive and every cycle's rate (half to twice);
+// LOAD the motor's brush and tube (motor2's brush-level and tube-res) and
+// how hard the blows land; POLY how many machines; IMPACT how hard the
+// steel is struck and how long it rings; RATTLE the loose parts: second
+// strikes after a blow, the conveyor's rattle.
 #pragma once
 
 #include "engine.hpp"
 #include "gens.hpp"
+#include "liquid.hpp"
 
 namespace locus {
 
@@ -71,11 +76,11 @@ struct Machinery : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[5] = {6.5f, 12.f, 4.6f, 11.f, 0.95f};
+        static const float t[5] = {1.3f, 2.f, 1.8f, 11.f, 0.85f};
         return t[variant];
     }
     enum { FACTORY, WORKSHOP, PUMP, CLOCKWORK, PRESS };
-    enum { kMechs = 6, kHits = 3, kClocks = 4, kBodyLen = 16384 };
+    enum { kMachines = 6, kClocks = 4, kBodyLen = 16384 };
 
     // ---- Pd objects ----------------------------------------------------
 
@@ -201,111 +206,99 @@ struct Machinery : Engine {
         }
     };
 
-    // ---- the machines ----------------------------------------------------
+    // ---- the machine rooms ------------------------------------------------
 
-    struct Hit { float at, amp, fmul; };
-    struct MechDef {
-        float ratio;              // turns per shaft turn
-        int nHits;
-        Hit hit[kHits];
-        float f[3], ms[3];        // the mclick
-        float q;
-        int mask;                 // bangburst counts that fire it
-        float az, factor, level;
+    // A struck part: up to six damped phasors. strike() adds to what rings.
+    struct Modes {
+        enum { kN = 6 };
+        float zr[kN], zi[kN], rr[kN], ri[kN], g[kN], wt[kN];
+        int n = 0;
+        float level = 0.f;   // a rough magnitude, for skipping silence
+        void tune(float sr, float f0, const float* ratio, int nm, float t60, float tilt, Rng& rng) {
+            n = 0;
+            for (int k = 0; k < nm && k < kN; k++) {
+                float f = f0 * ratio[k] * (1.f + 0.012f * rng.bi());
+                if (f > 0.42f * sr) break;
+                float w = kTwoPi * f / sr;
+                rr[k] = std::cos(w); ri[k] = std::sin(w);
+                float t = t60 / (1.f + tilt * k);
+                g[k] = std::exp(-6.9f / (std::max(0.01f, t) * sr));
+                wt[k] = 1.f / std::pow(1.f + k, 0.7f);
+                zr[k] = zi[k] = 0.f;
+                n++;
+            }
+            level = 0.f;
+        }
+        // bright: 0 dull (the low modes only) .. 1 every mode at its weight
+        void strike(float amp, float bright, Rng& rng) {
+            for (int k = 0; k < n; k++) {
+                float a = amp * wt[k] * std::pow(bright, 0.6f * k) * rng.range(0.6f, 1.f);
+                // the place struck moves the modes' signs
+                zr[k] += rng.chance(0.5f) ? a : -a;
+            }
+            level = std::max(level, amp);
+        }
+        float step() {
+            float y = 0.f;
+            for (int k = 0; k < n; k++) {
+                float nr = (zr[k] * rr[k] - zi[k] * ri[k]) * g[k];
+                float ni = (zr[k] * ri[k] + zi[k] * rr[k]) * g[k];
+                zr[k] = nr; zi[k] = ni;
+                y += ni;
+            }
+            return y;
+        }
+        // once a block: the level, and silence skipped
+        void tidy() {
+            float m = 0.f;
+            for (int k = 0; k < n; k++) m += std::fabs(zr[k]) + std::fabs(zi[k]);
+            level = m;
+            if (m < 1e-6f) for (int k = 0; k < n; k++) zr[k] = zi[k] = 0.f;
+        }
+        void reset() { for (int k = 0; k < kN; k++) zr[k] = zi[k] = 0.f; level = 0.f; }
     };
-    struct VarDef {
-        float lo, hi;             // motor drive rate over SPEED, Hz
-        float gear;               // drive turns per shaft turn
-        float motorLevel;
-        float size;               // bodyresonance argument
-        float bodyLevel;
-        MechDef m[kMechs];
-    };
-    static const VarDef& def(int v) {
-        #define H(a, b, c) {a, b, c}
-        #define NOH {0.f, 0.f, 1.f}
-        #define M(...) (__VA_ARGS__)
-        static const VarDef d[4] = {
-            // Factory: a hall of stamps, conveyors and ratchets on a low drive
-            {60.f, 400.f, 100.f, 0.15f, 0.03f, 1.f, {
-                {1.f, 2, {H(0.f, 1.f, 1.f), H(0.5f, 0.45f, 1.3f), NOH},
-                 {170.f, 410.f, 1150.f}, {300.f, 160.f, 80.f}, 30.f, 0x5, -0.45f, 1.f, 1.f},
-                {2.f, 1, {H(0.25f, 0.7f, 1.f), NOH, NOH},
-                 {880.f, 2150.f, 3350.f}, {60.f, 40.f, 25.f}, 30.f, 0xB, 0.45f, 1.1f, 0.7f},
-                {1.5f, 2, {H(0.f, 0.6f, 1.f), H(0.08f, 0.3f, 1.1f), NOH},
-                 {2450.f, 3720.f, 5150.f}, {35.f, 25.f, 20.f}, 30.f, 0x3, 0.1f, 1.3f, 0.6f},
-                {4.f / 3.f, 1, {H(0.6f, 0.9f, 1.f), NOH, NOH},
-                 {78.f, 165.f, 330.f}, {400.f, 250.f, 120.f}, 30.f, 0x11, -0.2f, 1.7f, 1.2f},
-                {3.f, 3, {H(0.f, 0.4f, 1.f), H(0.333f, 0.35f, 1.f), H(0.667f, 0.4f, 1.05f)},
-                 {1480.f, 3080.f, 4420.f}, {30.f, 25.f, 15.f}, 30.f, 0x1, 0.75f, 1.4f, 0.5f},
-                {5.f / 4.f, 2, {H(0.1f, 0.8f, 1.f), H(0.35f, 0.5f, 0.8f), NOH},
-                 {310.f, 760.f, 1620.f}, {150.f, 90.f, 50.f}, 30.f, 0x23, -0.8f, 2.1f, 0.8f},
-            }},
-            // Workshop: a lathe and a drill press, a fast small motor
-            {300.f, 2000.f, 450.f, 0.12f, 0.07f, 1.f, {
-                {1.f, 1, {H(0.f, 0.5f, 1.f), NOH, NOH},
-                 {140.f, 290.f, 620.f}, {80.f, 50.f, 30.f}, 30.f, 0x1, -0.3f, 0.9f, 1.f},
-                {7.f, 1, {H(0.f, 0.25f, 1.f), NOH, NOH},
-                 {2900.f, 4300.f, 6100.f}, {20.f, 15.f, 10.f}, 30.f, 0x1, 0.3f, 1.f, 0.5f},
-                {2.f, 1, {H(0.5f, 0.6f, 1.f), NOH, NOH},
-                 {520.f, 1240.f, 2600.f}, {50.f, 35.f, 20.f}, 30.f, 0x3, 0.6f, 1.1f, 0.7f},
-                {3.f / 2.f, 2, {H(0.f, 0.7f, 1.f), H(0.12f, 0.4f, 1.2f), NOH},
-                 {1100.f, 2650.f, 3900.f}, {60.f, 40.f, 25.f}, 30.f, 0x5, -0.7f, 1.3f, 0.7f},
-                {1.f / 3.f, 1, {H(0.3f, 1.f, 1.f), NOH, NOH},
-                 {230.f, 590.f, 1500.f}, {200.f, 120.f, 60.f}, 30.f, 0x49, 0.05f, 1.5f, 0.9f},
-                {5.f / 3.f, 1, {H(0.75f, 0.5f, 1.f), NOH, NOH},
-                 {1800.f, 2900.f, 4700.f}, {40.f, 30.f, 20.f}, 30.f, 0x3, 0.85f, 1.6f, 0.5f},
-            }},
-            // Pump: piston pumps, each turn a suction and a delivery stroke,
-            // a valve clacking after each (switchclick's Q 8 bands)
-            {40.f, 250.f, 100.f, 0.2f, 0.025f, 1.f, {
-                {1.f, 3, {H(0.f, 0.9f, 1.f), H(0.03f, 0.5f, 3.2f), H(0.5f, 0.6f, 1.25f)},
-                 {58.f, 125.f, 640.f}, {250.f, 150.f, 60.f}, 8.f, 0x5, -0.1f, 1.f, 1.f},
-                {1.f, 3, {H(0.5f, 0.85f, 1.f), H(0.53f, 0.45f, 3.f), H(0.f, 0.55f, 1.3f)},
-                 {54.f, 118.f, 700.f}, {250.f, 150.f, 60.f}, 8.f, 0x9, 0.25f, 1.15f, 0.8f},
-                {0.93f, 2, {H(0.1f, 0.8f, 1.f), H(0.6f, 0.5f, 1.4f), NOH},
-                 {62.f, 140.f, 560.f}, {250.f, 150.f, 60.f}, 8.f, 0x5, -0.6f, 1.6f, 0.8f},
-                {1.12f, 2, {H(0.3f, 0.8f, 1.f), H(0.8f, 0.5f, 1.3f), NOH},
-                 {50.f, 110.f, 760.f}, {250.f, 150.f, 60.f}, 8.f, 0x5, 0.65f, 1.8f, 0.7f},
-                {4.f, 1, {H(0.2f, 0.4f, 1.f), NOH, NOH},
-                 {1900.f, 2800.f, 4100.f}, {25.f, 20.f, 15.f}, 30.f, 0x1, 0.f, 1.f, 0.4f},
-                {0.5f, 1, {H(0.75f, 0.9f, 1.f), NOH, NOH},
-                 {85.f, 210.f, 520.f}, {400.f, 250.f, 120.f}, 30.f, 0x1, -0.35f, 2.2f, 0.9f},
-            }},
-            // Press: slow stamping presses; the ram comes down (a deep
-            // mclick, then the die's high one), the clutch clacks
-            {20.f, 120.f, 40.f, 0.25f, 0.028f, 1.f, {
-                {1.f, 2, {H(0.f, 1.f, 1.f), H(0.55f, 0.35f, 9.f), NOH},
-                 {46.f, 104.f, 230.f}, {700.f, 450.f, 250.f}, 30.f, 0x41, 0.f, 1.f, 1.3f},
-                {1.f, 1, {H(0.008f, 0.5f, 1.f), NOH, NOH},
-                 {640.f, 1630.f, 2810.f}, {400.f, 300.f, 200.f}, 30.f, 0x1, 0.15f, 1.f, 0.3f},
-                {0.75f, 2, {H(0.3f, 1.f, 1.f), H(0.8f, 0.35f, 8.f), NOH},
-                 {52.f, 118.f, 270.f}, {700.f, 450.f, 250.f}, 30.f, 0x21, -0.55f, 1.7f, 1.1f},
-                {1.25f, 2, {H(0.6f, 1.f, 1.f), H(0.1f, 0.35f, 8.5f), NOH},
-                 {41.f, 96.f, 215.f}, {700.f, 450.f, 250.f}, 30.f, 0x81, 0.6f, 2.f, 1.1f},
-                {2.f, 1, {H(0.42f, 0.5f, 1.f), NOH, NOH},
-                 {380.f, 920.f, 2100.f}, {150.f, 90.f, 60.f}, 8.f, 0x5, -0.85f, 1.4f, 0.6f},
-                {2.f / 3.f, 1, {H(0.9f, 1.f, 1.f), NOH, NOH},
-                 {36.f, 85.f, 190.f}, {800.f, 500.f, 280.f}, 30.f, 0x1, 0.35f, 2.4f, 1.f},
-            }},
-        };
-        #undef H
-        #undef NOH
-        #undef M
-        int i = v == FACTORY ? 0 : v == WORKSHOP ? 1 : v == PUMP ? 2 : 3;
-        return d[i];
-    }
 
-    struct Mech {
-        float phase = 0.f;
-        float fScale = 1.f;
-        float curMul = 1.f;
-        MClick click;
-        BangBurst burst;
-        int mask = 1;
-        float amp = 0.f;
+    enum Kind { STAMP, CONVEYOR, AIR, BIN, HAMMER, GRINDER, DRILL, PISTON, PIPES, PRESSRAM };
+
+    struct Machine {
+        int kind = STAMP;
         Spot spot;
+        float az = 0.f, dist = 1.f, level = 1.f, rate = 1.f;
+        float timer = 0.f, phase = 0.f;
+        int count = 0;                 // strokes left in a burst
+        Modes steel, low;
+        NoiseBurst contact, dark;
+        OnePole contactLp, darkLp;
+        float bounceIn = -1.f, bounceAmp = 0.f;
+        // air
+        Svf airBp;
+        float airE = 0.f, airK = 0.f, airA = 0.f, airAtk = 0.f, airTarget = 0.f;
+        // whine (hydraulics, gearbox, grinder, drill)
+        float wPh = 0.f, wHz = 300.f, wTarget = 300.f, wAmp = 0.f, wAmpT = 0.f;
+        Svf grit;
+        // conveyor
+        float rollPh = 0.f;
+        // pump
+        Pool<VdBubble, 8> bubs;
+        int stage = 0;
+        float stageT = 0.f;
+        Walk drift;
     };
+
+    Machine mach[kMachines];
+    Motor motor;
+    PdHip noiseHp;
+    Spot motorSpot;
+    Bed room;
+    Svf roomBand;
+
+    int variant = 0;
+    float speed = 0.5f, load = 0.5f, poly = 0.5f, impact = 0.5f, rattle = 0.5f;
+    float driveHz = 100.f, rateMul = 1.f, dscale = 1.f, hard = 0.5f;
+    float brushLv = 0.333f, tubeRes = 0.127f, motorLevel = 0.2f, driveLo = 60.f, driveHi = 400.f;
+    int active = 3;
+    bool fired = false;   // a blow landed this block: the event jack
+    float srNow = 48000.f;
 
     // one clock of clock-all1.pd
     struct Clock {
@@ -320,22 +313,6 @@ struct Machinery : Engine {
         Body body;
         Spot spot;
     };
-
-    Mech mech[kMechs];
-    Clock clk[kClocks];
-    Motor motor;
-    Body housing;
-    PdHip noiseHp;
-    Spot motorSpot;
-    Bed room;
-
-    int variant = 0;
-    float speed = 0.5f, load = 0.5f, poly = 0.5f, impact = 0.5f, rattle = 0.5f;
-    float driveHz = 100.f, shaftHz = 1.f, dscale = 1.f;
-    float brushLv = 0.333f, tubeRes = 0.127f;
-    int active = 3;
-    float mechLevel[kMechs];
-    float srNow = 48000.f;
 
     // the bangburst pattern, thinned or filled by RATTLE
     int pattern(Rng& rng, int mask) const {
@@ -353,6 +330,80 @@ struct Machinery : Engine {
         return m;
     }
 
+    Clock clk[kClocks];
+
+    // the machines of each room, in the order POLY adds them
+    static const int* layout(int v) {
+        static const int f[kMachines] = {STAMP, CONVEYOR, AIR, BIN, STAMP, PIPES};
+        static const int w[kMachines] = {HAMMER, GRINDER, DRILL, BIN, AIR, HAMMER};
+        static const int p[kMachines] = {PISTON, PIPES, AIR, PISTON, BIN, PIPES};
+        static const int r[kMachines] = {PRESSRAM, AIR, CONVEYOR, PRESSRAM, BIN, STAMP};
+        return v == FACTORY ? f : v == WORKSHOP ? w : v == PUMP ? p : r;
+    }
+
+    void tuneMachine(Machine& m, float sr, Rng& rng) {
+        static const float beam[6] = {1.f, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f};
+        static const float plate[3] = {1.f, 1.6f, 2.3f};
+        float ring = expmap(impact, 0.5f, 2.f);
+        switch (m.kind) {
+        case STAMP:
+            m.steel.tune(sr, rng.range(180.f, 320.f), beam, 6, 1.4f * ring, 1.2f, rng);
+            m.low.tune(sr, rng.range(48.f, 66.f), plate, 3, 0.35f, 0.8f, rng);
+            m.rate = rng.range(0.5f, 0.9f);
+            break;
+        case PRESSRAM:
+            m.steel.tune(sr, rng.range(110.f, 190.f), beam, 6, 2.2f * ring, 1.f, rng);
+            m.low.tune(sr, rng.range(40.f, 55.f), plate, 3, 0.5f, 0.7f, rng);
+            m.rate = rng.range(0.15f, 0.25f);
+            m.wHz = rng.range(180.f, 260.f);
+            m.wTarget = 0.8f;
+            m.wAmpT = 0.12f;  // the pump idles between strokes
+            break;
+        case BIN:
+            m.steel.tune(sr, rng.range(300.f, 700.f), beam, 6, 0.9f * ring, 1.4f, rng);
+            m.low.tune(sr, rng.range(90.f, 140.f), plate, 3, 0.25f, 0.8f, rng);
+            m.rate = rng.range(0.15f, 0.35f);
+            break;
+        case HAMMER:
+            m.steel.tune(sr, rng.range(420.f, 900.f), beam, 6, 1.1f * ring, 1.3f, rng);
+            m.low.tune(sr, rng.range(110.f, 160.f), plate, 3, 0.12f, 0.8f, rng);
+            m.rate = rng.range(0.12f, 0.25f);
+            break;
+        case PIPES:
+            m.steel.tune(sr, rng.range(260.f, 520.f), beam, 6, 0.8f * ring, 1.5f, rng);
+            m.low.tune(sr, rng.range(70.f, 100.f), plate, 3, 0.2f, 0.8f, rng);
+            m.rate = rng.range(0.08f, 0.2f);
+            break;
+        case PISTON:
+            m.steel.tune(sr, rng.range(700.f, 1100.f), beam, 4, 0.15f * ring, 1.5f, rng);
+            m.low.tune(sr, rng.range(45.f, 60.f), plate, 3, 0.22f, 0.8f, rng);
+            m.rate = rng.range(0.8f, 1.3f);
+            break;
+        case CONVEYOR:
+            m.steel.tune(sr, rng.range(900.f, 1500.f), beam, 4, 0.12f * ring, 1.5f, rng);
+            m.low.tune(sr, rng.range(80.f, 120.f), plate, 3, 0.1f, 0.8f, rng);
+            m.rate = rng.range(5.f, 8.f);
+            break;
+        case GRINDER:
+            m.wHz = rng.range(2600.f, 3400.f);
+            m.wTarget = 1.f;
+            m.grit.set(sr, 4500.f, 0.7f);
+            m.rate = rng.range(0.1f, 0.2f);
+            break;
+        case DRILL:
+            m.wHz = rng.range(900.f, 1300.f);
+            m.wTarget = 1.f;
+            m.grit.set(sr, 2500.f, 1.2f);
+            m.rate = rng.range(0.06f, 0.12f);
+            break;
+        case AIR:
+            m.rate = rng.range(0.1f, 0.25f);
+            break;
+        }
+        m.contactLp.setFreq(sr, 3000.f);
+        m.darkLp.setFreq(sr, 300.f);
+    }
+
     void reset(Context& ctx, int var) override {
         variant = var;
         float sr = ctx.sr;
@@ -361,7 +412,7 @@ struct Machinery : Engine {
         noiseHp.reset();
         noiseHp.set(sr, 200.f);
         room.reset();
-        room.update(*ctx.space, 1.1f, 1.f);
+        room.update(*ctx.space, 1.4f, 1.f);
         if (variant == CLOCKWORK) {
             // the clocks in the shop: rate, pitch and case each their own
             static const float rate[kClocks] = {1.f, 0.75f, 1.6f, 0.5f};
@@ -393,29 +444,47 @@ struct Machinery : Engine {
                 c.spot.update(*ctx.space, az[i] + rng.range(-0.08f, 0.08f), fac[i] * rng.range(0.9f, 1.1f), true);
             }
         } else {
-            const VarDef& vd = def(variant);
-            for (int i = 0; i < kMechs; i++) {
-                Mech& m = mech[i];
-                const MechDef& md = vd.m[i];
-                m.phase = rng.uni() * 0.02f;
-                m.fScale = rng.range(0.93f, 1.07f);
-                m.curMul = 1.f;
-                m.click.reset();
-                m.click.tune(sr, md.f, md.ms, md.q, m.fScale);
-                m.burst = BangBurst();
-                m.mask = md.mask;
-                m.amp = 0.f;
+            static const float azs[kMachines] = {-0.5f, 0.45f, 0.05f, -0.8f, 0.8f, -0.2f};
+            static const float fac[kMachines] = {1.f, 1.2f, 1.1f, 1.5f, 1.7f, 2.f};
+            const int* lay = layout(variant);
+            for (int i = 0; i < kMachines; i++) {
+                Machine& m = mach[i];
+                m.kind = lay[i];
+                m.steel.reset(); m.low.reset();
+                m.contact.e = 0.f; m.contact.tone.reset(); m.dark.e = 0.f; m.dark.tone.reset();
+                m.contactLp.reset(); m.darkLp.reset();
+                m.bounceIn = -1.f;
+                m.airBp.reset(); m.airE = m.airA = m.airTarget = 0.f;
+                m.airBp.set(sr, rng.range(2500.f, 4500.f), 0.9f);
+                m.wPh = 0.f; m.wAmp = m.wAmpT = 0.f;
+                m.grit.reset();
+                m.rollPh = rng.uni();
+                m.bubs.clear();
+                m.stage = 0; m.stageT = 0.f;
+                m.drift.x = 0.f; m.drift.tau = 2.f;
+                m.count = 0;
+                tuneMachine(m, sr, rng);
+                m.phase = rng.uni();
+                m.timer = rng.range(0.1f, 1.5f);
+                m.az = azs[i] + rng.range(-0.08f, 0.08f);
+                m.dist = fac[i] * rng.range(0.9f, 1.1f);
+                m.level = 1.f;
                 m.spot.reset();
-                m.spot.update(*ctx.space, md.az + rng.range(-0.08f, 0.08f), md.factor * rng.range(0.9f, 1.1f), true);
-                mechLevel[i] = 0.f;
+                m.spot.update(*ctx.space, m.az, m.dist, true);
             }
+            // the drive: a big slow motor in the factory, a small fast one
+            // in the shop, a pump motor, the press's hydraulic pump motor
+            static const float lo[5] = {60.f, 300.f, 40.f, 0.f, 50.f};
+            static const float hi[5] = {400.f, 2000.f, 250.f, 0.f, 300.f};
+            static const float lv[5] = {0.5f, 0.3f, 0.6f, 0.f, 0.45f};
+            driveLo = lo[variant]; driveHi = hi[variant]; motorLevel = lv[variant];
             motor.ph = rng.uni();
             motor.osc = 0.f;
             motor.init(sr);
             motorSpot.reset();
-            motorSpot.update(*ctx.space, rng.range(-0.2f, 0.2f), 1.1f, true);
-            housing.reset();
-            housing.set(sr, vd.size * rng.range(0.95f, 1.05f));
+            motorSpot.update(*ctx.space, rng.range(-0.2f, 0.2f), 1.3f, true);
+            roomBand.reset();
+            roomBand.set(sr, 160.f, 0.7f);
         }
     }
 
@@ -437,20 +506,148 @@ struct Machinery : Engine {
             }
             return;
         }
-        const VarDef& vd = def(variant);
+        Rng& rng = *ctx.rng;
+        float dt = kBlock / sr;
         // motor2's max-speed is the drive rate; load drags it
-        driveHz = expmap(speed, vd.lo, vd.hi) * (1.f - 0.08f * load);
-        shaftHz = driveHz / vd.gear;
+        driveHz = expmap(speed, driveLo, driveHi) * (1.f - 0.08f * load);
+        rateMul = expmap(speed, 0.5f, 2.f);
+        hard = clampf(0.25f + 0.75f * impact, 0.f, 1.f);
         // brush-level 0.333 and tube-res 0.127 at the centre
         brushLv = 0.333f * expmap(load, 0.35f, 2.8f) / 0.99f;
         tubeRes = 0.127f * expmap(load, 0.4f, 2.5f);
-        active = 1 + (int)(poly * (kMechs - 1) + 0.5f);
-        for (int i = 0; i < kMechs; i++) {
-            float t = clampf(poly * (kMechs - 1) + 1.f - i, 0.f, 1.f);
-            mechLevel[i] = i == 0 ? 1.f : t;
-            mech[i].spot.update(*ctx.space, vd.m[i].az, vd.m[i].factor);
+        active = 1 + (int)(poly * (kMachines - 1) + 0.5f);
+        for (int i = 0; i < kMachines; i++) {
+            Machine& m = mach[i];
+            m.level = i == 0 ? 1.f : clampf(poly * (kMachines - 1) + 1.f - i, 0.f, 1.f);
+            m.steel.tidy(); m.low.tidy();
+            for (int b = 0; b < m.bubs.size(); b++) if (m.bubs.v[b].on) m.bubs.v[b].tidy();
+            m.drift.step(rng, dt);
+            if (i < active) schedule(ctx, m, dt);
+            m.spot.update(*ctx.space, m.az, m.dist);
         }
-        room.update(*ctx.space, 1.1f, 1.f);
+        room.update(*ctx.space, 1.4f, 1.f);
+    }
+
+    // a blow: the steel rings, the low body thuds, the contact cracks; a
+    // loose part may strike again a moment later
+    void blow(Context& ctx, Machine& m, float amp, float low) {
+        Rng& rng = *ctx.rng;
+        float sr = ctx.sr;
+        float a = amp * m.level * expmap(load, 0.6f, 1.5f);
+        if (a > 0.5f) fired = true;
+        m.steel.strike(0.5f * a, hard, rng);
+        if (low > 0.f) {
+            m.low.strike(low * a, 0.6f, rng);
+            m.dark.fire(sr, rng.range(4.f, 9.f), 0.8f * low * a, 400.f, false);
+        }
+        m.contactLp.setFreq(sr, 1500.f + 5000.f * hard);
+        m.contact.fire(sr, rng.range(0.3f, 1.2f), 0.5f * a * hard, 8000.f, false);
+        if (rng.chance(0.15f + 0.7f * rattle)) {
+            m.bounceIn = rng.range(0.04f, 0.14f) * sr;
+            m.bounceAmp = 0.25f * amp * rng.range(0.4f, 1.f);
+        }
+    }
+
+    void hiss(Machine& m, float amp, float atk, float dec, float sr) {
+        m.airTarget = amp * m.level;
+        m.airAtk = 1.f / (atk * sr);
+        m.airK = std::exp(-6.9f / (dec * sr));
+        m.airA = 0.f;
+        m.airE = 0.f;
+    }
+
+    // what each machine does next, at control rate
+    void schedule(Context& ctx, Machine& m, float dt) {
+        Rng& rng = *ctx.rng;
+        float sr = ctx.sr;
+        float r = m.rate * rateMul;
+        m.timer -= dt;
+        switch (m.kind) {
+        case STAMP:
+            if (m.timer <= 0.f) {
+                m.timer = 1.f / r * rng.range(0.97f, 1.03f);
+                blow(ctx, m, 1.f, 1.f);
+                if (rng.chance(0.3f)) hiss(m, 0.25f, 0.005f, 0.25f, sr);
+            }
+            break;
+        case PRESSRAM:
+            // 0 rest, 1 loading (the whine rises), 2 the ram lands, 3 return
+            m.stageT += dt;
+            if (m.stage == 0 && m.timer <= 0.f) { m.stage = 1; m.stageT = 0.f; m.wAmpT = 1.f; }
+            if (m.stage == 1) {
+                float u = std::min(1.f, m.stageT / 1.4f);
+                m.wTarget = lerpf(1.f, 1.45f, u);
+                if (m.stageT >= 1.4f / std::sqrt(rateMul)) {
+                    blow(ctx, m, 1.3f, 1.4f);
+                    m.stage = 2; m.stageT = 0.f;
+                    m.wTarget = 0.7f;
+                }
+            } else if (m.stage == 2 && m.stageT > 0.35f) {
+                hiss(m, 0.6f, 0.004f, 0.6f, sr);
+                m.stage = 3; m.stageT = 0.f;
+                m.wAmpT = 0.35f; m.wTarget = 0.9f;
+            } else if (m.stage == 3 && m.stageT > 1.f) {
+                m.stage = 0; m.wAmpT = 0.12f; m.wTarget = 0.8f;
+                m.timer = 1.f / r * rng.range(0.8f, 1.2f);
+            }
+            break;
+        case BIN:
+        case PIPES:
+            if (m.timer <= 0.f) {
+                m.timer = rng.expo(1.f / r);
+                int k = m.kind == BIN ? 1 + rng.below(3) : 1;
+                m.count = k - 1;
+                blow(ctx, m, rng.range(0.4f, 1.f), m.kind == BIN ? 0.3f : 0.5f);
+                if (m.count > 0) { m.bounceIn = rng.range(0.06f, 0.2f) * sr; m.bounceAmp = rng.range(0.3f, 0.8f); }
+            }
+            break;
+        case HAMMER:
+            // bursts of strokes, a pause to look, again
+            if (m.timer <= 0.f) {
+                if (m.count <= 0) {
+                    m.count = 3 + rng.below(8);
+                    m.timer = rng.range(1.f, 4.f) / rateMul;
+                } else {
+                    m.count--;
+                    blow(ctx, m, rng.range(0.7f, 1.f), 0.4f);
+                    m.timer = rng.range(0.38f, 0.5f) / std::sqrt(rateMul);
+                }
+            }
+            break;
+        case PISTON:
+            if (m.timer <= 0.f) {
+                m.timer = 1.f / r;
+                // the stroke: a thud, the valve knocking after it
+                blow(ctx, m, 0.5f, 1.f);
+                m.bounceIn = rng.range(0.05f, 0.09f) * sr / std::sqrt(rateMul);
+                m.bounceAmp = 0.5f;
+                // water through the valve
+                int nb = 2 + rng.below(4);
+                for (int b = 0; b < nb; b++) {
+                    VdBubble* v = m.bubs.grab(8);
+                    float rr = bubbleRadius(rng, 2.f, 8.f, 1.5f);
+                    if (!v->fire(sr, rr, 0.12f, 0.03f * std::sqrt(rr) * m.level, 0, (int)(rng.range(0.f, 0.15f) * sr))) v->on = false;
+                }
+            }
+            break;
+        case CONVEYOR:
+            break;
+        case GRINDER:
+        case DRILL:
+            // it bites and lets go: on, the tone sinks under the load
+            if (m.timer <= 0.f) {
+                if (m.wAmpT > 0.5f) { m.wAmpT = 0.f; m.timer = rng.range(1.5f, 5.f) / rateMul; }
+                else { m.wAmpT = 1.f; m.timer = rng.range(1.f, 4.f); }
+            }
+            m.wTarget = m.wAmpT > 0.5f ? 1.f - (m.kind == GRINDER ? 0.12f : 0.2f) * load * (0.6f + 0.4f * std::exp(0.3f * m.drift.x)) : 1.f;
+            break;
+        case AIR:
+            if (m.timer <= 0.f) {
+                m.timer = rng.expo(1.f / r);
+                hiss(m, rng.range(0.4f, 0.9f), rng.range(0.004f, 0.03f), rng.range(0.2f, 0.9f), sr);
+            }
+            break;
+        }
     }
 
     void processClocks(Context& ctx, Bus& bus) {
@@ -504,45 +701,84 @@ struct Machinery : Engine {
         if (variant == CLOCKWORK) { processClocks(ctx, bus); return; }
         float sr = ctx.sr, isr = 1.f / sr;
         Rng& rng = *ctx.rng;
-        const VarDef& vd = def(variant);
-        float inc = shaftHz * isr;
         float dInc = driveHz * isr, oInc = 178.f * isr;
-        float gap = 0.003f * sr;
+        float wk = 1.f - std::exp(-1.f / (0.15f * sr));
+        if (fired) { bus.event[0] = 1; fired = false; }
         for (int n = 0; n < kBlock; n++) {
             float white = rng.bi();
-            float noise = noiseHp.step(white);
-            float sum = 0.f;
+            float lowSum = 0.f;
             for (int i = 0; i < active; i++) {
-                Mech& m = mech[i];
-                const MechDef& md = vd.m[i];
-                float p0 = m.phase;
-                float p1 = p0 + inc * md.ratio;
-                bool wrap = p1 >= 1.f;
-                if (wrap) p1 -= 1.f;
-                for (int h = 0; h < md.nHits; h++) {
-                    float a = md.hit[h].at;
-                    bool crossed = wrap ? (a >= p0 || a < p1) : (a >= p0 && a < p1);
-                    if (!crossed) continue;
-                    float mul = md.hit[h].fmul;
-                    if (mul != m.curMul) { m.click.tune(sr, md.f, md.ms, md.q, m.fScale * mul); m.curMul = mul; }
-                    m.amp = md.hit[h].amp * mechLevel[i] * (0.85f + 0.3f * rng.uni());
-                    m.mask = pattern(rng, md.mask);
-                    m.burst.start();
-                    if (m.amp > 0.3f) bus.event[n] = 1;
+                Machine& m = mach[i];
+                float y = 0.f;
+                if (m.bounceIn >= 0.f) {
+                    m.bounceIn -= 1.f;
+                    if (m.bounceIn < 0.f) {
+                        m.steel.strike(0.5f * m.bounceAmp * m.level, hard * 0.8f, rng);
+                        m.contact.fire(sr, 0.4f, 0.3f * m.bounceAmp * m.level * hard, 8000.f, false);
+                        if (m.count > 0) {
+                            m.count--;
+                            m.bounceIn = rng.range(0.05f, 0.18f) * sr;
+                            m.bounceAmp *= rng.range(0.4f, 0.8f);
+                        }
+                    }
                 }
-                m.phase = p1;
-                int k = m.burst.step(gap);
-                if (k >= 1 && (m.mask & (1 << (k - 1)))) m.click.fire(dscale);
-                if (!m.click.live()) continue;
-                float y = m.click.step(noise, isr) * m.amp * md.level * 0.3f;
+                if (m.steel.level > 1e-6f) y += m.steel.step() * 0.35f;
+                if (m.low.level > 1e-6f) { float l = m.low.step(); y += l * 0.9f; lowSum += l; }
+                if (m.contact.e > 1e-4f) y += m.contactLp.lp(m.contact.step(rng));
+                if (m.dark.e > 1e-4f) y += m.darkLp.lp(m.dark.step(rng)) * 2.f;
+                if (m.airTarget > 0.f) {
+                    if (m.airAtk > 0.f) { m.airE += m.airAtk; if (m.airE >= 1.f) { m.airE = 1.f; m.airAtk = 0.f; } }
+                    else m.airE *= m.airK;
+                    y += m.airBp.bpNorm(rng.bi()) * m.airE * m.airTarget * 0.35f;
+                    if (m.airAtk == 0.f && m.airE < 1e-4f) m.airTarget = 0.f;
+                }
+                switch (m.kind) {
+                case PRESSRAM: case GRINDER: case DRILL: {
+                    // the whine: a tone and two harmonics, gliding
+                    m.wAmp += wk * (m.wAmpT * m.level - m.wAmp);
+                    float ratio = m.wTarget;
+                    m.wPh += m.wHz * ratio * (1.f + 0.004f * m.drift.x) * isr;
+                    m.wPh -= (float)(int)m.wPh;
+                    if (m.wAmp > 1e-4f) {
+                        float s1 = std::sin(kTwoPi * m.wPh), s2 = std::sin(2.f * kTwoPi * m.wPh), s3 = std::sin(3.f * kTwoPi * m.wPh);
+                        float tone = s1 + 0.4f * s2 + 0.2f * s3;
+                        float lv = m.kind == PRESSRAM ? 0.05f : 0.035f;
+                        y += tone * m.wAmp * lv;
+                        if (m.kind != PRESSRAM) {
+                            // the bite: grit, rough with the load
+                            float bite = m.wTarget < 0.99f ? 1.f : 0.25f;
+                            y += m.grit.bpNorm(white) * m.wAmp * bite * (0.05f + 0.1f * load) * (1.f + 0.6f * s1);
+                        }
+                    }
+                    break;
+                }
+                case CONVEYOR: {
+                    // rollers: soft knocks at the rollers' rate, a rumble, a rattle
+                    float rr = m.rate * rateMul;
+                    m.rollPh += rr * isr;
+                    if (m.rollPh >= 1.f) {
+                        m.rollPh -= 1.f;
+                        m.steel.strike(0.05f * m.level * rng.range(0.5f, 1.f), 0.5f, rng);
+                        m.low.strike(0.12f * m.level * rng.range(0.6f, 1.f), 0.5f, rng);
+                    }
+                    if (rng.uni() < (200.f + 1500.f * rattle) * isr)
+                        m.contact.fire(sr, 0.3f, 0.12f * rattle * m.level * rng.range(0.3f, 1.f), 8000.f, false);
+                    break;
+                }
+                case PISTON: {
+                    for (int b = 0; b < m.bubs.size(); b++) if (m.bubs.v[b].on) y += m.bubs.v[b].step();
+                    break;
+                }
+                default: break;
+                }
                 m.spot.put(y, bus, n);
-                sum += y;
             }
             // motor2: (rotor + stator + tube * tube-res) * volume
-            float mo = motor.step(dInc, oInc, white, brushLv, 0.714f, 0.635f, tubeRes) * 0.238f * vd.motorLevel;
+            float mo = motor.step(dInc, oInc, white, brushLv, 0.714f, 0.635f, tubeRes) * 0.238f * motorLevel;
             motorSpot.put(mo, bus, n);
-            housing.step(sum + mo);
-            room.put(housing.outL * vd.bodyLevel, housing.outW * vd.bodyLevel, bus, n);
+            // the hall answers the low blows
+            float rb = roomBand.bp(lowSum) * 0.3f;
+            room.put(rb, -rb, bus, n);
         }
     }
 };

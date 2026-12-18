@@ -235,7 +235,7 @@ practicals.
 | Aircraft | Rate | Altitude, Speed, Thrust, Atmosphere | Jet, Propeller, Helicopter | Farnell 47, 48: jet noise or rotor pulse train + propagation |
 | Footsteps | People | Pace, Weight, Irregularity, Hardness | Asphalt, Gravel, Wood, Grass, Snow, Puddles | Farnell 49, including its crunchy surfaces |
 | Motor | RPM | Load, Cylinders, Exhaust, Roughness | Generator, Idling car, Marine diesel, Two-stroke | Farnell 44, 45; Baldan and Doerfler-Wyse for ideas on the pulse train |
-| Machinery | Speed | Load, Polyrhythm, Impact hardness, Rattle | Factory, Workshop, Pump, Clockwork, Press | Farnell 43, 44: rotating cycles with synchronised impacts |
+| Machinery | Speed | Load, Poly, Impact hardness, Rattle | Factory, Workshop, Pump, Clockwork, Press | Farnell 43 (Clockwork); the rooms are machines of modal steel, thuds, air and whine over Farnell 44's motor |
 | Fan | Speed | Blades, Turbulence, Duct resonance, Imbalance | Fan, Air conditioner, Duct, Extractor | Farnell 46: blade-pass frequency + broadband noise + duct resonances |
 | Electric | Intensity | Harmonics, Buzz, Instability, Crackle | Mains 50 Hz, Mains 60 Hz, Neon, Transformer, Radio static | Farnell 39: mains harmonics + magnetostriction + discharges |
 
@@ -465,7 +465,8 @@ species; Snd's licence is compatible.
   clock tick (rail joints), the rolling patch, the electric motor and the
   car engine; the propeller from the helicopter's engine and rotor;
   Machinery's Factory, Workshop, Pump and Press from the electric motor
-  driving the clock's ticks.
+  driving the clock's ticks (since rebuilt: they sounded like clocks; see
+  below).
 - **Birds and Frogs** keep the breakpoint data (animals.scm and our own
   species) but no longer voice it on sinusoids: every bird note is sung by
   Farnell's syrinx model (the bird patches of ch. 51), and every frog call

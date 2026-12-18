@@ -499,35 +499,40 @@ engine cycle.
 
 ### Machinery
 
-Farnell's clocks (ch. 43) and motors (ch. 44).
+Farnell's clock (ch. 43), and four machine rooms around his motor (ch. 44).
 
 - **Clockwork** is the book's clock: the escapement's high double click at
   every step, two kinds of tick taking turns on every other step, the hand
   once in eight, all ringing a small case. **poly** fills a shop with
   clocks, each its own rate, pitch and case.
 - **Factory**, **Workshop**, **Pump**, **Press** have no patch of their
-  own: they are the book's electric motor driving the clock's mechanisms.
-  The motor turns a shaft; mechanisms geared to it at simple ratios strike
-  at fixed points of their turn, so the rhythm is a polyrhythm that holds
-  together. Each strike is the clock's tick tuned to the part, a heavy part
-  low with long decays, and the case becomes the factory hall, the pump
-  house or the press frame. Factory is stamps, conveyors and ratchets on a
-  low drive; Workshop a lathe and a drill press on a fast small motor;
-  Pump piston strokes with a valve clacking after each; Press slow
-  stamping presses, a deep blow and the die's high one.
+  own. Each is a room of machines over the book's electric motor, and each
+  machine is made of what it is heard as: struck steel that rings (the
+  modes of a beam, the high ones dying first), heavy thuds, compressed air
+  let out, the whine of a hydraulic pump or a grinder. Factory is two
+  stamping presses on their own cycles, a conveyor's rollers, air from the
+  tooling and parts dropped in a steel bin; Workshop a hammer on steel in
+  bursts of strokes, a grinder that bites and lets go, a drill press;
+  Pump piston pumps, each stroke a thud, the valve knocking and water
+  gurgling, with a relief valve and knocking pipes; Press a hydraulic
+  press whose pump whines up as the ram loads, then the ram lands, the
+  frame rings and the air goes out.
 
-The knobs act on the clocks, or on the motor and its mechanisms:
+The knobs act on the clocks, or on the machines:
 
-- **speed**: Clockwork, the tick rate; the others, the motor.
+- **speed**: Clockwork, the tick rate; the others, the motor and every
+  machine's pace, half to twice.
 - **load**: Clockwork, the size of the case, smaller and higher as it
-  turns up; the others, the shaft drags, the motor's brushes hiss louder
-  and its hum rings more.
-- **poly**: one clock or mechanism to several.
-- **impact**: soft to sharp: how long every strike rings, from twice the
-  patch's to half.
-- **rattle**: how much of each tick's burst of clicks sounds: one click at
-  zero, the patch's pattern at the middle, more clicks filling in toward
-  the top.
+  turns up; the others, the motor's brushes and hum, how hard the blows
+  land, how far a grinder sinks as it bites.
+- **poly**: one clock or machine to several.
+- **impact**: Clockwork, how long every strike rings, from twice the
+  patch's to half; the others, struck soft and dull to hard and bright,
+  ringing half as long to twice.
+- **rattle**: Clockwork, how much of each tick's burst of clicks sounds:
+  one click at zero, the patch's pattern at the middle, more clicks
+  filling in toward the top; the others, loose parts striking again after
+  a blow, and the conveyor's rattle.
 
 ### Fan
 
