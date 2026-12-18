@@ -187,10 +187,11 @@ sets of bigger waves come and go.
 - **foam**: how long and dense the fizz is.
 - **undertow**: how long and loud the backwash is.
 
-Sand draws back as a falling hiss over a thin crackle; Pebbles as stones
-dragged down the beach, each knock ringing at its own pitch; on Rocks the
-water drains away gurgling out of the gaps. Between waves there are seconds
-of only the sea: that is the sea, not a fault.
+Sand draws back as a falling hiss over a thin crackle; Pebbles as water
+draining back through the stones, a hiss that swells in rushes with the
+stones rolling inside it, each knock a short muffled ring; on Rocks the
+water drains away gurgling out of the gaps. Between waves there are
+seconds of only the sea: that is the sea, not a fault.
 
 ## Air and fire
 

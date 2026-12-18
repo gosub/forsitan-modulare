@@ -31,7 +31,9 @@
 //             moment behind the roar and longer
 //   backwash  the water drawn back, well under the roar, by beach:
 //             Sand     a falling hiss in gouts and a fine crackle
-//             Pebbles  rushes of bright clicks over a finer rattle
+//             Pebbles  the water draining through the stones, a hiss in
+//                      rushes, and in it the stones rolling: knocks that
+//                      ring briefly at a few kHz, muffled
 //             Rocks    water draining from the gaps, gurgles and drips;
 //                      the water thrown up falls back first
 // Under the waves a far bed of noise breathes with them: the rest of the
@@ -89,6 +91,7 @@ struct Surf : Engine {
         OnePole fh1, fh2, fl;   // the fizz: highpass twice, lowpass once
         Svf bw;                 // the backwash band
         OnePole rh1, rh2, rl;   // the rattle
+        Svf peb[3];             // pebbles: a stone's ring, under water
         Walk gout;              // the roar's unevenness
         Walk bgout;             // the backwash's
         void reset() {
@@ -96,6 +99,7 @@ struct Surf : Engine {
             b1.reset(); b2.reset(); hiss.reset();
             fh1.reset(); fh2.reset(); fl.reset();
             bw.reset(); rh1.reset(); rh2.reset(); rl.reset();
+            for (Svf& f : peb) f.reset();
             gout.x = 0.f; bgout.x = 0.f;
         }
     };
@@ -220,7 +224,15 @@ struct Surf : Engine {
             s.hiss.set(sr, 2800.f * sp, 0.4f);
             s.fh1.setFreq(sr, 1800.f); s.fh2.setFreq(sr, 1800.f); s.fl.setFreq(sr, 4500.f);
             s.rh1.setFreq(sr, 2200.f); s.rh2.setFreq(sr, 2200.f); s.rl.setFreq(sr, variant == SAND ? 5000.f : 13000.f);
-            s.bw.set(sr, 2500.f * sp, 0.6f);
+            s.bw.set(sr, (variant == PEBBLES ? 1700.f : 2500.f) * sp, 0.6f);
+            if (variant == PEBBLES) {
+                // the stones of this stretch of beach: a knock rings at a
+                // few kHz and dies within milliseconds
+                float f0 = rng.range(2000.f, 3200.f) * sp;
+                static const float ratio[3] = {1.f, 1.63f, 2.55f};
+                for (int m = 0; m < 3; m++) s.peb[m].set(sr, f0 * ratio[m], 5.f);
+                s.rl.setFreq(sr, 7000.f);
+            }
             s.gout.tau = 0.06f; s.bgout.tau = 0.04f;
         }
         float tf = variant == ROCKS ? rng.range(42.f, 65.f) : rng.range(60.f, 90.f);
@@ -388,11 +400,16 @@ struct Surf : Engine {
                             float d = dust(rng, 2500.f * e[3], dt);
                             y += s.rl.lp(s.rh2.hp(s.rh1.hp(d))) * u * 0.08f;
                         } else if (variant == PEBBLES) {
-                            // the rattle: a fine crowd of stones always, and
-                            // the rushes, thousands of them at once
-                            float d = dust(rng, 3000.f * e[3] + 30000.f * w.rush, dt);
-                            y += s.rl.lp(s.rh2.hp(s.rh1.hp(d))) * u * (0.3f + 2.2f * w.rush);
-                            y += s.bw.bp(rng.bi()) * u * 0.08f * g;
+                            // the water first: a sheet draining back through
+                            // the stones, a hiss that swells with each rush
+                            y += s.bw.bp(rng.bi()) * u * (0.25f + 0.5f * w.rush) * g;
+                            // and in it the stones rolling: a fine crowd always,
+                            // the rushes thousands at once; each knock rings
+                            // briefly, muffled by the water around it
+                            float d = 0.f;
+                            if (rng.uni() < (4000.f * e[3] + 40000.f * w.rush) * dt) d = rng.bi() * std::exp(0.45f * rng.gauss());
+                            float st = s.peb[0].bpNorm(d) + 0.6f * s.peb[1].bpNorm(d) + 0.35f * s.peb[2].bpNorm(d);
+                            y += s.rl.lp(st) * u * (0.25f + 1.2f * w.rush) * 1.6f;
                         } else {
                             y += s.bw.bp(rng.bi()) * u * 0.1f * g;
                         }
