@@ -314,6 +314,24 @@ struct KnobLabel : TransparentWidget {
 
 } // namespace
 
+// VARIANT's names change with the engine, so its right-click menu lists
+// them: one click picks a variant, no name has to be known to type it.
+struct VariantKnob : RoundBlackKnob {
+    void appendContextMenu(Menu* menu) override {
+        Locus* m = dynamic_cast<Locus*>(module);
+        if (!m) return;
+        const locus::Engine* en = m->core.engines[m->engineIndex()];
+        int n = en->variantCount();
+        if (!n) return;
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel(std::string(en->name()) + " variants"));
+        for (int v = 0; v < n; v++)
+            menu->addChild(createCheckMenuItem(en->variantName(v), "",
+                [=]() { return m->variantIndex() == v; },
+                [=]() { m->params[Locus::VARIANT_PARAM].setValue((v + 0.5f) / n); }));
+    }
+};
+
 struct LocusWidget : ModuleWidget {
     LocusWidget(Locus* module) {
         setModule(module);
@@ -412,6 +430,14 @@ struct LocusWidget : ModuleWidget {
         addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(57.00f, 106.00f)), module, Locus::L_LIGHT));
         addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(72.50f, 106.00f)), module, Locus::R_LIGHT));
         // @layout:end
+
+        // the layout places a stock knob; VARIANT's own takes its place
+        if (ParamWidget* stock = getParam(Locus::VARIANT_PARAM)) {
+            Vec c = stock->box.getCenter();
+            removeChild(stock);
+            delete stock;
+            addParam(createParamCentered<VariantKnob>(c, module, Locus::VARIANT_PARAM));
+        }
     }
 
     // The P knobs' names follow the engine. ParamQuantity names are
