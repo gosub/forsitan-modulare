@@ -82,7 +82,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Crow, Tawny owl, Mix |
 | Insects | count | temp | sync | pitch | pulse | Field cricket, Tree cricket, Grasshopper, Cicada |
 | Buzz | count | wingbeat | erratic | fly-by | texture | Mosquito, Fly, Bee, Swarm |
-| Frogs | count | activity | sync | pitch | response | Spring peeper, Green tree frog, American toad, Bullfrog, Chorus frog, Pond |
+| Frogs | count | activity | sync | pitch | response | Spring peeper, Green tree frog, American toad, Bullfrog, Chorus frog, Green frog, European tree frog, Common toad, Pond |
 | Traffic | density | speed | mix | wet | lanes | Urban street, Ring road, Country road |
 | Train | rate | speed | length | brakes | enclosure | Train, Tram, Metro |
 | Aircraft | rate | altitude | speed | thrust | air | Jet, Propeller, Helicopter |
@@ -367,11 +367,15 @@ insect's speed).
 
 ### Frogs
 
-Calls from `animals.scm` (see Birds), voiced by the frog of Farnell's
-insect collection: a sharp pulse at the call's pitch through three resonant
-formants, the vocal sac, which stay put while the pulse rate moves, so the
-harmonics sweep through them as in Farnell's croak. Each frog calls in
-bouts, rests, and sits at its own place in the pond.
+The first five are North American: their calls come from `animals.scm` (see
+Birds), built from recordings. The European three, the green frog of the
+cra-cra, the tree frog and the common toad, are written for locus from
+descriptions of their calls, as animals.scm has none. All are voiced by the
+frog of Farnell's insect collection: a sharp pulse at the call's pitch
+through three resonant formants, the vocal sac, which stay put while the
+pulse rate moves, so the harmonics sweep through them as in Farnell's
+croak. Each frog calls in bouts, rests, and sits at its own place in the
+pond.
 
 - **count**: one frog to thirty-two.
 - **activity**: rests, bout length and call rate.
@@ -381,7 +385,7 @@ bouts, rests, and sits at its own place in the pond.
 - **pitch**: 0.7 to 1.4 times.
 - **response**: a call wakes a resting frog of the same kind, which joins in.
 
-Pond mixes all five kinds.
+Pond is a European pond: green frogs, tree frogs and a few toads.
 
 ## City and machines
 

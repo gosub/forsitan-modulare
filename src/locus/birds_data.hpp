@@ -64,10 +64,13 @@ enum {
     TOAD = 13,
     BULLFROG = 14,
     CHORUSFROG = 15,
-    SPECIES_COUNT = 16
+    POOLFROG = 16,
+    HYLA = 17,
+    COMMONTOAD = 18,
+    SPECIES_COUNT = 19
 };
 
-static const float kX[628] = {
+static const float kX[665] = {
     0.0f, 0.3f, 0.8f, 1.0f, 0.0f, 0.15f, 0.5f, 0.85f,
     1.0f, 0.0f, 1.0f, 0.0f, 0.2f, 0.8f, 1.0f, 0.0f,
     0.3f, 1.0f, 0.0f, 0.1f, 0.7f, 1.0f, 0.0f, 1.0f,
@@ -146,9 +149,14 @@ static const float kX[628] = {
     0.505f, 0.514f, 0.528f, 0.538f, 0.552f, 0.561f, 0.58f, 0.597f,
     0.776f, 0.777f, 0.786f, 0.801f, 0.826f, 0.827f, 0.844f, 0.856f,
     0.866f, 0.883f, 0.891f, 0.896f, 0.907f, 0.915f, 0.934f, 0.951f,
-    0.962f, 0.97f, 0.986f, 1.0f,
+    0.962f, 0.97f, 0.986f, 1.0f, 0.0f, 0.4f, 1.0f, 0.0f,
+    0.1f, 0.7f, 1.0f, 0.0f, 0.3f, 1.0f, 0.0f, 1.0f,
+    0.0f, 0.1f, 1.0f, 0.0f, 0.3f, 1.0f, 0.0f, 1.0f,
+    0.0f, 0.2f, 0.6f, 1.0f, 0.0f, 0.3f, 1.0f, 0.0f,
+    0.5f, 1.0f, 0.0f, 0.2f, 0.7f, 1.0f, 0.0f, 0.3f,
+    1.0f,
 };
-static const float kY[628] = {
+static const float kY[665] = {
     5600.0f, 6000.0f, 6100.0f, 5800.0f, 0.0f, 0.8f, 1.0f, 0.7f,
     0.0f, 7200.0f, 6900.0f, 0.0f, 1.0f, 0.888889f, 0.0f, 7400.0f,
     6200.0f, 3600.0f, 0.0f, 1.0f, 0.6f, 0.0f, 3200.0f, 5600.0f,
@@ -227,10 +235,15 @@ static const float kY[628] = {
     0.485f, 0.811f, 0.415f, 0.088f, 0.056f, 0.106f, 0.075f, 0.0f,
     0.0f, 0.573f, 0.145f, 0.054f, 0.0f, 0.632f, 1.0f, 0.524f,
     0.031f, 0.074f, 0.136f, 0.745f, 0.424f, 0.765f, 0.059f, 0.048f,
-    0.079f, 0.436f, 0.266f, 0.0f,
+    0.079f, 0.436f, 0.266f, 0.0f, 205.0f, 225.0f, 210.0f, 0.0f,
+    1.0f, 0.9f, 0.0f, 0.0f, 1.0f, 0.0f, 215.0f, 230.0f,
+    0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 215.0f, 225.0f,
+    0.0f, 1.0f, 0.8f, 0.0f, 0.0f, 1.0f, 0.0f, 150.0f,
+    160.0f, 145.0f, 0.0f, 1.0f, 0.8f, 0.0f, 0.0f, 1.0f,
+    0.0f,
 };
 
-static const Note kNotes[39] = {
+static const Note kNotes[43] = {
     // Robin whistle
     {0.28f, {0, 4}, 0.0f, 1.0f, {4, 5}, 1.0f, 2,
      {1.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
@@ -426,9 +439,29 @@ static const Note kNotes[39] = {
      {2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 0.0f, 0.0f},
      {0.27027f, 0.0772201f, 0.617761f, 0.00772201f, 0.023166f, 0.003861f, 0.0f, 0.0f},
      600.0f, 50.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, {0, 0}, {0, 0}, 0.0f, 0.0f, 1.0f, 0.0f},
+    // Green frog cra
+    {0.32f, {628, 3}, 0.0f, 1.0f, {631, 4}, 1.0f, 6,
+     {5.0f, 6.0f, 7.0f, 8.0f, 3.0f, 10.0f, 0.0f, 0.0f},
+     {0.149254f, 0.298507f, 0.268657f, 0.149254f, 0.0746269f, 0.0597015f, 0.0f, 0.0f},
+     0.0f, 0.0f, 0.2f, 300.0f, 0.0f, 0.0f, 0.0f, 30.0f, 0.55f, {635, 3}, {0, 0}, 0.0f, 0.0f, 1.0f, 0.0f},
+    // Green frog crak
+    {0.18f, {638, 2}, 0.0f, 1.0f, {640, 3}, 1.0f, 6,
+     {5.0f, 6.0f, 7.0f, 8.0f, 3.0f, 10.0f, 0.0f, 0.0f},
+     {0.149254f, 0.298507f, 0.268657f, 0.149254f, 0.0746269f, 0.0597015f, 0.0f, 0.0f},
+     0.0f, 0.0f, 0.2f, 300.0f, 0.0f, 0.0f, 0.0f, 34.0f, 0.55f, {643, 3}, {0, 0}, 0.0f, 0.0f, 1.0f, 0.0f},
+    // European tree frog rap
+    {0.05f, {646, 2}, 0.0f, 1.0f, {648, 4}, 1.0f, 5,
+     {9.0f, 10.0f, 11.0f, 5.0f, 12.0f, 0.0f, 0.0f, 0.0f},
+     {0.225806f, 0.322581f, 0.258065f, 0.0967742f, 0.0967742f, 0.0f, 0.0f, 0.0f},
+     0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 160.0f, 0.6f, {652, 3}, {0, 0}, 0.0f, 0.0f, 1.0f, 0.0f},
+    // Common toad qwark
+    {0.16f, {655, 3}, 0.0f, 1.0f, {658, 4}, 1.0f, 4,
+     {3.0f, 4.0f, 2.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+     {0.408163f, 0.326531f, 0.142857f, 0.122449f, 0.0f, 0.0f, 0.0f, 0.0f},
+     0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 22.0f, 0.6f, {662, 3}, {0, 0}, 0.0f, 0.0f, 1.0f, 0.0f},
 };
 
-static const Step kSteps[126] = {
+static const Step kSteps[164] = {
     {0, 0.0f, 1.0f, 0.7f},
     {0, 0.34f, 1.04f, 0.8f},
     {2, 0.7f, 1.0f, 1.0f},
@@ -555,9 +588,47 @@ static const Step kSteps[126] = {
     {36, 0.0f, 1.0f, 1.0f},
     {37, 0.0f, 1.0f, 1.0f},
     {38, 0.0f, 1.0f, 1.0f},
+    {39, 0.0f, 1.0f, 0.9f},
+    {39, 0.44f, 1.02f, 1.0f},
+    {39, 0.88f, 1.0f, 0.95f},
+    {40, 1.35f, 1.0f, 0.8f},
+    {40, 0.0f, 1.0f, 0.8f},
+    {39, 0.28f, 1.0f, 1.0f},
+    {39, 0.72f, 0.98f, 0.9f},
+    {39, 1.16f, 1.0f, 0.9f},
+    {39, 1.6f, 0.97f, 0.8f},
+    {40, 2.06f, 1.0f, 0.7f},
+    {39, 0.0f, 1.0f, 1.0f},
+    {39, 0.46f, 1.0f, 0.9f},
+    {41, 0.0f, 1.0f, 0.7f},
+    {41, 0.16f, 1.0f, 0.85f},
+    {41, 0.32f, 1.0f, 0.95f},
+    {41, 0.48f, 1.0f, 1.0f},
+    {41, 0.64f, 1.0f, 1.0f},
+    {41, 0.8f, 1.0f, 1.0f},
+    {41, 0.96f, 1.0f, 1.0f},
+    {41, 1.12f, 1.0f, 1.0f},
+    {41, 1.28f, 1.0f, 0.95f},
+    {41, 1.44f, 1.0f, 0.95f},
+    {41, 1.6f, 1.0f, 0.9f},
+    {41, 1.76f, 1.0f, 0.9f},
+    {41, 1.92f, 1.0f, 0.85f},
+    {41, 2.08f, 1.0f, 0.8f},
+    {41, 0.0f, 1.0f, 0.8f},
+    {41, 0.17f, 1.0f, 0.95f},
+    {41, 0.34f, 1.0f, 1.0f},
+    {41, 0.51f, 1.0f, 1.0f},
+    {41, 0.68f, 1.0f, 0.95f},
+    {41, 0.85f, 1.0f, 0.9f},
+    {41, 1.02f, 1.0f, 0.85f},
+    {42, 0.0f, 1.0f, 1.0f},
+    {42, 0.41f, 0.98f, 0.9f},
+    {42, 0.82f, 1.0f, 0.85f},
+    {42, 0.0f, 1.0f, 1.0f},
+    {42, 0.46f, 1.0f, 0.9f},
 };
 
-static const Phrase kPhrases[33] = {
+static const Phrase kPhrases[40] = {
     {0, 8, 1.7f, 1.0f},
     {8, 8, 1.51f, 1.0f},
     {16, 8, 1.51f, 1.0f},
@@ -591,6 +662,13 @@ static const Phrase kPhrases[33] = {
     {123, 1, 8.0f, 1.0f},
     {124, 1, 0.81f, 1.0f},
     {125, 1, 0.25f, 1.0f},
+    {126, 4, 1.53f, 1.0f},
+    {130, 6, 2.24f, 1.0f},
+    {136, 2, 0.78f, 1.0f},
+    {138, 14, 2.13f, 1.0f},
+    {152, 7, 1.07f, 1.0f},
+    {159, 3, 0.98f, 1.0f},
+    {162, 2, 0.62f, 1.0f},
 };
 
 static const Species kSpecies[SPECIES_COUNT] = {
@@ -626,15 +704,22 @@ static const Species kSpecies[SPECIES_COUNT] = {
      31, 1, 3, 7, 0.8f, 1.6f, 25.0f, 1.0f, 0.1f, 0.03f, 1.0f, 0.4f, 200.0f, 1590.0f, 0.81f},
     {"Chorus frog", "animals.scm, pacific-chorus-frog (Bill Schottstaedt); call rate written from descriptions of the call",
      32, 1, 10, 30, 0.5f, 0.9f, 15.0f, 1.0f, 0.05f, 0.03f, 0.8f, 1.0f, 994.455f, 5044.6f, 0.25f},
+    {"Green frog", "written from descriptions of the call of the European green frogs (Pelophylax, the pool and edible frogs, the ones of the Italian cra-cra): rough croaks a quarter to half a second long, each a train of 25-35 pulses a second with its energy near 1.2-1.8 kHz, in runs of three to six, a chorus answering",
+     33, 3, 3, 10, 1.0f, 3.0f, 15.0f, 0.4f, 0.1f, 0.03f, 0.9f, 1.0f, 596.55f, 2300.0f, 1.51667f},
+    {"European tree frog", "written from descriptions of the call of Hyla arborea (the raganella): loud fast series of short raps, some six a second, each about 50 ms and itself a burst of pulses, energy near 2-2.5 kHz, series of ten to thirty",
+     36, 2, 3, 12, 1.0f, 4.0f, 20.0f, 0.5f, 0.08f, 0.02f, 0.8f, 1.0f, 1075.0f, 2700.0f, 1.6f},
+    {"Common toad", "written from descriptions of the call of Bufo bufo: a soft, low, rather quiet qwark or oo-oo, short pulsed notes with energy near 500-700 Hz, a few in a row",
+     38, 2, 2, 6, 2.0f, 5.0f, 25.0f, 0.5f, 0.1f, 0.03f, 0.5f, 0.4f, 284.2f, 800.0f, 0.8f},
 };
 
 static const int kBirdCount = 11;  // species 0..10 are birds, the rest frogs
 static const int kFrogFirst = 11;
-static const int kFrogCount = 5;
+static const int kFrogCount = 8;
 // Mix: the birds in the order Diversity adds them
 static const int kMix[11] = {ROBIN, BLACKBIRD, SPARROW, DOVE, CUCKOO, GULL, CROW, SCOPS, LONGEARED, BARNOWL, TAWNY};
 // Pond: the frogs in the order Count adds them
-static const int kPond[5] = {CHORUSFROG, PEEPER, TREEFROG, BULLFROG, TOAD};
+static const int kPondCount = 3;
+static const int kPond[3] = {POOLFROG, HYLA, COMMONTOAD};
 
 } // namespace birdsdata
 } // namespace locus

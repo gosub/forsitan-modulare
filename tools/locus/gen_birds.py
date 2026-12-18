@@ -577,6 +577,7 @@ def generate(scm_path, json_path):
     w("// Mix: the birds in the order Diversity adds them")
     w("static const int kMix[%d] = {%s};" % (len(data["mix"]), ", ".join(data["mix"])))
     w("// Pond: the frogs in the order Count adds them")
+    w("static const int kPondCount = %d;" % len(data["pond"]))
     w("static const int kPond[%d] = {%s};" % (len(data["pond"]), ", ".join(data["pond"])))
     w("")
     w("} // namespace birdsdata")

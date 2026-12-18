@@ -19,7 +19,12 @@
 //   American toad    a long musical trill, 22 pulses a second for seconds
 //   Bullfrog         the deep jug-o-rum, a few in a row, then a long pause
 //   Chorus frog      the two-part ribbit
-//   Pond             all five; Count adds them in that order
+// and three European frogs, written from descriptions of their calls in
+// birds_eu.json (animals.scm has none) for the same voice:
+//   Green frog       the pond's cra-cra: rough pulsed croaks in runs
+//   European tree frog  fast loud series of short raps
+//   Common toad      a soft low qwark, a few in a row
+//   Pond             the three European frogs; Count adds them in turn
 //
 // Each frog is a call cycle (a phase): a call starts when it wraps. Frogs
 // call in bouts and rest between them (Activity). Sync couples the cycles of
@@ -51,7 +56,7 @@ struct Frogs : Engine {
         return v < birdsdata::kFrogCount ? birdsdata::kSpecies[birdsdata::kFrogFirst + v].name : "Pond";
     }
     float trim() const override {
-        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 8.0f};
+        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 8.f, 6.f, 12.f, 10.f};
         return t[variant];
     }
 
@@ -72,7 +77,7 @@ struct Frogs : Engine {
 
     bool pond() const { return variant == birdsdata::kFrogCount; }
     int speciesOf(int i) const {
-        return pond() ? birdsdata::kPond[i % birdsdata::kFrogCount] : birdsdata::kFrogFirst + variant;
+        return pond() ? birdsdata::kPond[i % birdsdata::kPondCount] : birdsdata::kFrogFirst + variant;
     }
     // calls per second of a species: one call and the mean gap after it
     static float callRate(const birdsdata::Species& sp) {

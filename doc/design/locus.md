@@ -224,7 +224,7 @@ practicals.
 | Birds | Count | Activity, Diversity, Size spread, Response | Single species + Mix | Farnell 51; frequency and amplitude envelopes on sinusoids (CLM), see Birds |
 | Insects | Count | Temperature, Sync, Pitch, Pulse shape | Field cricket, Tree cricket, Grasshopper, Cicada | Farnell 50; pulse trains, Sync with coupled oscillators (Kuramoto); Temperature moves rate and pitch together (Dolbear's law) |
 | Buzz | Count | Wingbeat, Erratic, Fly-by, Texture | Mosquito, Fly, Bee, Swarm | Farnell 50; wingbeat oscillator + trajectories in the spatialiser |
-| Frogs | Count | Activity, Sync, Pitch, Response | Species from animals.scm | animals.scm models (CLM) |
+| Frogs | Count | Activity, Sync, Pitch, Response | Species from animals.scm, three European ones written from descriptions, a European pond | animals.scm models (CLM) |
 
 ### City and machines
 
@@ -438,7 +438,8 @@ species; Snd's licence is compatible.
   owl (written from descriptions), then Mix. The species not
   in animals.scm are written from descriptions of their songs, not
   transcribed from recordings, so no recording licence is involved.
-  **Frogs** has five animals.scm species and a pond of all five.
+  **Frogs** has five animals.scm species (North American), three European
+  ones written from descriptions, and a European pond.
 - **Sparse engines sit lower.** Footsteps, country roads, trams and
   clockwork are trimmed by their peaks, down to about 0.2 V RMS at the
   defaults, rather than to 0.5 V.
