@@ -16,13 +16,18 @@
 //
 // A shore is one event repeated with variation: a wave, laid out in time.
 //   approach  a low swell rising as the face steepens, the lip's hiss
-//   crash     the cloud: voiced bubbles on the Deane-Stokes sizes over the
+//   crash     builds as the break runs along the beach (over a second and
+//             more for a spilling wave, a third of that for a plunging
+//             one), holds while the front peels, then settles. The
+//             cloud: voiced bubbles on the Deane-Stokes sizes over the
 //             grained band; the front runs along the beach as it breaks (a
 //             peeling wave), and a plunging break adds the thump of the air
 //             pocket it traps
 //   foam      the fizz: tiny bubbles bursting at the surface, ticks of noise
 //             and the high rings of the smallest, thinning out
-//   backwash  the water drawn back, by beach:
+//   backwash  the water drawn back, heard from behind the foam: well
+//             under the crash, darker, roughened as the sheet breaks into
+//             rivulets, over the low slosh of the water's weight; by beach:
 //             Sand     a sheet draining, a falling band of hiss, and the
 //                      crackle of air leaving the sand
 //             Pebbles  the drag: stones knocking stones, a click and a short
@@ -66,6 +71,7 @@ struct Surf : Engine {
         NoiseBurst burst;
         Mode mode;
         bool ring = false;
+        bool back = false; // part of the backwash: heard through its distance
         float pl = 0.7f, pr = 0.7f, prev = 0.f;
         int life = 0;
         float w = 0.f;
@@ -75,7 +81,7 @@ struct Surf : Engine {
     struct Wave {
         bool on = false;
         float t = 0.f, A = 0.5f;
-        float tb = 1.f, ta = 0.1f, td = 2.f, foamLen = 3.f, bwStart = 3.f, bwLen = 3.f, end = 10.f;
+        float tb = 1.f, ta = 0.1f, tp = 0.5f, td = 2.f, foamLen = 3.f, bwStart = 3.f, bwLen = 3.f, end = 10.f;
         float az0 = 0.f, az1 = 0.f, plunge = 0.5f;
         bool broke = false, sloshed = false;
         float sloshAt = 1.f;
@@ -86,6 +92,12 @@ struct Surf : Engine {
         Mode thump;
         Parabola kick;
         float grain = 0.f, grainK = 0.99f;
+        // the backwash, heard from behind the foam: darker and rougher
+        OnePole bwLp1L, bwLp2L, bwLp1R, bwLp2R;
+        Pink bwPink;
+        OnePole bwBody1, bwBody2;
+        float rough = 0.f, roughK = 0.99f;
+        float bwAcc = 0.f, bwAccL = 0.f, bwAccR = 0.f;
         // block envelopes, ramped: approach, crash, foam, backwash
         float e0[4] = {0.f, 0.f, 0.f, 0.f}, e1[4] = {0.f, 0.f, 0.f, 0.f};
         float cloudHz = 1500.f;
@@ -146,6 +158,10 @@ struct Surf : Engine {
         w.cloudL.reset(); w.cloudR.reset(); w.bwL.reset(); w.bwR.reset();
         w.thump.reset(); w.kick = Parabola();
         w.grain = 0.f;
+        w.bwLp1L.reset(); w.bwLp2L.reset(); w.bwLp1R.reset(); w.bwLp2R.reset();
+        w.bwPink = Pink(); w.bwBody1.reset(); w.bwBody2.reset();
+        w.rough = 0.f;
+        w.bwAcc = w.bwAccL = w.bwAccR = 0.f;
         for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k] = 0.f; }
         w.acc = w.accL = w.accR = 0.f;
         w.spot.reset(); w.bed.reset();
@@ -156,7 +172,7 @@ struct Surf : Engine {
         Wave* w = waves.grab(ctx.cap(kWaves));
         int wi = (int)(w - waves.v);
         // whatever of the old wave still rings goes with it
-        for (int i = 0; i < kBub; i++) if (bubs.v[i].on && bubs.v[i].src == wi) bubs.v[i].on = false;
+        for (int i = 0; i < kBub; i++) if (bubs.v[i].on && bubs.v[i].src % kWaves == wi) bubs.v[i].on = false;
         for (int i = 0; i < kTicks; i++) if (ticks.v[i].on && ticks.v[i].wave == wi) ticks.v[i].on = false;
         clearWave(*w);
         w->on = true;
@@ -168,12 +184,17 @@ struct Surf : Engine {
         w->tb = (0.6f + 1.4f * A) * rng.range(0.8f, 1.2f);
         // break: 0 a slow spilling break, 1 a plunging one
         w->plunge = clampf(brk + rng.range(-0.15f, 0.15f), 0.f, 1.f);
-        w->ta = expmap(w->plunge, 0.9f, 0.04f);
-        w->td = (1.2f + 3.f * A) * (variant == SAND ? 1.3f : 1.f);
-        w->foamLen = (1.f + 5.f * foam) * (0.6f + 0.6f * A);
-        w->bwStart = w->tb + w->ta + (0.8f + 1.5f * A) * rng.range(0.8f, 1.2f);
-        w->bwLen = (0.8f + 4.f * under) * (0.6f + 0.6f * A) * rng.range(0.8f, 1.2f);
-        w->end = std::max(w->tb + w->ta + std::max(w->td * 2.f, w->foamLen), w->bwStart + w->bwLen) + 0.3f;
+        // the roar builds as the break runs along the beach: a spilling
+        // wave over more than a second, a plunging one in a third of that;
+        // it holds while the front peels, then settles over td
+        w->ta = expmap(w->plunge, 1.6f, 0.35f) * rng.range(0.85f, 1.15f);
+        w->tp = (0.3f + 1.2f * std::min(1.f, A)) * rng.range(0.7f, 1.3f);
+        w->td = (1.2f + 2.5f * A) * (variant == SAND ? 1.3f : 1.f);
+        w->foamLen = (1.5f + 5.f * foam) * (0.6f + 0.6f * A);
+        float tcEnd = w->ta + w->tp;
+        w->bwStart = w->tb + tcEnd + (0.6f + 1.5f * A) * rng.range(0.8f, 1.2f);
+        w->bwLen = (1.2f + 4.f * under) * (0.6f + 0.6f * A) * rng.range(0.8f, 1.2f);
+        w->end = std::max(w->tb + tcEnd + std::max(w->td * 2.f, w->foamLen), w->bwStart + w->bwLen) + 0.3f;
         float c = rng.range(-0.55f, 0.55f);
         float dir = rng.chance(0.5f) ? 1.f : -1.f;
         float run = 0.3f + 0.5f * A;
@@ -189,6 +210,11 @@ struct Surf : Engine {
         // a bigger wave's cloud is lower: bigger bubbles, more water
         w->cloudHz = rng.range(800.f, 1300.f) / std::sqrt(0.5f + A);
         w->grainK = std::exp(-1.f / (0.004f * sr));
+        w->roughK = std::exp(-1.f / (0.025f * sr));
+        float bwCut = variant == SAND ? 1800.f : variant == PEBBLES ? 2600.f : 2200.f;
+        w->bwLp1L.setFreq(sr, bwCut); w->bwLp2L.setFreq(sr, bwCut);
+        w->bwLp1R.setFreq(sr, bwCut * 1.1f); w->bwLp2R.setFreq(sr, bwCut * 1.1f);
+        w->bwBody1.setFreq(sr, 300.f); w->bwBody2.setFreq(sr, 300.f);
         w->bubT = w->tickT = w->dripT = 0.f;
         float fac = 1.f + 0.3f * (1.f - std::min(1.f, A));
         w->spot.update(*ctx.space, w->az0, fac, true);
@@ -218,8 +244,9 @@ struct Surf : Engine {
             // crash: attack ta from the break, then decay over td
             float eC = 0.f, tc = t - w.tb;
             if (tc > 0.f) {
-                if (tc < w.ta) { float x = tc / w.ta; eC = x * x; }
-                else { float x = (tc - w.ta) / w.td; eC = std::exp(-1.2f * x) * (1.f - std::min(1.f, 0.5f * x)); }
+                if (tc < w.ta) { float x = tc / w.ta; eC = x * x * (3.f - 2.f * x); }
+                else if (tc < w.ta + w.tp) eC = 1.f - 0.15f * (tc - w.ta) / w.tp;
+                else { float x = (tc - w.ta - w.tp) / w.td; eC = 0.85f * std::exp(-1.2f * x) * (1.f - std::min(1.f, 0.5f * x)); }
             }
             // foam: from just after the break, thinning over foamLen
             float eF = 0.f, tf = tc - 0.5f * w.ta;
@@ -244,7 +271,7 @@ struct Surf : Engine {
             w.bwL.set(sr, bw, 0.7f);
             w.bwR.set(sr, bw * 1.07f, 0.7f);
             // the front runs along the beach while it breaks
-            float k = clampf(tc / (w.ta + 0.6f * w.td), 0.f, 1.f);
+            float k = clampf(tc / (w.ta + w.tp + 0.3f * w.td), 0.f, 1.f);
             w.spot.update(sp, lerpf(w.az0, w.az1, k), 1.f + 0.3f * (1.f - std::min(1.f, A)));
             sum += eC * level + 0.5f * eB * level;
         }
@@ -261,6 +288,7 @@ struct Surf : Engine {
         k->burst.e = 0.f; k->burst.tone.reset();
         k->burst.fire(sr, ms, amp, hz, high);
         k->ring = false;
+        k->back = false;
         k->mode.reset();
         k->prev = 0.f;
         float p = rng.uni();
@@ -304,7 +332,7 @@ struct Surf : Engine {
                     w.kick.fire(sr, 0.012f, kk * std::min(1.f, w.A));
                     if (w.A > 0.25f) bus.event[n] = 1;
                 }
-                if (!w.sloshed && w.t >= w.tb + w.sloshAt) {
+                if (!w.sloshed && w.t >= w.tb + 0.6f * w.ta + w.sloshAt) {
                     // rocks: the water thrown up falls back
                     w.sloshed = true;
                     w.kick.fire(sr, 0.02f, 0.3f * std::min(1.f, w.A));
@@ -342,40 +370,55 @@ struct Surf : Engine {
                     }
                 }
                 if (e[3] > 1e-5f) {
-                    float u = e[3] * (0.3f + 1.4f * under);
+                    // the backwash sits behind the foam and under the next
+                    // wave: softer than the crash, rough, never clean
+                    float u = 1.4f * e[3] * (0.3f + 1.4f * under);
                     w.dripT -= dt;
+                    // roughness: the drained sheet breaks into rivulets
+                    if (rng.uni() < 120.f * dt) w.rough += rng.uni();
+                    w.rough *= w.roughK;
+                    float rg = 0.35f + std::min(1.2f, w.rough);
+                    // the water's own weight moving, low and broad
+                    float slosh = w.bwBody2.lp(w.bwBody1.lp(w.bwPink.step(rng.bi()))) * u * 0.5f;
+                    w.bwAccL += slosh; w.bwAccR += slosh;
                     if (variant == SAND) {
                         // the falling hiss, and air crackling out of the sand
-                        wl += w.bwL.bp(rng.bi()) * u * 0.8f;
-                        wr += w.bwR.bp(rng.bi()) * u * 0.8f;
+                        w.bwAccL += w.bwL.bp(rng.bi()) * u * 0.35f * rg;
+                        w.bwAccR += w.bwR.bp(rng.bi()) * u * 0.35f * rg;
                         while (w.dripT <= 0.f) {
-                            w.dripT += rng.expo(1.f / std::max(1.f, 1200.f * e[3]));
-                            tick(ctx, i, rng.range(0.05f, 0.15f), 0.06f * u * std::exp(0.5f * rng.gauss()), 4500.f, true);
+                            w.dripT += rng.expo(1.f / std::max(1.f, 1500.f * e[3]));
+                            Tick* k = tick(ctx, i, rng.range(0.05f, 0.15f), 0.03f * u * rg * std::exp(0.6f * rng.gauss()), 3000.f, true);
+                            k->back = true;
                         }
                     } else if (variant == PEBBLES) {
-                        // stones knocking stones, densest mid-drag
-                        float rate = (800.f + 3000.f * under) * e[3] / std::max(0.2f, std::min(1.f, w.A));
+                        // stones knocking stones, densest mid-drag: many and
+                        // small, a rattle rather than clicks
+                        float rate = (1500.f + 4000.f * under) * e[3] / std::max(0.2f, std::min(1.f, w.A));
                         while (w.dripT <= 0.f) {
                             w.dripT += rng.expo(1.f / std::max(1.f, rate));
-                            Tick* k = tick(ctx, i, rng.range(0.1f, 0.4f), 0.2f * u * std::exp(0.6f * rng.gauss()), 600.f, true);
+                            Tick* k = tick(ctx, i, rng.range(0.1f, 0.4f), 0.07f * u * rg * std::exp(0.7f * rng.gauss()), 600.f, true);
                             k->ring = true;
-                            float dec = rng.range(0.004f, 0.015f);
-                            k->mode.set(sr, expmap(rng.uni(), 450.f, 3500.f), dec, 1.5f);
+                            k->back = true;
+                            float dec = rng.range(0.003f, 0.01f);
+                            k->mode.set(sr, expmap(rng.uni(), 450.f, 3000.f), dec, 1.5f);
                             k->life = (int)((dec * 1.3f + 0.001f) * sr);
                         }
-                        wl += w.bwL.bp(rng.bi()) * u * 0.25f;
-                        wr += w.bwR.bp(rng.bi()) * u * 0.25f;
+                        w.bwAccL += w.bwL.bp(rng.bi()) * u * 0.18f * rg;
+                        w.bwAccR += w.bwR.bp(rng.bi()) * u * 0.18f * rg;
                     } else {
                         // the gaps draining: streams of bubbles, and drips
                         while (w.dripT <= 0.f) {
                             w.dripT += rng.expo(1.f / std::max(1.f, 350.f * e[3]));
                             float r = bubbleRadius(rng, 0.8f, 5.f, 1.8f);
-                            bubble(ctx, i, r, 0.15f * std::exp(0.4f * rng.gauss()), 0.1f * std::sqrt(r) * std::min(1.f, u * 2.f));
+                            bubble(ctx, i + kWaves, r, 0.15f * std::exp(0.4f * rng.gauss()), 0.045f * std::sqrt(r) * std::min(1.f, u * 2.f) * rg);
                             if (rng.chance(0.04f)) {
-                                bubble(ctx, i, rng.range(1.5f, 3.f), 0.25f, 0.12f);
-                                tick(ctx, i, rng.range(0.3f, 0.8f), 0.08f, 2500.f, true);
+                                bubble(ctx, i + kWaves, rng.range(1.5f, 3.f), 0.25f, 0.05f);
+                                Tick* k = tick(ctx, i, rng.range(0.3f, 0.8f), 0.035f, 2500.f, true);
+                                k->back = true;
                             }
                         }
+                        w.bwAccL += w.bwL.bp(rng.bi()) * u * 0.12f * rg;
+                        w.bwAccR += w.bwR.bp(rng.bi()) * u * 0.12f * rg;
                     }
                 }
                 w.acc += mono;
@@ -385,7 +428,9 @@ struct Surf : Engine {
             }
             for (int i = 0; i < kBub; i++) {
                 VdBubble& b = bubs.v[i];
-                if (b.on) waves.v[b.src].acc += b.step();
+                if (!b.on) continue;
+                if (b.src < kWaves) waves.v[b.src].acc += b.step();
+                else waves.v[b.src - kWaves].bwAcc += b.step();
             }
             for (int i = 0; i < kTicks; i++) {
                 Tick& k = ticks.v[i];
@@ -398,12 +443,16 @@ struct Surf : Engine {
                     y = 0.4f * y + k.mode.step(d);
                 }
                 Wave& w = waves.v[k.wave];
-                w.accL += y * k.pl; w.accR += y * k.pr;
+                if (k.back) { w.bwAccL += y * k.pl; w.bwAccR += y * k.pr; }
+                else { w.accL += y * k.pl; w.accR += y * k.pr; }
                 if (--k.life <= 0) k.on = false;
             }
             for (int i = 0; i < kWaves; i++) {
                 Wave& w = waves.v[i];
                 // a wave keeps its places until whatever it started has rung out
+                w.accL += w.bwLp2L.lp(w.bwLp1L.lp(w.bwAccL + 0.7f * w.bwAcc));
+                w.accR += w.bwLp2R.lp(w.bwLp1R.lp(w.bwAccR + 0.7f * w.bwAcc));
+                w.bwAcc = w.bwAccL = w.bwAccR = 0.f;
                 w.spot.put(softLimit(w.acc, 1.3f), bus, n);
                 w.bed.put(softLimit(w.accL, 1.2f), softLimit(w.accR, 1.2f), bus, n);
                 w.acc = w.accL = w.accR = 0.f;
@@ -416,7 +465,7 @@ struct Surf : Engine {
                     int wi = rng.below(kWaves);
                     if (!waves.v[wi].on) continue;
                     float r = bubbleRadius(rng, 1.f, 4.f, 1.8f);
-                    bubble(ctx, wi, r, 0.15f, 0.04f * std::sqrt(r));
+                    bubble(ctx, wi + kWaves, r, 0.15f, 0.03f * std::sqrt(r));
                 }
             }
             float sl = seaLevel0 + (seaLevel - seaLevel0) * x;
