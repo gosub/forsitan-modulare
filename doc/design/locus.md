@@ -221,7 +221,7 @@ practicals.
 
 | Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
-| Creak | Activity | Tension, Size, Material (wood to metal), Damping | Floor, Door, Hull, Rope, Steel beam, Ice | Farnell 32; SDT friction as a reference only |
+| Creak | Activity | Speed, Size, Material (wood to metal), Damping | none: one heavy door, opened and shut | Farnell 32; SDT friction as a reference only |
 
 ### Animals
 
@@ -488,7 +488,7 @@ species; Snd's licence is compatible.
   (four variants now, Neon renamed Arcing as it is the sparks patch). Kept
   although no patch has them, because a knob or a variant needs them:
   Train's brake squeal, tram bell and enclosure, the tyres in Traffic, the
-  splash of Footsteps' Puddles, the whistle across Ice.
+  splash of Footsteps' Puddles.
 - **Knobs renamed** to what they now do: Rain hard is wash (the ambient
   wash level); Water bubble and splash are depth and soft; Wind turbul is
   squall, and its variants Cracks and Building edges are Doorways and

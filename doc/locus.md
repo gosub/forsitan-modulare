@@ -79,7 +79,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Foliage | wind | density | leaf | dry | gusts | Leaves, Grass, Pines, Dry leaves |
 | Fire | size | crackle | density | hiss | roar | Wood, Brush, Fireplace |
 | Thunder | rate | power | rumble | crack | echo |  |
-| Creak | activity | tension | size | material | damping | Floor, Door, Hull, Rope, Steel beam, Ice |
+| Creak | activity | speed | size | material | damping |  |
 | Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Mix |
 | Insects | count | temp | sync | pitch | pulse | Field cricket, Tree cricket, Grasshopper, Cicada |
 | Buzz | count | wingbeat | erratic | fly-by | texture | Mosquito, Fly, Bee, Swarm |
@@ -288,31 +288,26 @@ Thunder is mostly bass: it is thin on small speakers.
 
 ### Creak
 
-Farnell's door creak (ch. 32). Stick and slip: while a force pushes, the
-surfaces hold, then let go in a slip that is louder the longer they held,
-again and again, faster the harder the push. Each slip strikes the body:
-a bank of wooden formants and a square panel of short ringing delays. The
-book says to recalculate the formants and the panel for other sizes and
-materials, which is what the variants and the knobs do; the door at the
-middle of every knob is the patch's own numbers. Added: the gestures that
-move the force, and several creaking places across the field.
+Farnell's door creak (ch. 32), one heavy door. Stick and slip: while a
+force pushes, the hinge holds, then lets go in a slip that is louder the
+longer it held, again and again, faster the harder the push. Each slip
+strikes the body: a bank of wooden formants and a square panel of short
+ringing delays. At the middle of SIZE, MATERIAL and DAMPING the body is
+the patch's own numbers.
 
-- **Floor**: someone crossing the room, board by board; not every board
-  speaks.
-- **Door**: the patch's door, swung and swung back by an unsteady hand.
-- **Hull**: heavy timbers worked by a slow swell.
-- **Rope**: several places at once, noise in every slip, the load peaking
-  at both ends of the sway.
-- **Steel beam**: rings longer, grinds; it pops, or groans under slow
-  loading.
-- **Ice**: low, pops and groans, and a big slip sends a falling whistle
-  across the sheet (added: without it ice is a low door).
+Added, not in the patch: the door's swing. It is pushed open, gathers
+speed and coasts to a stop, waits a moment, then is swung shut and meets
+the frame still moving, with a knock and the latch a moment after. The
+force follows the door's speed, so the creak starts in single clicks,
+runs together mid-swing and thins out again. At its top speed the door
+pushes less than the patch's slider, about 0.57 against 0.7: ticks some
+30 ms apart, a groan rather than a squeal. The hinge binds a little more
+at some angles, the same ones every swing. No variants.
 
-On every variant:
-
-- **activity**: how often and how long it creaks.
-- **tension**: how hard it is pushed, from a slow ratchet of separate
-  clicks to a squeal.
+- **activity**: how often the door is used, from about once in 30 s to
+  every few seconds.
+- **speed**: how fast it is swung: slow and heavy, about 6 s each way,
+  with separate creaks; or quick, about 2 s, nearly a tone.
 - **size**: the body's pitch.
 - **material**: soft and woody to sharp and clicky, the formants narrower
   and more of the bare slip heard.
