@@ -83,6 +83,8 @@ struct Water : Engine {
     float vessel = 0.15f, level = 0.f, jetEnv = 0.f, jetTarget = 0.f;
     Walk flutter;
     Svf jetTone, cav[3];
+    Svf clickBand;                  // the jet's splashes: a band at 3 kHz
+    OnePole clickLp;
     int tailLeft = 0;
     float tailT = 0.f;
 
@@ -105,6 +107,8 @@ struct Water : Engine {
         isr = 1.f / sr;
         Rng& rng = *ctx.rng;
         bubs.clear();
+        clickBand.reset(); clickBand.set(sr, 3000.f, 1.2f);
+        clickLp.reset(); clickLp.setFreq(sr, 6000.f);
         for (int i = 0; i < kSrc; i++) {
             Source& s = src[i];
             s.spot.reset();
@@ -278,8 +282,10 @@ struct Water : Engine {
             s.acc = 0.f;
             float y = 0.3f * x;
             for (int k = 0; k < 3; k++) y += gk[k] * cav[k].bpNorm(x);
-            // the drips after the jet ring in the vessel too
-            s.spot.put(y + s.click.step(rng), bus, n);
+            // the jet breaking on the surface and the drips after it: a
+            // band of splash around 3 kHz, nothing sharp above it
+            float cl = clickLp.lp(clickBand.bpNorm(s.click.step(rng)));
+            s.spot.put(y + 1.5f * cl, bus, n);
         }
     }
 
