@@ -2,7 +2,7 @@
 
 ![locus](../img/locus.png)
 
-**A field recording in a box: twenty places and things, from rain and surf to birds, traffic and machines, synthesised, every event placed in the stereo field.**
+**A field recording in a box: nineteen sounds of places and things, from rain and surf to birds, traffic and machines, and seven whole scenes made of them, synthesised, every event placed in the stereo field.**
 
 *locus* is Latin for "place", as in *genius loci*, the spirit of a place.
 The module makes the sound of somewhere, procedurally: no samples, no loops,
@@ -10,7 +10,9 @@ nothing that repeats. Each instance is one layer of a scene: rain on a tin
 roof, a stream, wind in the wires, a fire, a field of crickets, a blackbird,
 a street, a train going by, a fan in the corner. A scene is several
 instances in the same patch, and nothing ties them together, so a fire can
-burn in the rain or cicadas sing in a gale.
+burn in the rain or cicadas sing in a gale. The Scenes engine is the
+shortcut: seven places already put together from the others in one
+instance.
 
 The engines are ports of Andy Farnell's Pure Data patches for *Designing
 Sound* (MIT Press, 2010). For each sound his practical finds what the ear
@@ -41,7 +43,7 @@ sometimes a little strange; that is intended.
 
 | Control | What it does |
 | --- | --- |
-| **engine** (top left) | Picks one of twenty engines, in five families; the display shows it and its variant. The change fades the old engine out and the new one in over about 50 ms. |
+| **engine** (top left) | Picks one of twenty engines, in five families (the last, Scenes, is made of the others); the display shows it and its variant. The change fades the old engine out and the new one in over about 50 ms. |
 | **VARIANT** (under engine) | What the engine sounds through: a surface, a place, a species, a machine. The knob is cut into as many parts as the engine has variants, and its name is the variant's; a change dips like an engine change. |
 | **AMOUNT** (big knob, top middle) | The engine's main quantity: rain intensity, wind speed, the number of birds, traffic density, a motor's revs. Its name is under the knob, in yellow. |
 | **P1-P4** | The engine's own controls, top right and the bottom row. Their names are drawn under the knobs and follow the engine, and the tooltips follow too. |
@@ -73,7 +75,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Engine | AMOUNT | P1 | P2 | P3 | P4 | Variants |
 | --- | --- | --- | --- | --- | --- | --- |
 | Rain | intensity | drop | wash | patter | wind | Leaves, Metal roof, Asphalt, Glass, Puddles, Tent |
-| Water | flow | turbul | depth | soft | width | Stream, Pour, Boiling |
+| Water | flow | turbul | depth | soft | width | Stream, Pour, Boiling, Drip |
 | Surf | swell | period | break | foam | undertow | Sand, Pebbles, Rocks |
 | Wind | speed | gusts | squall | whistle | obstacle | Open, Wires, Doorways, Warm |
 | Foliage | wind | density | leaf | swell | gusts | Leaves, Grass, Pines |
@@ -91,6 +93,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Machinery | speed | load | poly | impact | rattle | Factory, Workshop, Pump, Clockwork, Press |
 | Fan | speed | blades | turbul | duct | width | Fan, Air conditioner, Duct, Extractor |
 | Electric | intensity | harmonics | buzz | unstable | crackle | Mains 50 Hz, Mains 60 Hz, Arcing, Transformer |
+| Scenes | life | bed | events | wind | drift | Urban, Countryside, Summer night, Storm, Rainy city, Seaside, Forest |
 
 Thunder has no variants.
 
@@ -572,6 +575,42 @@ Arcing is the sparks alone; Transformer the hum alone, at 50 Hz.
 - **buzz**: how hard the hum flickers.
 - **unstable**: how fast the hum's tone walks round, steady at zero.
 - **crackle**: the level of the snaps.
+
+## Scenes
+
+### Scenes
+
+A whole place in one instance, made of the other engines as layers, each a
+full engine of its own at its own variant and settings, mixed at the
+scene's levels. A few things no engine has are added where a scene needs
+them: the beeping of a pedestrian crossing, a siren going by and a
+woodpecker.
+
+| Scene | Layers |
+| --- | --- |
+| Urban | street traffic, people walking past, sparrows, a pedestrian crossing (a beep a second on red, a fast run on green), now and then a siren passing with its Doppler and a jet high over |
+| Countryside | wind in the grass and in the open, cicadas, a few crickets, a bee passing now and then, a blackbird |
+| Summer night | crickets near and tree crickets further off, a pond of frogs, a tawny owl, a warm breeze, a car on a far road now and then |
+| Storm | rain on leaves, gusting wind through the trees, thunder; the storm comes, passes overhead and goes, over minutes |
+| Rainy city | rain on the road, wet traffic, steps through puddles, gutters dripping |
+| Seaside | waves on sand, gulls, the wind off the sea |
+| Forest | leaves, a mix of birds, a stream, a woodpecker drumming now and then |
+
+The knobs move the layers by what they are to the place, not engine by
+engine:
+
+- **life**: how busy the place's main sounds are: the traffic and the
+  walkers, the cicadas, the rain.
+- **bed**: the level of the background layers: the sparrows, the far
+  crickets, the stream, the gutters.
+- **events**: how often the rare things come: the siren and the jet, the
+  bee, the owl, the gulls, the thunder, the woodpecker.
+- **wind**: how strong the wind and the leaves are.
+- **drift**: how far each layer's level wanders over half a minute or so,
+  steady at zero; in Storm also how quickly the storm passes, from about
+  ten minutes to two.
+
+A scene costs about the sum of its engines, around 3% of a core.
 
 ## Placing
 

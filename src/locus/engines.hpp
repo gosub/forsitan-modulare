@@ -23,10 +23,11 @@
 #include "machinery.hpp"
 #include "fan.hpp"
 #include "electric.hpp"
+#include "scenes.hpp"
 
 namespace locus {
 
-static const int kEngineCount = 19;
+static const int kEngineCount = 20;
 
 inline void makeEngines(Engine** e) {
     e[0] = new Rain;
@@ -48,6 +49,7 @@ inline void makeEngines(Engine** e) {
     e[16] = new Machinery;
     e[17] = new Fan;
     e[18] = new Electric;
+    e[19] = new Scenes;
 }
 
 } // namespace locus

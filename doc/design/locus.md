@@ -194,7 +194,7 @@ emitters cost a send each.
 
 ## Engine catalogue
 
-20 engines in five families. Parameter names are provisional: they get
+20 engines in five families (the fifth, Scenes, added after the first build, is made of the others). Parameter names are provisional: they get
 validated by listening to each engine's prototype, and an engine may drop
 the ones that do nothing. Every engine also has AMOUNT (named in the table)
 and DISTANCE. Chapter numbers are Farnell's
@@ -238,6 +238,12 @@ practicals.
 | Machinery | Speed | Load, Poly, Impact hardness, Rattle | Factory, Workshop, Pump, Clockwork, Press | Farnell 43 (Clockwork); the rooms are machines of modal steel, thuds, air and whine over Farnell 44's motor |
 | Fan | Speed | Blades, Turbulence, Duct resonance, Imbalance | Fan, Air conditioner, Duct, Extractor | Farnell 46: blade-pass frequency + broadband noise + duct resonances |
 | Electric | Intensity | Harmonics, Buzz, Instability, Crackle | Mains 50 Hz, Mains 60 Hz, Neon, Transformer, Radio static | Farnell 39: mains harmonics + magnetostriction + discharges |
+
+### Scenes
+
+| Engine | AMOUNT | P1-P4 | Variant | Basis |
+| --- | --- | --- | --- | --- |
+| Scenes | Life | Bed, Events, Wind, Drift | Urban, Countryside, Summer night, Storm, Rainy city, Seaside, Forest | The other engines as layers; a crossing signal, a two-tone siren through the Doppler mover and a woodpecker of two damped modes added |
 
 ### On hold
 
