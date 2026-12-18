@@ -62,7 +62,7 @@ static void testEngines() {
         run(m, fr, 3.f, &l);
         char name[64];
         snprintf(name, sizeof name, "engine_%d_heard", e);
-        report("locus", name, l.peak, m.core.cur == e && m.core.curVariant == nv - 1 && l.peak > 0.3f && l.nans == 0); // peak: sparse engines (footsteps, creaks) are heard as events
+        report("locus", name, l.peak, m.core.cur == e && m.core.curVariant == nv - 1 && l.peak > 0.3f && l.nans == 0); // peak: sparse engines (footsteps, a country road) are heard as events
     }
 }
 

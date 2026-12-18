@@ -48,7 +48,7 @@ sometimes a little strange; that is intended.
 | trimpot + jack under each knob | CV added to the knob through the attenuverter: with the trimpot full right, 10 V sweeps the whole knob. |
 | **level** | Output level, 0 dB at the default, +6 dB at the top. |
 | **event** | A 1 ms trigger at every discrete event: a near raindrop, a crackle, a chirp or a song, a wave breaking, a footstep, a vehicle passing closest, a machine's strike, an engine cycle. Wind and Fan are continuous and send none. |
-| **L**, **R** | The stereo output, about 0.5 V RMS at the default knobs, peaks well inside ±10 V. Sparse, peaky sounds (footsteps, creaks, a country road, clockwork) sit lower, down to 0.2 V, so their peaks stay in range. With R unpatched, L carries the mono sum. |
+| **L**, **R** | The stereo output, about 0.5 V RMS at the default knobs, peaks well inside ±10 V. Sparse, peaky sounds (footsteps, a country road, clockwork) sit lower, down to 0.2 V, so their peaks stay in range. With R unpatched, L carries the mono sum. |
 
 The display and the knob names are drawn by the module; in the module
 browser they show Rain's.
@@ -79,7 +79,6 @@ between them, in panel order, and the variants in VARIANT's order.
 | Foliage | wind | density | leaf | dry | gusts | Leaves, Grass, Pines, Dry leaves |
 | Fire | size | crackle | density | hiss | roar | Wood, Brush, Fireplace |
 | Thunder | rate | power | rumble | crack | echo |  |
-| Creak | activity | speed | size | material | damping |  |
 | Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Mix |
 | Insects | count | temp | sync | pitch | pulse | Field cricket, Tree cricket, Grasshopper, Cicada |
 | Buzz | count | wingbeat | erratic | fly-by | texture | Mosquito, Fly, Bee, Swarm |
@@ -283,35 +282,6 @@ strike after a reset comes within a second or two, and it is a strong one.
 - **echo**: how much the land answers; 0 switches the echoes off.
 
 Thunder is mostly bass: it is thin on small speakers.
-
-## Structures
-
-### Creak
-
-Farnell's door creak (ch. 32), one heavy door. Stick and slip: while a
-force pushes, the hinge holds, then lets go in a slip that is louder the
-longer it held, again and again, faster the harder the push. Each slip
-strikes the body: a bank of wooden formants and a square panel of short
-ringing delays. At the middle of SIZE, MATERIAL and DAMPING the body is
-the patch's own numbers.
-
-Added, not in the patch: the door's swing. It is pushed open, gathers
-speed and coasts to a stop, waits a moment, then is swung shut and meets
-the frame still moving, with a knock and the latch a moment after. The
-force follows the door's speed, so the creak starts in single clicks,
-runs together mid-swing and thins out again. At its top speed the door
-pushes less than the patch's slider, about 0.57 against 0.7: ticks some
-30 ms apart, a groan rather than a squeal. The hinge binds a little more
-at some angles, the same ones every swing. No variants.
-
-- **activity**: how often the door is used, from about once in 30 s to
-  every few seconds.
-- **speed**: how fast it is swung: slow and heavy, about 6 s each way,
-  with separate creaks; or quick, about 2 s, nearly a tone.
-- **size**: the body's pitch.
-- **material**: soft and woody to sharp and clicky, the formants narrower
-  and more of the bare slip heard.
-- **damping**: how long the panel rings.
 
 ## Animals
 

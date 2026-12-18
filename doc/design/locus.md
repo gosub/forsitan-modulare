@@ -63,7 +63,7 @@ The physically informed route was tried in August 2026: stridor, crepitus,
 ruina and machina, built on a port of the Sound Design Toolkit, were finished
 and rejected on the sound (`doc/experiments.md`, tag `exp/sdt-machina`). The
 implementations were correct; the results were not worth listening to.
-Several engines here (Creak, Footsteps, Motor, Machinery) would have sat on
+Several engines here (Footsteps, Motor, Machinery) would have sat on
 the same models.
 
 Farnell's practicals take the opposite stance: analyse what the ear
@@ -217,12 +217,6 @@ practicals.
 | Fire | Size | Crackle, Pop, Hiss, Roar | Wood, Brush, Fireplace | Farnell 34 |
 | Thunder | Rate | Intensity, Rumble length, Crack, Echo | none | Farnell 40; Reiss and Fineberg for the signal-based variants |
 
-### Structures
-
-| Engine | AMOUNT | P1-P4 | Variant | Basis |
-| --- | --- | --- | --- | --- |
-| Creak | Activity | Speed, Size, Material (wood to metal), Damping | none: one heavy door, opened and shut | Farnell 32; SDT friction as a reference only |
-
 ### Animals
 
 | Engine | AMOUNT | P1-P4 | Variant | Basis |
@@ -332,7 +326,7 @@ small, so a group is built together.
 3. **Phase 2.** Birds with its data pipeline, Frogs, Buzz, Foliage, Surf.
 4. **Phase 3.** Traffic, Footsteps, Motor, Train, Aircraft: movement,
    Doppler, mechanical sources.
-5. **Phase 4.** Creak, Machinery, Fan, Electric, Thunder.
+5. **Phase 4.** Machinery, Fan, Electric, Thunder.
 
 ### Engine interface (sketch)
 
@@ -443,7 +437,7 @@ species; Snd's licence is compatible.
   in animals.scm are written from descriptions of their songs, not
   transcribed from recordings, so no recording licence is involved.
   **Frogs** has five animals.scm species and a pond of all five.
-- **Sparse engines sit lower.** Footsteps, Creak, country roads, trams and
+- **Sparse engines sit lower.** Footsteps, country roads, trams and
   clockwork are trimmed by their peaks, down to about 0.2 V RMS at the
   defaults, rather than to 0.5 V.
 - **Output calibration**: each engine and variant carries a trim to about
@@ -504,7 +498,7 @@ species; Snd's licence is compatible.
 ## References
 
 - Andy Farnell, *Designing Sound*, MIT Press 2010. The primary source:
-  practicals 32 (creaking), 34 (fire), 35 (bubbles), 36 (running water),
+  practicals 34 (fire), 35 (bubbles), 36 (running water),
   37 (pouring), 38 (rain), 39 (electricity), 40 (thunder), 41 (wind),
   43 (clocks), 44 (motors), 45 (cars), 46 (fans), 47 (jet engine),
   48 (helicopter), 49 (footsteps), 50 (insects), 51 (birds); chapter 6 for

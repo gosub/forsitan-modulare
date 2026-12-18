@@ -11,7 +11,6 @@
 #include "foliage.hpp"
 #include "fire.hpp"
 #include "thunder.hpp"
-#include "creak.hpp"
 #include "birds.hpp"
 #include "insects.hpp"
 #include "buzz.hpp"
@@ -27,7 +26,7 @@
 
 namespace locus {
 
-static const int kEngineCount = 20;
+static const int kEngineCount = 19;
 
 inline void makeEngines(Engine** e) {
     e[0] = new Rain;
@@ -37,19 +36,18 @@ inline void makeEngines(Engine** e) {
     e[4] = new Foliage;
     e[5] = new Fire;
     e[6] = new Thunder;
-    e[7] = new Creak;
-    e[8] = new Birds;
-    e[9] = new Insects;
-    e[10] = new Buzz;
-    e[11] = new Frogs;
-    e[12] = new Traffic;
-    e[13] = new Train;
-    e[14] = new Aircraft;
-    e[15] = new Footsteps;
-    e[16] = new Motor;
-    e[17] = new Machinery;
-    e[18] = new Fan;
-    e[19] = new Electric;
+    e[7] = new Birds;
+    e[8] = new Insects;
+    e[9] = new Buzz;
+    e[10] = new Frogs;
+    e[11] = new Traffic;
+    e[12] = new Train;
+    e[13] = new Aircraft;
+    e[14] = new Footsteps;
+    e[15] = new Motor;
+    e[16] = new Machinery;
+    e[17] = new Fan;
+    e[18] = new Electric;
 }
 
 } // namespace locus
