@@ -81,7 +81,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Thunder | rate | power | rumble | crack | echo |  |
 | Creak | activity | tension | size | material | damping | Floor, Door, Hull, Rope, Steel beam, Ice |
 | Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Mix |
-| Chorus | count | temp | sync | pitch | pulse | Field cricket, Tree cricket, Grasshopper, Cicada |
+| Insects | count | temp | sync | pitch | pulse | Field cricket, Tree cricket, Grasshopper, Cicada |
 | Buzz | count | wingbeat | erratic | fly-by | texture | Mosquito, Fly, Bee, Swarm |
 | Frogs | count | activity | sync | pitch | response | Spring peeper, Green tree frog, American toad, Bullfrog, Chorus frog, Pond |
 | Traffic | density | speed | mix | wet | lanes | Urban street, Ring road, Country road |
@@ -342,7 +342,7 @@ descriptions of their songs (`tools/locus/birds_eu.json`).
 - **size**: how much the birds differ: bigger ones lower and slower.
 - **response**: how often another bird answers a song, a moment later.
 
-### Chorus
+### Insects
 
 Farnell's insects (ch. 50 and the insect collection that comes with the
 book), one patch per animal:

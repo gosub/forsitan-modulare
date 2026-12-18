@@ -13,7 +13,7 @@
 #include "thunder.hpp"
 #include "creak.hpp"
 #include "birds.hpp"
-#include "chorus.hpp"
+#include "insects.hpp"
 #include "buzz.hpp"
 #include "frogs.hpp"
 #include "traffic.hpp"
@@ -39,7 +39,7 @@ inline void makeEngines(Engine** e) {
     e[6] = new Thunder;
     e[7] = new Creak;
     e[8] = new Birds;
-    e[9] = new Chorus;
+    e[9] = new Insects;
     e[10] = new Buzz;
     e[11] = new Frogs;
     e[12] = new Traffic;

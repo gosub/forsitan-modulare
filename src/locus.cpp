@@ -109,7 +109,7 @@ struct Locus : Module {
 
     Locus() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-        configSwitch(ENGINE_PARAM, 0.f, 19.f, 0.f, "Engine", {"Rain", "Water", "Surf", "Wind", "Foliage", "Fire", "Thunder", "Creak", "Birds", "Chorus", "Buzz", "Frogs", "Traffic", "Train", "Aircraft", "Footsteps", "Motor", "Machinery", "Fan", "Electric"});
+        configSwitch(ENGINE_PARAM, 0.f, 19.f, 0.f, "Engine", {"Rain", "Water", "Surf", "Wind", "Foliage", "Fire", "Thunder", "Creak", "Birds", "Insects", "Buzz", "Frogs", "Traffic", "Train", "Aircraft", "Footsteps", "Motor", "Machinery", "Fan", "Electric"});
         configParam(AMOUNT_PARAM, 0.f, 1.f, 0.5f, "Amount", "%", 0.f, 100.f);
         configParam(P1_PARAM, 0.f, 1.f, 0.5f, "P1", "%", 0.f, 100.f);
         configParam(P2_PARAM, 0.f, 1.f, 0.5f, "P2", "%", 0.f, 100.f);

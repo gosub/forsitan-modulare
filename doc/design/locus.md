@@ -228,7 +228,7 @@ practicals.
 | Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
 | Birds | Count | Activity, Diversity, Size spread, Response | Single species + Mix | Farnell 51; frequency and amplitude envelopes on sinusoids (CLM), see Birds |
-| Chorus | Count | Temperature, Sync, Pitch, Pulse shape | Field cricket, Tree cricket, Grasshopper, Cicada | Farnell 50; pulse trains, Sync with coupled oscillators (Kuramoto); Temperature moves rate and pitch together (Dolbear's law) |
+| Insects | Count | Temperature, Sync, Pitch, Pulse shape | Field cricket, Tree cricket, Grasshopper, Cicada | Farnell 50; pulse trains, Sync with coupled oscillators (Kuramoto); Temperature moves rate and pitch together (Dolbear's law) |
 | Buzz | Count | Wingbeat, Erratic, Fly-by, Texture | Mosquito, Fly, Bee, Swarm | Farnell 50; wingbeat oscillator + trajectories in the spatialiser |
 | Frogs | Count | Activity, Sync, Pitch, Response | Species from animals.scm | animals.scm models (CLM) |
 
@@ -327,7 +327,7 @@ small, so a group is built together.
 1. **Phase 0, infrastructure.** Module shell, Engine interface, event
    scheduler, emitter pool, spatialiser, offline render harness, CPU
    benchmark.
-2. **Phase 1.** Wind, Rain, Water, Fire, Chorus: filtered noise, particles,
+2. **Phase 1.** Wind, Rain, Water, Fire, Insects: filtered noise, particles,
    bubbles, crackle, synchronisable populations.
 3. **Phase 2.** Birds with its data pipeline, Frogs, Buzz, Foliage, Surf.
 4. **Phase 3.** Traffic, Footsteps, Motor, Train, Aircraft: movement,
@@ -390,7 +390,7 @@ can read them without Rack.
 - **Regression**: with a fixed seed the output is bit-identical; render
   hashes are compared.
 - **Unit tests**: mean event rate against the parameter value, panning law,
-  ITD, Doppler, Chorus synchrony measure.
+  ITD, Doppler, Insects synchrony measure.
 - **Click tests**: engine change, variant change, fast sweeps on every
   parameter.
 - **CPU benchmark**: per engine and Quality level.
@@ -495,7 +495,7 @@ species; Snd's licence is compatible.
   Warm; Fire pop is density (how readily a crackle fires); Footsteps hard
   is roll and Asphalt is Dirt, the patch's own surface; Fan imbalance is
   width (the blade pulses' width). Machinery's rattle now sets how much of
-  each tick's burst sounds. Chorus temp spans 10 to 40 °C, the patches'
+  each tick's burst sounds. Insects temp spans 10 to 40 °C, the patches'
   rates at 25 °C.
 - **Determinism** holds after any history: `locus_probe measure` plays a
   second of a different engine before each seeded run, which is what found

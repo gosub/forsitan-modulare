@@ -23,7 +23,7 @@
 //
 // Each frog is a call cycle (a phase): a call starts when it wraps. Frogs
 // call in bouts and rest between them (Activity). Sync couples the cycles of
-// frogs of one species through their mean field (Kuramoto, as Chorus does):
+// frogs of one species through their mean field (Kuramoto, as Insects does):
 // at 0.5 they are independent; above it they pull into step and call
 // together; below it the coupling is repulsive and they spread out and take
 // turns, the alternation real choruses of peepers and tree frogs show.

@@ -1,4 +1,4 @@
-// locus - Chorus, insect populations: Farnell's insect patches, one per
+// locus - Insects, populations of insects: Farnell's insect patches, one per
 // animal, with the population on top.
 //
 // Each animal is a port of the signal flow of one of Andy Farnell's Pure
@@ -49,8 +49,8 @@
 
 namespace locus {
 
-struct Chorus : Engine {
-    const char* name() const override { return "Chorus"; }
+struct Insects : Engine {
+    const char* name() const override { return "Insects"; }
     const char* family() const override { return "Animals"; }
     const char* amountLabel() const override { return "count"; }
     const char* paramLabel(int i) const override {
