@@ -76,7 +76,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Water | flow | turbul | depth | soft | width | Stream, Pour, Boiling |
 | Surf | swell | period | break | foam | undertow | Sand, Pebbles, Rocks |
 | Wind | speed | gusts | squall | whistle | obstacle | Open, Wires, Doorways, Warm |
-| Foliage | wind | density | leaf | dry | gusts | Leaves, Grass, Pines, Dry leaves |
+| Foliage | wind | density | leaf | swell | gusts | Leaves, Grass, Pines |
 | Fire | size | crackle | density | hiss | roar | Wood, Brush, Fireplace |
 | Thunder | rate | power | rumble | crack | echo |  |
 | Birds | count | activity | diversity | size | response | Robin, Blackbird, House sparrow, Cuckoo, Collared dove, Scops owl, Long-eared owl, Barn owl, Common gull, Mix |
@@ -223,23 +223,23 @@ strengthens, finer leaves and a soft high hiss.
 ### Foliage
 
 The book has no foliage patch. Foliage is the leaves of Farnell's wind
-patches (ch. 41), with the crackle of his fire (ch. 34) for dry leaves,
-under the same wind as Wind. Noise passes the leaves only where it rises
-above a threshold that the wind lowers, so a breeze lets through a few dry
-ticks and a gust a dense hiss, and the leaves follow the wind slowly, so
-they go on shaking after a gust has passed. The patch's leaves are one
-voice; a tree is four clumps of it across the field.
+patches (ch. 41), under the same wind as Wind. Noise passes the leaves
+only where it rises above a threshold that the wind lowers, so a breeze
+lets through a few dry ticks and a gust a dense hiss, and the leaves
+follow the wind slowly, so they go on shaking after a gust has passed. The
+patch's leaves are one voice; a tree is four clumps of it across the
+field.
 
 - **wind**: the speed, the patch's value at the middle.
 - **density**: how readily the noise gets through, sparse ticks to a full
   rustle.
 - **leaf**: small and high to big and low.
-- **dry**: the crackles of Dry leaves (the other variants have none).
+- **swell**: how slowly the wind rises and falls: the patch's 10 s at
+  the middle, 30 s to 3 s.
 - **gusts**: how much the wind swells and drops.
 
 Leaves is the wind patch's tree leaves; Grass the warm wind's finer, higher
-leaves; Pines the warm wind's high hiss over its fine leaves; Dry leaves
-the tree leaves with crackles that come with the gusts.
+leaves; Pines the warm wind's high hiss over its fine leaves.
 
 ### Fire
 

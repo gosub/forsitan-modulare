@@ -213,7 +213,7 @@ practicals.
 | Engine | AMOUNT | P1-P4 | Variant | Basis |
 | --- | --- | --- | --- | --- |
 | Wind | Speed | Gustiness, Turbulence, Whistle, Obstacle size | Open, Wires, Cracks, Building edges | Farnell 41; Selfridge's aeolian, cavity and edge tones for detail |
-| Foliage | Wind | Density, Leaf size, Dryness, Gust coupling | Leaves, Grass, Pines, Dry leaves on the ground | A crackle texture (Farnell 34) driven by an internal wind (Farnell 41) |
+| Foliage | Wind | Density, Leaf size, Swell, Gust coupling | Leaves, Grass, Pines | The leaves of Farnell's wind patches (41) under their own wind |
 | Fire | Size | Crackle, Pop, Hiss, Roar | Wood, Brush, Fireplace | Farnell 34 |
 | Thunder | Rate | Intensity, Rumble length, Crack, Echo | none | Farnell 40; Reiss and Fineberg for the signal-based variants |
 
