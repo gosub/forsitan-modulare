@@ -522,6 +522,17 @@
         "Polyphonic",
         "Random"
       ]
+    },
+    {
+      "slug": "farrago",
+      "name": "farrago",
+      "description": "A hodgepodge of strange effects: wavecycle surgery, the wrong header, spectral processes.",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/farrago.md",
+      "tags": [
+        "Effect",
+        "Distortion",
+        "Granular"
+      ]
     }
   ]
 }
