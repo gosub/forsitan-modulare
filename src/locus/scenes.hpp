@@ -15,9 +15,9 @@
 // rain and thunder swell and pass over several minutes.
 //
 // Added here, as no engine has them:
-//   siren      an emergency vehicle passing, the two-tone siren (two notes a
-//              fourth apart, each about 0.6 s), through the Doppler mover
-//              Traffic and Aircraft use, now and then
+//   siren      an emergency vehicle going by now and then: Traffic's own
+//              (Traffic::emergency), a car under a two-tone siren, faster
+//              than the rest, from far off, with its street echo
 //   woodpecker a drumming: fifteen to twenty knocks on a dead branch in under
 //              a second, quickening a little and fading, from one tree, now
 //              and then
@@ -31,7 +31,8 @@
 //   Storm         rain on leaves, gusting wind through the trees, thunder
 //   Rainy city    rain on the road, wet traffic, steps through puddles,
 //                 gutters dripping
-//   Seaside       waves on sand, gulls, the wind off the sea
+//   Seaside       waves on sand, gulls, the wind off the sea, now and then
+//                 someone walking on the sand well down the beach
 //   Forest        leaves, many birds, a stream down the slope, a woodpecker
 #pragma once
 
@@ -69,7 +70,7 @@ struct Scenes : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[kScenes] = {1.05f, 1.4f, 0.96f, 0.6f, 1.3f, 0.47f, 1.6f};
+        static const float t[kScenes] = {1.05f, 1.4f, 0.96f, 0.72f, 1.3f, 0.85f, 1.6f};
         return t[variant];
     }
 
@@ -116,7 +117,7 @@ struct Scenes : Engine {
         #define L(...) LayerDef{__VA_ARGS__}
         static const LayerDef urban[] = {
             L(TRAFFIC, "Urban street", 0.45f, {0.5f, 0.5f, 0.f, 0.5f}, 0.8f, FORE, 0.6f),
-            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.7f, FORE, 0.6f),
+            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.35f, FORE, 0.6f),
             L(BIRDS, "House sparrow", 0.25f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.25f, BED, 0.f),
             L(AIRCRAFT, "Jet", 0.15f, {0.8f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.3f),
         };
@@ -153,6 +154,7 @@ struct Scenes : Engine {
             L(SURF, "Sand", 0.5f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.9f, FORE, 0.4f),
             L(BIRDS, "Common gull", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.4f),
             L(WINDE, "Open", 0.35f, {0.5f, 0.3f, 0.2f, 0.5f}, 0.4f, WIND, 0.5f),
+            L(FOOTSTEPS, "Sand", 0.04f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.6f, EVENT, 0.1f),
         };
         static const LayerDef forest[] = {
             L(FOLIAGE, "Leaves", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, WIND, 0.5f),
@@ -162,7 +164,7 @@ struct Scenes : Engine {
         };
         #undef L
         static const LayerDef* all[kScenes] = {urban, country, night, storm, raincity, seaside, forest};
-        static const int n[kScenes] = {4, 6, 7, 4, 4, 3, 4};
+        static const int n[kScenes] = {4, 6, 7, 4, 4, 4, 4};
         *out = all[scene];
         return n[scene];
     }
@@ -173,15 +175,8 @@ struct Scenes : Engine {
         return 0;
     }
 
-    // ---- the siren -------------------------------------------------------
-    struct Siren {
-        bool on = false;
-        float timer = 60.f, t = 0.f, end = 60.f, dir = 1.f, v = 14.f;
-        float ph = 0.f, noteT = 0.f;
-        int note = 0;
-        float lp = 0.f;
-        Mover mv;
-    } siren;
+    // ---- the siren: when the next emergency vehicle is sent ------------
+    float sirenTimer = 60.f;
 
     // ---- the woodpecker --------------------------------------------------
     struct Woodpecker {
@@ -210,9 +205,12 @@ struct Scenes : Engine {
             L.drift.tau = rng.range(20.f, 40.f);
         }
         arc = rng.range(0.2f, 0.4f);
-        // siren
-        siren.on = false;
-        siren.timer = rng.range(20.f, 90.f);
+        // the first siren within a minute or two
+        sirenTimer = rng.range(20.f, 90.f);
+        // Summer night: the road is far across the fields
+        static_cast<Traffic*>(inst[TRAFFIC])->roadOffset = variant == NIGHT ? 350.f : 0.f;
+        // Seaside: someone walking on the sand, well down the beach
+        static_cast<Footsteps*>(inst[FOOTSTEPS])->farther = variant == SEASIDE ? 3.f : 1.f;
         // woodpecker: its tree, the first drumming soon
         wood.timer = rng.range(3.f, 12.f);
         wood.left = 0;
@@ -254,18 +252,12 @@ struct Scenes : Engine {
         }
         // the siren and the woodpecker: their own timers
         if (variant == URBAN) {
-            if (!siren.on) {
-                siren.timer -= dt;
-                if (siren.timer <= 0.f) startSiren(ctx);
-            }
-            float g = 0.f;
-            if (siren.on) {
-                siren.t += dt;
-                siren.mv.x += siren.mv.vx * dt;
-                float edge = clampf((siren.end - std::fabs(siren.mv.x)) / 80.f, 0.f, 1.f);
-                g = edge;
-                if (siren.mv.x * siren.dir > siren.end) siren.on = false;
-                siren.mv.update(ctx, 25.f, 600.f, g, 0.6f);
+            sirenTimer -= dt;
+            if (sirenTimer <= 0.f) {
+                static_cast<Traffic*>(inst[TRAFFIC])->emergency(ctx);
+                // the next: EVENTS from about every five minutes to every
+                // forty seconds
+                sirenTimer = 40.f + rng.expo(expmap(events, 260.f, 20.f));
             }
         }
         if (variant == FOREST && wood.left <= 0) {
@@ -278,22 +270,6 @@ struct Scenes : Engine {
                 wood.timer = rng.expo(expmap(events, 90.f, 12.f));
             }
         }
-    }
-
-    void startSiren(Context& ctx) {
-        Rng& rng = *ctx.rng;
-        siren.on = true;
-        siren.t = 0.f;
-        siren.dir = rng.chance(0.5f) ? 1.f : -1.f;
-        siren.v = rng.range(12.f, 17.f);
-        float y = rng.range(12.f, 40.f);
-        siren.end = 450.f;
-        siren.mv.begin(y);
-        siren.mv.x = -siren.dir * siren.end; siren.mv.y = y; siren.mv.z = 1.f - Mover::ears();
-        siren.mv.vx = siren.dir * siren.v; siren.mv.vy = 0.f; siren.mv.vz = 0.f;
-        siren.note = 0; siren.noteT = 0.f; siren.ph = 0.f; siren.lp = 0.f;
-        // the next one: EVENTS from about every five minutes to every forty seconds
-        siren.timer = rng.expo(expmap(events, 300.f, 40.f));
     }
 
     void process(Context& ctx, Bus& bus) override {
@@ -310,23 +286,6 @@ struct Scenes : Engine {
                 bus.l[n] += tmp.l[n] * g;
                 bus.r[n] += tmp.r[n] * g;
                 if (L.d.role != BED && tmp.event[n]) bus.event[n] = 1;
-            }
-        }
-        if (variant == URBAN) {
-            if (siren.on) {
-                float pitch = siren.mv.pitch;
-                for (int n = 0; n < kBlock; n++) {
-                    siren.noteT += isr;
-                    if (siren.noteT >= 0.6f) { siren.noteT -= 0.6f; siren.note ^= 1; }
-                    float f = (siren.note ? 880.f : 660.f) * pitch;
-                    siren.ph += f * isr; siren.ph -= (float)(int)siren.ph;
-                    float p = siren.ph;
-                    // a horn: a few odd harmonics, smoothed
-                    float s = std::sin(kTwoPi * p) + 0.3f * std::sin(3.f * kTwoPi * p) + 0.12f * std::sin(5.f * kTwoPi * p);
-                    siren.lp += 0.5f * (s - siren.lp);
-                    siren.mv.put(siren.lp * 0.35f, bus, n);
-                }
-                if (siren.mv.crossed) bus.event[siren.mv.crossAt] = 1;
             }
         }
         if (variant == FOREST) {

@@ -591,16 +591,20 @@ Arcing is the sparks alone; Transformer the hum alone, at 50 Hz.
 A whole place in one instance, made of the other engines as layers, each a
 full engine of its own at its own variant and settings, mixed at the
 scene's levels. Two things no engine has are added where a scene needs
-them: a siren going by and a woodpecker.
+them: an emergency vehicle going by and a woodpecker. The emergency vehicle
+is one of Traffic's cars, engine and tyres, under a two-tone siren, faster
+than the traffic: it starts some 900 m off, muffled by the air and heard
+mostly through the echo of the street, the facades and a short reverberant
+tail, and comes out of it as it nears, then drops in pitch as it passes.
 
 | Scene | Layers |
 | --- | --- |
-| Urban | street traffic, people walking past on the pavement, sparrows, now and then a siren passing with its Doppler and a jet high over |
+| Urban | street traffic, people walking past on the pavement, sparrows, now and then an emergency vehicle with its siren and a jet high over |
 | Countryside | wind in the grass and in the open, cicadas, a few crickets, a bee passing now and then, a blackbird |
-| Summer night | a campfire, crickets near and tree crickets further off, a pond of frogs, a tawny owl, a warm breeze, a car on a far road now and then |
+| Summer night | a campfire, crickets near and tree crickets further off, a pond of frogs, a tawny owl, a warm breeze, a car on a road far across the fields now and then |
 | Storm | rain on leaves, gusting wind through the trees, thunder; the storm comes, passes overhead and goes, over minutes |
 | Rainy city | rain on the road, wet traffic, steps through puddles, gutters dripping |
-| Seaside | waves on sand, gulls, the wind off the sea |
+| Seaside | waves on sand, gulls, the wind off the sea, now and then someone walking on the sand well down the beach |
 | Forest | leaves, a mix of birds, a stream, a woodpecker drumming now and then |
 
 The knobs move the layers by what they are to the place, not engine by
@@ -611,7 +615,8 @@ engine:
 - **bed**: the level of the background layers: the sparrows, the far
   crickets, the stream, the gutters.
 - **events**: how often the rare things come: the siren and the jet, the
-  bee, the owl, the gulls, the thunder, the woodpecker.
+  bee, the owl, the gulls, the walkers on the beach, the thunder, the
+  woodpecker.
 - **wind**: how strong the wind and the leaves are.
 - **drift**: how far each layer's level wanders over half a minute or so,
   steady at zero; in Storm also how quickly the storm passes, from about
