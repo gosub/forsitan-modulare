@@ -322,3 +322,29 @@ use HOLD as a reset, so a clock into HOLD syncs them.
   (ideas only, not code).
 - `ideas.md`: the Erbe sweep (E), the CDP sweep (C), the sccode sweep (SC1),
   and S0, the spectral core.
+
+## As built
+
+Phase 0, 2026-12-19: the module, the core, Wavesets and Header, the probe
+and the smoke test. Where it departs from the above:
+
+- **HOLD behaviour** is one menu setting for the module, Gate by default,
+  not a natural default per engine. Engines read both the held state and
+  the press, so a reset-style engine (Arpeggiate, Ringing) uses the press
+  whatever the setting.
+- **Wavesets' latency** is exactly 2 x 25 ms (plus two samples): a unit is
+  at most 25 ms, and with that much lookahead the end of the unit and of the
+  next are always known when a unit starts, which Shuffle needs. Every
+  variant but Repeat keeps the input's time exactly (with nothing to do it
+  is the input, delayed, to the sample); Repeat plays a unit K times and
+  then jumps to the unit under t - L.
+- **No DC blocker on the wet path.** It cost Wavesets 0.23 V of error on a
+  220 Hz sine (its phase shift) for nothing; Header, the one engine that
+  makes DC, blocks its own wrong path.
+- **Header's wrong path is level-matched** to the correct one by a 0.2 s
+  follower (at most +12 dB): a wrong decode has no relation to the input's
+  level, and before this the variants ran 10 to 20 dB hot. ERROR corrupts
+  only the wrong path, because an ADPCM decoder fed one bad nibble drifts
+  for good, and BLEND at zero should be the clean decode.
+- **Panel art** is not there yet: the plain panel, the locus layout with
+  IN L, IN R, HOLD (jack and lit button) and the outputs on the bottom row.
