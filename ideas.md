@@ -1534,7 +1534,7 @@ a symmetrical, zero-centred waveform.
 
 ### C7. vacillatio - packet phasing
 
-**2026-12-19: into farrago** as the later crooked bank (Packets); see `doc/design/farrago.md`.
+**2026-12-19: into farrago** as Packets, the twentieth engine; see `doc/design/farrago.md`.
 
 From `phasor`. Two to eight copies of the signal, offset in time (up to
 500 ms), each one shifting pitch up to 12 semitones and back inside every

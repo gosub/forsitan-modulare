@@ -249,7 +249,7 @@ for: the engine interface must take them without change.
 - **Snap**: the timbre jumps to a new random setting at every attack (ideas
   from inzet and omslag).
 - **Packets** (C7; CDP `phasor`): copies offset in time, each sliding in
-  pitch inside every packet.
+  pitch inside every packet. Built as the twentieth engine; see below.
 - **Pitch delay** (SoundHack `+pitchdelay`), Chebyshev and decimation:
   ordinary on their own, worth it only crossed with something.
 
@@ -462,3 +462,18 @@ engines. Where it departs from the above:
   envelope hop either side, and cuts at an upward crossing of the mid. The
   playing loop's score decays (0.5 to 20 s by RESTLESS), and a new one
   must beat it by up to 0.2.
+
+After phase 4, 2026-12-19, on the user's ear (all the renders liked), a
+round twenty:
+
+- **Waver CV, Warp CV**: Waver's swing was a fixed internal LFO; the CV
+  under RATE only changed its speed. The two variants make P2 the swing's
+  position (0 the spectrum as it is, 1 the full STRETCH or BEND) so the
+  jack drives it, and P4 a glide of up to 0.5 s.
+- **Packets** from the crooked bank, as the twentieth engine (the user's
+  pick, over a Risset rhythm): STREAMS 2 to 8, RATE 0.5 to 50 packets a
+  second, SHIFT 0 to 12 semitones (unipolar, so the default slides),
+  OFFSET to 0.5 s between first and last stream; variants Arch, Dip, Ramp,
+  Alternate. Two Hann packets a stream overlapping by half, the streams
+  staggered by 1/8 of a packet each; summed over the square root of the
+  stream count. Mono output (no poly into pavo, as the idea had it).

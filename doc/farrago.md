@@ -5,10 +5,10 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. The nineteen engines are in three groups:
+Status: in development. The twenty engines are in three groups:
 
 - Wavecycle: Wavesets, Reform, Fractal, Splinter, Hover.
-- Time: Header, Bubbler, Plane, Self FM, Loop hunter.
+- Time: Header, Bubbler, Plane, Self FM, Loop hunter, Packets.
 - Spectral: Accumulate, Arpeggiate, Deja vu, Imprint, Fold, Sieve, Blur,
   Waver, Ringing.
 
@@ -36,7 +36,7 @@ MIX. There is also a delay of 32 samples in all engines.
 | Engine | Delay |
 |---|---|
 | Wavesets, Reform, Fractal | 50 ms |
-| Splinter, Hover, Header, Bubbler, Plane, Loop hunter | 32 samples |
+| Splinter, Hover, Header, Bubbler, Plane, Loop hunter, Packets | 32 samples |
 | Self FM | 10 ms |
 | All spectral engines | the FFT size in samples (refer to the context menu): 21 ms, 43 ms or 85 ms at 48 kHz |
 
@@ -322,6 +322,29 @@ the loop. A search takes up to 0.75 s.
 
 HOLD: the engine keeps the current loop while hold is on.
 
+### Packets (Time)
+
+The engine makes 2 to 8 copies of the sound. Each copy is later than the
+one before it. The engine cuts each copy into short packets. In each packet,
+the pitch slides. The packets of the copies start at different times, thus
+the copies move against each other.
+
+| Knob | Function |
+|---|---|
+| P1 streams | The number of copies, from 2 to 8. |
+| P2 rate | The number of packets each second, from 0.5 to 50. |
+| P3 shift | The maximum pitch slide, from 0 to 12 semitones. |
+| P4 offset | The time between the first copy and the last copy, from 0 to 0.5 s. |
+
+| Variant | The slide in each packet |
+|---|---|
+| Arch | Up to SHIFT and back down. |
+| Dip | Down to SHIFT and back up. |
+| Ramp | Up from no change to SHIFT. The next packet starts again. Thus the sound seems to rise without end. |
+| Alternate | Half of the copies go up and back, the other half go down and back. |
+
+Note: this is not a phaser.
+
 ### Accumulate (Spectral)
 
 The engine divides the spectrum into bands. Each band keeps its sound until
@@ -502,20 +525,26 @@ move among the frames that it has.
 
 ### Waver (Spectral)
 
-The engine moves the frequencies above FLOOR. The movement changes slowly,
-at RATE.
+The engine moves the frequencies above FLOOR. In Waver and Warp, the
+movement changes slowly, at RATE. In Waver CV and Warp CV, you set the
+movement with P2 or with a CV.
 
 | Knob | Function |
 |---|---|
-| P1 | Waver: stretch, from 0.5 to 4. At one third of the range, it is 1 and there is no change. Warp: bend, from 0.33 to 3. |
-| P2 rate | The rate of the movement, from 0.02 Hz to 10 Hz. |
+| P1 | Waver and Waver CV: stretch, from 0.5 to 4. At one third of the range, it is 1 and there is no change. Warp and Warp CV: bend, from 0.33 to 3. |
+| P2 | Waver and Warp: rate of the movement, from 0.02 Hz to 10 Hz. Waver CV and Warp CV: swing, the position of the movement. At the minimum, there is no change. At the maximum, the full stretch or bend of P1. |
 | P3 floor | The engine does not change the frequencies below this frequency, from 20 Hz to 2 kHz. |
-| P4 | Waver: shape, from a smooth movement (minimum) to a movement in steps (maximum). Warp: depth of the movement. |
+| P4 | Waver: shape, from a smooth movement (minimum) to a movement in steps (maximum). Warp: depth of the movement. Waver CV and Warp CV: smooth, the time to go to a new swing, from 0 to 0.5 s. |
 
 | Variant | What occurs |
 |---|---|
 | Waver | The spectrum moves between its usual shape and a stretched shape. A stretched spectrum is not harmonic: the sound becomes like a bell. Below 1, the spectrum becomes narrower. |
 | Warp | The engine bends the frequency axis. The partials move to the bottom or to the top. |
+| Waver CV | As Waver, but P2 and its CV set the movement. |
+| Warp CV | As Warp, but P2 and its CV set the movement. |
+
+Example: connect an envelope to the CV input of P2 and select Waver CV. Each
+note starts with a stretched spectrum and goes back to a harmonic spectrum.
 
 ### Ringing (Spectral)
 
@@ -556,6 +585,7 @@ to keep the changes in time with the clock.
   G.711 and the IMA ADPCM tables.
 - Bubbler: after `+bubbler~` by Tom Erbe.
 - Plane, Self FM, Loop hunter: new processes, from ideas only.
+- Packets: after `phasor` in CDP.
 - Accumulate: after `focus accu` and `superaccu` in CDP.
 - Fold: after `specfold`, `strange invert` and `focus exag` in CDP.
 - Arpeggiate: after `hilite arpeg` and `glisten` in CDP.
