@@ -12,10 +12,12 @@
 #include "fold.hpp"
 #include "sieve.hpp"
 #include "blur.hpp"
+#include "waver.hpp"
+#include "ringing.hpp"
 
 namespace farrago {
 
-static const int kEngineCount = 11;
+static const int kEngineCount = 13;
 
 inline void makeEngines(Engine** e) {
     e[0] = new Wavesets;
@@ -29,6 +31,8 @@ inline void makeEngines(Engine** e) {
     e[8] = new Fold;
     e[9] = new Sieve;
     e[10] = new Blur;
+    e[11] = new Waver;
+    e[12] = new Ringing;
 }
 
 } // namespace farrago
