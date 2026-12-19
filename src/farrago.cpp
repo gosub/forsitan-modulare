@@ -92,7 +92,9 @@ struct Farrago : Module {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         std::vector<std::string> engineNames;
         for (int i = 0; i < farrago::kEngineCount; i++) engineNames.push_back(core.engines[i]->name());
-        configSwitch(ENGINE_PARAM, 0.f, (float)(farrago::kEngineCount - 1), 0.f, "Engine", engineNames);
+        // a literal range, so tools/audition/modspec.py can read it
+        static_assert(farrago::kEngineCount == 20, "ENGINE's range is written out below");
+        configSwitch(ENGINE_PARAM, 0.f, 19.f, 0.f, "Engine", engineNames);
         configParam<VariantQuantity>(VARIANT_PARAM, 0.f, 1.f, 0.f, "Variant");
         configParam(MIX_PARAM, 0.f, 1.f, 1.f, "Mix", "%", 0.f, 100.f);
         configParam(P1_PARAM, 0.f, 1.f, 0.5f, "P1", "%", 0.f, 100.f);

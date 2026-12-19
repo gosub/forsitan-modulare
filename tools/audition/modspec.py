@@ -140,6 +140,17 @@ class ModSpec:
                 c.known = True
                 c.choices = re.findall(r'"([^"]*)"', m.group(6))
 
+        # configSwitch with its labels in a variable built at run time (farrago's
+        # ENGINE, named by its engines): the range is literal, the labels are
+        # not known here, so the bench sets it by number
+        for m in re.finditer(r'configSwitch(?:<\w+>)?\s*\(\s*([A-Z0-9_]+)\s*,\s*' + NUM +
+                             r'\s*,\s*' + NUM + r'\s*,\s*' + NUM +
+                             r'\s*,\s*"([^"]*)"\s*,\s*[A-Za-z_]\w*\s*\)', src):
+            c = by_enum.get(m.group(1))
+            if c and not c.known:
+                c.lo, c.hi, c.default, c.label = _f(m.group(2)), _f(m.group(3)), _f(m.group(4)), m.group(5)
+                c.known = True
+
         for m in re.finditer(r'configButton\s*\(\s*([A-Z0-9_]+)\s*,\s*"([^"]*)"', src):
             c = by_enum.get(m.group(1))
             if c:
