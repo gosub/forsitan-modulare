@@ -382,3 +382,31 @@ Accumulate and Fold, the FFT size menu. Where it departs from the above:
 - **CPU**: about 1% of a core for a spectral engine at N = 2048, against
   0.1 to 0.2% for Wavesets and Header; the atan2, sqrt and sincos per bin
   are most of it.
+
+Phase 2, 2026-12-19: Reform, Fractal, Splinter, Hover. Where it departs
+from the above:
+
+- **`wavecycle.hpp`** holds the cutting and the reading of units, taken
+  out of Wavesets: Wavesets, Reform and Fractal fill a unit each in
+  `build()`, and say whether their units keep their length. Splinter and
+  Hover are not unit engines: no latency, and Wavecycle stereo does not
+  apply to them (Hover finds its crossings on the mid).
+- **The engine order** is by family: the five wavecycle engines, Header,
+  then the spectral ones.
+- **Reform's knobs** are GROUP, the variant's value, RANDOM (spread of
+  that value unit by unit, and how the changed units are drawn), SHARE.
+  Shape works per cycle, keeping the positive and negative peaks and the
+  down crossing; the five shapes are sine, triangle, square, ramp, click,
+  crossfaded. Pitch is +/- an octave, each cycle read wrapped inside its
+  own length with a 16-sample fade at its ends, so time is kept.
+  Telescope's contraction is dropped: Average is it without losing time.
+- **Fractal's knobs** are GROUP, layers / harmonics / blend, level / pick,
+  CHANCE. A changed unit keeps its peak.
+- **Splinter** adds its passes to the input. Bounce and Splinter take the
+  last GAP at the press; Attacks takes the GAP after an attack, and counts
+  the attack as the first fall, so the first echo is already SHORTEN x GAP
+  long. The knobs are latched at the start.
+- **Hover** has two variants, Mirror (hover2's read) and Forward (half a
+  cycle forward then inverted, a step at each half, brighter). FREQ spans
+  8 octaves from C1 at 1 V/oct. Every read is measured from the sample at
+  its crossing, so a cycle starts at zero even where no crossing was found.

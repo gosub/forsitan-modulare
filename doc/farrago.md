@@ -5,8 +5,8 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. Four engines of nineteen are available: Wavesets,
-Header, Accumulate and Fold.
+Status: in development. Eight engines of nineteen are available: Wavesets,
+Reform, Fractal, Splinter, Hover, Header, Accumulate and Fold.
 
 ![farrago](../img/farrago.png)
 
@@ -18,7 +18,7 @@ Header, Accumulate and Fold.
 | VARIANT | Selects the variant of the engine. The display shows the name of the variant. |
 | MIX | Sets the level of the dry signal and of the wet signal. At zero, the output is the dry signal. At the maximum, the output is the wet signal. |
 | P1 to P4 | The four engine knobs. The label under each knob shows its function for the engine and the variant. |
-| CV and attenuator | Each knob (VARIANT, MIX, P1 to P4) has a CV input and an attenuator. A voltage of 10 V with the attenuator at the maximum moves the knob through its full range. Exception: a knob that sets a pitch (for example ROOT in Accumulate) moves one octave for each volt. |
+| CV and attenuator | Each knob (VARIANT, MIX, P1 to P4) has a CV input and an attenuator. A voltage of 10 V with the attenuator at the maximum moves the knob through its full range. Exception: a knob that sets a pitch (FREQ in Hover, ROOT in Accumulate) moves one octave for each volt. |
 | HOLD button and HOLD input | Hold. Each engine uses hold in a different way. Refer to the engine. |
 | IN L, IN R | The audio inputs. If you do not connect IN R, IN L goes to the two channels. |
 | OUT L, OUT R | The audio outputs. |
@@ -31,8 +31,8 @@ MIX. There is also a delay of 32 samples in all engines.
 
 | Engine | Delay |
 |---|---|
-| Wavesets | 50 ms |
-| Header | 32 samples |
+| Wavesets, Reform, Fractal | 50 ms |
+| Splinter, Hover, Header | 32 samples |
 | Accumulate, Fold | the FFT size in samples (refer to the context menu): 21 ms, 43 ms or 85 ms at 48 kHz |
 
 When you change the engine, the wet signal goes down to zero in 10 ms. Then
@@ -50,7 +50,7 @@ comes up in 10 ms. A change of the FFT size has the same effect.
   - **2048**: the default.
   - **4096**: the pitch is more accurate. The delay is long and the attacks
     become soft.
-- **Wavecycle stereo**: applies to the wavecycle engines.
+- **Wavecycle stereo**: applies to Wavesets, Reform and Fractal.
   - **Per channel**: the engine cuts each channel at its own zero crossings.
     The two channels change in different ways. The stereo image becomes
     wider.
@@ -92,6 +92,95 @@ of 25 ms.
 Note: a pure sine has wavecycles that are all the same. On a pure sine,
 Repeat, Reverse and Shuffle make almost no change. Use a signal with more
 than one frequency.
+
+### Reform (Wavecycle)
+
+The engine cuts the signal into wavecycles and units, as Wavesets does. Then
+it changes the shape of each wavecycle. The length of each wavecycle does
+not change.
+
+| Knob | Function |
+|---|---|
+| P1 group | The number of wavecycles in a unit, from 1 to 16. All the wavecycles in a unit change in the same way. |
+| P2 | Its function changes with the variant (refer to the table below). |
+| P3 random | Changes the value of P2 by a different quantity for each unit. At zero, all units get the same value. |
+| P4 share | The quantity of units that change. At zero, no unit changes. |
+
+| Variant | P2 | What occurs |
+|---|---|---|
+| Shape | shape | The engine replaces each wavecycle with a shape: sine, triangle, square, ramp or click, from minimum to maximum. The shape keeps the peaks of the wavecycle. |
+| Power | power | The engine raises each sample to a power, from 0.25 to 4. At the center, the power is 1 and there is no change. Below the center, the waves become wider, like squares. Above the center, the waves become narrow peaks. |
+| Shift | shift | The engine moves the negative half of each wavecycle to a different wavecycle in the unit. At zero, there is no change. |
+| Pitch | transpose | The engine changes the pitch of each wavecycle, one octave down to one octave up. At the center, there is no change. |
+
+HOLD: the engine plays the current unit again and again while hold is on.
+
+### Fractal (Wavecycle)
+
+The engine cuts the signal into wavecycles and units, as Wavesets does. Then
+it puts copies of the unit, or of its wavecycles, into the unit. The length
+of each unit does not change, and its peak level does not change.
+
+| Knob | Function |
+|---|---|
+| P1 group | The number of wavecycles in a unit, from 1 to 16. |
+| P2 | Its function changes with the variant (refer to the table below). |
+| P3 | Its function changes with the variant (refer to the table below). |
+| P4 chance | The probability that a unit changes. |
+
+| Variant | P2 | P3 | What occurs |
+|---|---|---|---|
+| Fractal | layers | level | The engine adds small copies of the unit to the unit, at 2, 4, 8 and 16 times the speed. P2 sets the number of copies, from 1 to 4. P3 sets the level of each copy, relative to the previous copy. |
+| Harmonic | harmonics | level | The engine adds copies at 2, 3, 4 and more times the speed. These are the harmonics of the unit. P2 sets the number of harmonics, from 1 to 8. |
+| Average | blend | - | The engine calculates the average shape of the wavecycles in the unit. Each wavecycle becomes this shape. P2 sets the quantity of change. |
+| Replace | blend | pick | The engine finds the loudest wavecycle in the unit. Each wavecycle becomes this wavecycle. P3 sets the probability that the engine uses a random wavecycle. P2 sets the quantity of change. |
+
+HOLD: the engine plays the current unit again and again while hold is on.
+
+### Splinter (Wavecycle)
+
+The engine plays a part of the signal again and again, like a ball that
+falls and bounces. Each repeat is shorter than the previous repeat, and
+quieter. The engine adds the repeats to the input. If no repeats play, the
+output is the input.
+
+| Knob | Function |
+|---|---|
+| P1 count | The number of repeats, from 2 to 32. |
+| P2 gap | The length of the part, and of the first repeat, from 20 ms to 1 s. |
+| P3 shorten | How much shorter each repeat is. At zero, all repeats have the same length. At the maximum, each repeat is half as long as the previous repeat. |
+| P4 end level | The level of the last repeat, from -60 dB to 0 dB. |
+
+| Variant | What occurs |
+|---|---|
+| Bounce | A push of HOLD starts the repeats. The part is the last GAP of the input. Each repeat plays the start of the part, cut to its length. |
+| Splinter | A push of HOLD starts the repeats. Each repeat plays all of the part, faster. Thus the pitch goes up as the repeats become shorter. |
+| Attacks | Each attack in the input starts the repeats. The part is the GAP that follows the attack. The first repeat comes GAP after the attack. HOLD has no function. |
+
+The engine reads the values of the knobs when the repeats start. A change
+of a knob has an effect on the next start.
+
+### Hover (Wavecycle)
+
+The engine makes an oscillator from the input. For each cycle at FREQ, it
+reads the input buffer at a point where the signal crosses zero, near
+LOCATION. It reads forward, and then it reads the same samples inverted.
+Thus the sound of the input becomes the timbre of the oscillator.
+
+| Knob | Function |
+|---|---|
+| P1 freq | The frequency, 8 octaves up from C1 (33 Hz). The CV is 1 V for each octave. |
+| P2 location | The point in the buffer, from now to 2 s before now. |
+| P3 freq random | Changes the frequency of each cycle by a random quantity, to a maximum of one octave. |
+| P4 loc random | Changes the location of each cycle by a random quantity, to a maximum of 0.5 s. |
+
+| Variant | What occurs |
+|---|---|
+| Mirror | Each half cycle reads forward and then back to the start. The cycles join smoothly. |
+| Forward | Each half cycle reads forward only. The sound is brighter. |
+
+HOLD: the engine stops writing to the buffer while hold is on. The
+oscillator continues to read the same sound.
 
 ### Header (Time)
 
@@ -188,6 +277,12 @@ with P3 and P4 at zero, the output is the input.
 - Wavesets: after the waveset processes of Trevor Wishart, as the Composers
   Desktop Project (CDP) does them: `distort repeat`, `omit`, `reverse`,
   `shuffle`.
+- Reform: after `distort reform`, `quirk`, `distshift` and `distort pitch`
+  in CDP.
+- Fractal: after `distort fractal`, `distort harmonic`, `distort average`
+  and `distort replace` in CDP.
+- Splinter: after `bounce` and `splinter` in CDP.
+- Hover: after `hover2` in CDP.
 - Header: after SoundHack by Tom Erbe. The codecs are written from ITU-T
   G.711 and the IMA ADPCM tables.
 - Accumulate: after `focus accu` and `superaccu` in CDP.
