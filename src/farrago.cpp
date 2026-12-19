@@ -90,8 +90,9 @@ struct Farrago : Module {
 
     Farrago() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-        configSwitch(ENGINE_PARAM, 0.f, 7.f, 0.f, "Engine",
-                     {"Wavesets", "Reform", "Fractal", "Splinter", "Hover", "Header", "Accumulate", "Fold"});
+        std::vector<std::string> engineNames;
+        for (int i = 0; i < farrago::kEngineCount; i++) engineNames.push_back(core.engines[i]->name());
+        configSwitch(ENGINE_PARAM, 0.f, (float)(farrago::kEngineCount - 1), 0.f, "Engine", engineNames);
         configParam<VariantQuantity>(VARIANT_PARAM, 0.f, 1.f, 0.f, "Variant");
         configParam(MIX_PARAM, 0.f, 1.f, 1.f, "Mix", "%", 0.f, 100.f);
         configParam(P1_PARAM, 0.f, 1.f, 0.5f, "P1", "%", 0.f, 100.f);
@@ -130,6 +131,8 @@ struct Farrago : Module {
         linked = false;
         holdTrigger = false;
         fftSize = 2048;
+        // what the engines learned goes too
+        for (int i = 0; i < farrago::kEngineCount; i++) core.engines[i]->clearState();
         core.holdState = false;
     }
 
@@ -201,6 +204,19 @@ struct Farrago : Module {
         json_object_set_new(root, "linked", json_boolean(linked));
         json_object_set_new(root, "holdTrigger", json_boolean(holdTrigger));
         json_object_set_new(root, "fftSize", json_integer(fftSize));
+        // what the engines learned, by engine name
+        json_t* state = json_object();
+        for (int i = 0; i < farrago::kEngineCount; i++) {
+            const farrago::Engine* en = core.engines[i];
+            int size = en->stateSize();
+            if (size <= 0) continue;
+            std::vector<float> v(size);
+            en->saveState(v.data());
+            json_t* arr = json_array();
+            for (float x : v) json_array_append_new(arr, json_real(x));
+            json_object_set_new(state, en->name(), arr);
+        }
+        json_object_set_new(root, "state", state);
         return root;
     }
 
@@ -211,6 +227,16 @@ struct Farrago : Module {
         if ((j = json_object_get(root, "fftSize"))) {
             int n = (int)json_integer_value(j);
             fftSize = n == 1024 || n == 4096 ? n : 2048;
+        }
+        if ((j = json_object_get(root, "state"))) {
+            for (int i = 0; i < farrago::kEngineCount; i++) {
+                farrago::Engine* en = core.engines[i];
+                json_t* arr = json_object_get(j, en->name());
+                if (!arr || !json_is_array(arr)) continue;
+                std::vector<float> v;
+                for (size_t k = 0; k < json_array_size(arr); k++) v.push_back((float)json_number_value(json_array_get(arr, k)));
+                en->loadState(v.data(), (int)v.size());
+            }
         }
     }
 };

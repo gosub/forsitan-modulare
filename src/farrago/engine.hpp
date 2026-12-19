@@ -65,6 +65,12 @@ struct Engine {
     virtual void setVariant(int v) { variant = v; }
     // Once per block, with the smoothed controls.
     virtual void control(Context& ctx, const Controls& c) = 0;
+    // What the engine has learned that should outlive a reload, as floats
+    // (Imprint's curves). reset() does not clear it; clearState() does.
+    virtual int stateSize() const { return 0; }
+    virtual void saveState(float* out) const { (void)out; }
+    virtual void loadState(const float* in, int n) { (void)in; (void)n; }
+    virtual void clearState() {}
     // One block.
     virtual void process(Context& ctx, const float* inL, const float* inR, float* outL, float* outR) = 0;
 };

@@ -65,6 +65,67 @@ struct Frame {
     }
 };
 
+// Bins moved to new places. Two bins landing on one place add their
+// power, and the louder gives the place its frequency and phase. A bin
+// that lands where it was, at the frequency it had, keeps its own phase.
+struct BinMover {
+    std::vector<float> loud;
+    void prepare(int bins) { loud.assign(bins, 0.f); }
+    // the range [a, b] is rebuilt from nothing
+    void begin(Frame& f, int a, int b) {
+        for (int c = 0; c < 2; c++)
+            for (int k = a; k <= b; k++) f.oMag[c][k] = 0.f;
+        for (int k = a; k <= b; k++) loud[k] = -1.f;
+    }
+    // bin k (magnitudes m[0..2], L R mid) to place d at frequency f (bins)
+    void add(Frame& fr, const float* const* m, int k, int d, float f, bool ownOk) {
+        if (d < 1 || d > fr.bins - 2) return;
+        for (int c = 0; c < 2; c++) {
+            float o = fr.oMag[c][d];
+            fr.oMag[c][d] = std::sqrt(o * o + m[c][k] * m[c][k]);
+        }
+        if (m[2][k] > loud[d]) {
+            loud[d] = m[2][k];
+            fr.oFr[0][d] = fr.oFr[1][d] = f;
+            fr.own[d] = ownOk && d == k;
+            fr.oPh[0][d] = fr.ph[0][k];
+            fr.oPh[1][d] = fr.ph[1][k];
+        }
+    }
+    // a place nothing landed on keeps silent, and its phase runs on
+    void end(Frame& fr, int a, int b) {
+        for (int k = a; k <= b; k++)
+            if (loud[k] < 0.f) fr.own[k] = 0;
+    }
+};
+
+// Log-spaced bands from 20 Hz to 20 kHz, for curves that must not depend on
+// the FFT size or the sample rate.
+struct LogBands {
+    int count = 64;
+    std::vector<float> place; // per bin: its band, fractional; -1 outside
+    void prepare(int maxBins) { place.assign(maxBins, -1.f); }
+    void setup(int bands, int bins, float binHz) {
+        count = bands;
+        float l = std::log(1000.f);
+        for (int k = 0; k < bins; k++) {
+            float hz = k * binHz;
+            place[k] = hz < 20.f || hz > 20000.f ? -1.f : bands * std::log(hz / 20.f) / l;
+        }
+    }
+    // a curve of count values at bin k, linear between band centres
+    float at(const float* curve, int k) const {
+        float p = place[k];
+        if (p < 0.f) p = 0.f;
+        p -= 0.5f;
+        if (p <= 0.f) return curve[0];
+        int i = (int)p;
+        if (i >= count - 1) return curve[count - 1];
+        float f = p - i;
+        return curve[i] + (curve[i + 1] - curve[i]) * f;
+    }
+};
+
 struct Spectral : Engine {
     static const int kMaxN = 4096;
     static const int kSizes = 3;
