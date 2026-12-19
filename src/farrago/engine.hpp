@@ -26,6 +26,8 @@ struct Context {
     // wavecycle engines: cut both channels at the mid's zero crossings
     // (true) or each channel at its own (false)
     bool linked = false;
+    // spectral engines: the FFT size, 1024, 2048 or 4096
+    int fftSize = 2048;
 };
 
 struct Engine {
@@ -44,6 +46,15 @@ struct Engine {
     // Samples between the input and the wet output, at the rate prepare()
     // was given. The dry path is delayed by as much.
     virtual int latency() const { return 0; }
+    // The most latency() can be at any setting, for the dry path's buffer.
+    virtual int maxLatency() const { return latency(); }
+    // Whether Context::fftSize matters to this engine: a change of it is
+    // then an engine change, under the fade.
+    virtual bool usesFftSize() const { return false; }
+    // Octaves across the whole travel of knob i, for a knob that is a pitch
+    // (0 for one that is not). Its CV is then 1 V/oct with the attenuverter
+    // at full, and its value may leave 0..1.
+    virtual float pitchSpan(int i) const { (void)i; return 0.f; }
     // Size buffers for this rate. The only place an engine may allocate;
     // not called on the audio thread's hot path.
     virtual void prepare(float sr) { (void)sr; }

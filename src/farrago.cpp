@@ -55,6 +55,7 @@ struct Farrago : Module {
     int labelledEngine = -1, labelledVariant = -1;
     std::atomic<bool> linked{false};
     std::atomic<bool> holdTrigger{false};
+    std::atomic<int> fftSize{2048};
 
     // VARIANT's tooltip names the variant the knob points at; typing a
     // variant's name, or its number, sets it.
@@ -127,6 +128,7 @@ struct Farrago : Module {
         Module::onReset(e);
         linked = false;
         holdTrigger = false;
+        fftSize = 2048;
         core.holdState = false;
     }
 
@@ -144,22 +146,30 @@ struct Farrago : Module {
         return variantAt(control(VARIANT_PARAM, VARIANT_ATT_PARAM, VARIANT_INPUT), n);
     }
 
-    float control(int param, int att, int input) {
+    // A knob the engine calls a pitch spans `span` octaves, and its CV is
+    // 1 V/oct at a full attenuverter, past the knob's ends if need be.
+    float control(int param, int att, int input, float span = 0.f) {
         float v = params[param].getValue();
-        if (inputs[input].isConnected()) v += params[att].getValue() * inputs[input].getVoltage() / 10.f;
-        return clamp(v, 0.f, 1.f);
+        if (inputs[input].isConnected()) {
+            float cv = inputs[input].getVoltage();
+            if (!std::isfinite(cv)) cv = 0.f;
+            v += params[att].getValue() * cv / (span > 0.f ? span : 10.f);
+        }
+        return span > 0.f ? clamp(v, -10.f, 11.f) : clamp(v, 0.f, 1.f);
     }
 
     void process(const ProcessArgs& args) override {
         core.select(engineIndex(), variantIndex());
         core.ctx.linked = linked;
         core.holdTrigger = holdTrigger;
+        core.setFftSize(fftSize);
 
+        const farrago::Engine* en = core.engines[engineIndex()];
         float k[5];
-        k[0] = control(P1_PARAM, P1_ATT_PARAM, P1_INPUT);
-        k[1] = control(P2_PARAM, P2_ATT_PARAM, P2_INPUT);
-        k[2] = control(P3_PARAM, P3_ATT_PARAM, P3_INPUT);
-        k[3] = control(P4_PARAM, P4_ATT_PARAM, P4_INPUT);
+        k[0] = control(P1_PARAM, P1_ATT_PARAM, P1_INPUT, en->pitchSpan(0));
+        k[1] = control(P2_PARAM, P2_ATT_PARAM, P2_INPUT, en->pitchSpan(1));
+        k[2] = control(P3_PARAM, P3_ATT_PARAM, P3_INPUT, en->pitchSpan(2));
+        k[3] = control(P4_PARAM, P4_ATT_PARAM, P4_INPUT, en->pitchSpan(3));
         k[4] = control(MIX_PARAM, MIX_ATT_PARAM, MIX_INPUT);
         holdJack.process(inputs[HOLD_INPUT].getVoltage(), 0.1f, 1.f);
         bool holdRaw = params[HOLD_PARAM].getValue() > 0.5f || holdJack.isHigh();
@@ -189,6 +199,7 @@ struct Farrago : Module {
         json_t* root = json_object();
         json_object_set_new(root, "linked", json_boolean(linked));
         json_object_set_new(root, "holdTrigger", json_boolean(holdTrigger));
+        json_object_set_new(root, "fftSize", json_integer(fftSize));
         return root;
     }
 
@@ -196,6 +207,10 @@ struct Farrago : Module {
         json_t* j;
         if ((j = json_object_get(root, "linked"))) linked = json_boolean_value(j);
         if ((j = json_object_get(root, "holdTrigger"))) holdTrigger = json_boolean_value(j);
+        if ((j = json_object_get(root, "fftSize"))) {
+            int n = (int)json_integer_value(j);
+            fftSize = n == 1024 || n == 4096 ? n : 2048;
+        }
     }
 };
 
@@ -459,6 +474,15 @@ struct FarragoWidget : ModuleWidget {
             }));
         }
 
+        menu->addChild(createSubmenuItem("FFT size", string::f("%d", (int)m->fftSize), [=](Menu* sub) {
+            static const int sizes[3] = {1024, 2048, 4096};
+            static const char* notes[3] = {"1024: sharper in time", "2048", "4096: sharper in pitch"};
+            for (int i = 0; i < 3; i++) {
+                int n = sizes[i];
+                sub->addChild(createCheckMenuItem(notes[i], "",
+                    [=]() { return m->fftSize == n; }, [=]() { m->fftSize = n; }));
+            }
+        }));
         menu->addChild(createSubmenuItem("Wavecycle stereo", m->linked ? "Linked" : "Per channel", [=](Menu* sub) {
             sub->addChild(createCheckMenuItem("Per channel: each side cut at its own crossings", "",
                 [=]() { return !m->linked; }, [=]() { m->linked = false; }));

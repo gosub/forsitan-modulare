@@ -21,6 +21,9 @@ struct Core {
 
     // the engine heard now and the one asked for; variants switch in place
     int cur = 0, want = 0, wantVariant = 0;
+    // the FFT size asked for; it reaches ctx.fftSize under the fade when the
+    // engine heard uses it, at once when not
+    int wantFft = 2048;
     // the engine switch: the wet path fades out over 10 ms, the engine
     // changes, the wet path fades in over 10 ms while the dry path's delay
     // crossfades from the old engine's latency to the new one's
@@ -67,7 +70,7 @@ struct Core {
         int most = 0;
         for (int i = 0; i < kEngineCount; i++) {
             engines[i]->prepare(s);
-            most = std::max(most, engines[i]->latency());
+            most = std::max(most, engines[i]->maxLatency());
         }
         int size = nextPow2(most + kBlock + 1);
         dryL.assign(size, 0.f);
@@ -76,6 +79,7 @@ struct Core {
         dn = 0;
         for (int i = 0; i < 5; i++) sm[i].setTime(s / kBlock, 0.02f);
         fadeStep = 1.f / (0.01f * s / kBlock);
+        ctx.fftSize = wantFft;
         engines[cur]->setVariant(wantVariant);
         engines[cur]->reset(ctx);
         lat = latOld = engines[cur]->latency();
@@ -100,13 +104,17 @@ struct Core {
         wantVariant = n ? std::min(std::max(variant, 0), n - 1) : 0;
     }
 
+    void setFftSize(int size) { wantFft = size <= 1024 ? 1024 : size >= 4096 ? 4096 : 2048; }
+
     Engine* engine() const { return engines[cur]; }
     // what the output trails the input by, dry or wet
     int totalLatency() const { return kBlock + lat; }
 
     void render() {
         // the switch
-        if (want != cur && !fadingOut) fadingOut = true;
+        if (wantFft != ctx.fftSize && !engines[cur]->usesFftSize() && !engines[want]->usesFftSize())
+            ctx.fftSize = wantFft;
+        if ((want != cur || wantFft != ctx.fftSize) && !fadingOut) fadingOut = true;
         if (fadingOut) {
             fade -= fadeStep;
             if (fade <= 0.f) {
@@ -114,6 +122,7 @@ struct Core {
                 fadingOut = false;
                 latOld = lat;
                 cur = want;
+                ctx.fftSize = wantFft;
                 engines[cur]->setVariant(wantVariant);
                 engines[cur]->reset(ctx);
                 lat = engines[cur]->latency();
