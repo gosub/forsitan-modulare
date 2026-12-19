@@ -472,10 +472,12 @@ Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not
 in the patch: it walks on dirt, heard through the water, and each step is
 a slap on the surface, a spray that falls back as a patter of droplets (a
 few trapping a bubble), and a short suck as the foot lifts. Pavement is
-not in the patch either: hard soles on stone, where the shoe is the sound.
-Each walker wears heels (a bright clack), leather soles (a duller tock) or
-trainers (a soft pat); the heel strikes, and a tenth of a second later the
-front of the sole slaps down, softer, with a short scuff. Added: several
+not in the patch either: hard soles on stone, where the shoe is the sound,
+modelled on recordings of shoes on concrete. Each contact is a few
+milliseconds of ringing low in the spectrum, a tock with no hiss after it,
+and a tenth of a second later the front of the sole lands in two or three
+tiny ticks. Each walker wears heels (a bright clack), leather soles (a
+darker tock) or trainers (a soft pat). Added: several
 walkers crossing the field.
 
 - **people**: one walker to six.

@@ -38,11 +38,16 @@
 // shallow water (see splash()), since without it there is no water.
 // Pavement is not in the patch either (its menu names concrete but builds
 // nothing): hard soles on stone, where the ground gives nothing and the shoe
-// is the sound. Each walker gets a shoe: heels (a bright clack ringing near
-// 3.5 and 5 kHz), leather soles (a duller tock near 1.6 and 2.8 kHz) or
-// trainers (a soft pat, little above 1 kHz). The heel strikes at contact,
-// the front of the sole slaps down a tenth of a second later, softer, with
-// a short scuff of grit under it (see shoe()).
+// is the sound. Modelled on recordings of shoes on concrete, which show
+// every contact as a few milliseconds of damped ringing low in the
+// spectrum, a "tock" with no noise tail, and 80-110 ms later the front of
+// the sole landing as two or three tiny separate ticks, 5-15 dB down. So a
+// contact here is a short half-sine pulse (its width is the sole's
+// hardness) into three damped modes per shoe, and the ticks are narrower
+// pulses into a brighter pair. Each walker gets a shoe: heels (modes near
+// 650 Hz and 1.9 kHz, the narrowest pulse), leather soles (a darker tock
+// near 320 and 900 Hz) or trainers (a soft, wide pulse, a dull pat near
+// 180 and 500 Hz). See shoe() and sole().
 // Added, not in the patch: several walkers crossing the field, each on a
 // straight line placed by a Spot that follows it; IRREGULAR, a little
 // change of stride and force from step to step (the patch's phasor is
@@ -69,7 +74,7 @@ struct Footsteps : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[7] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 1.7f};
+        static const float t[7] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.6f};
         return t[variant];
     }
     enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT };
@@ -179,14 +184,15 @@ struct Footsteps : Engine {
         float suckAt = -1.f, suckT = 1.f, suckLen = 0.1f, suckAmp = 0.f;
         OnePole slapLp, slapLp2, sprayLp, sprayLp2, dropLp, dropLp2;
         Svf sprayBp, suckBp;
-        // pavement: the shoe and the two impacts of a step
+        // pavement: the shoe, its modes and the pulses that strike them
         int shoe = 0;
         float shoeK = 1.f;
-        Svf sole[2], scuffBp;
-        OnePole knockLp;
-        float hitE = 0.f, hitDec = 0.f, knockE = 0.f, knockDec = 0.f;
-        float scuffE = 0.f, scuffDec = 0.f;
-        float toeAt = -1.f, toeAmp = 0.f;
+        enum { kModes = 3, kTicks = 3 };
+        float mRe[kModes], mIm[kModes], mCr[kModes], mCi[kModes], mG[kModes], mA[kModes];
+        float pulseT = 1.f, pulseLen = 0.f, pulseAmp = 0.f, pulsePrev = 0.f;
+        float clickE = 0.f, clickDec = 0.f;
+        OnePole clickHp;
+        float tickAt[kTicks], tickAmp[kTicks];
         Spot spot;
     };
     Walker w[kWalkers];
@@ -245,8 +251,7 @@ struct Footsteps : Engine {
             a.suckAt = -1.f; a.suckT = 1.f;
             a.slapLp.reset(); a.slapLp2.reset(); a.sprayLp.reset(); a.dropLp.reset(); a.dropLp2.reset(); a.sprayLp2.reset();
             a.sprayBp.reset(); a.suckBp.reset();
-            a.sole[0].reset(); a.sole[1].reset(); a.scuffBp.reset(); a.knockLp.reset();
-            a.hitE = a.knockE = a.scuffE = 0.f; a.toeAt = -1.f;
+            clearShoe(a);
             a.spot.reset();
             // the first walker is on its way at once, the others follow
             a.idle = i == 0 ? rng.range(0.f, 0.3f) : rng.range(0.5f, 6.f);
@@ -281,17 +286,10 @@ struct Footsteps : Engine {
         for (int k = 0; k < 2; k++) { a.foot[k].reset(); tuneFoot(ctx.sr, a.foot[k]); }
         // pavement: a shoe for this walker
         {
-            float sr = ctx.sr;
             float u = rng.uni();
             a.shoe = u < 0.3f ? 0 : u < 0.7f ? 1 : 2;
-            a.shoeK = rng.range(0.9f, 1.12f);
-            static const float f1[3] = {3500.f, 1600.f, 900.f}, f2[3] = {5200.f, 2800.f, 1400.f};
-            static const float q1[3] = {9.f, 5.f, 1.5f}, q2[3] = {7.f, 4.f, 1.2f};
-            a.sole[0].reset(); a.sole[0].set(sr, f1[a.shoe] * a.shoeK, q1[a.shoe]);
-            a.sole[1].reset(); a.sole[1].set(sr, f2[a.shoe] * a.shoeK, q2[a.shoe]);
-            a.scuffBp.reset(); a.scuffBp.set(sr, 3000.f, 0.8f);
-            a.knockLp.reset(); a.knockLp.setFreq(sr, a.shoe == 2 ? 300.f : 600.f);
-            a.hitE = a.knockE = a.scuffE = 0.f; a.toeAt = -1.f;
+            a.shoeK = rng.range(0.88f, 1.14f);
+            clearShoe(a);
         }
         a.spot.reset();
     }
@@ -465,48 +463,85 @@ struct Footsteps : Engine {
         return x;
     }
 
-    // Pavement only: an impact of the shoe on stone. The heel lands at the
-    // contact (heel true) and schedules the front of the sole; weight and
-    // the walker's step-to-step variation set how hard.
-    void shoe(Context& ctx, Walker& a, float amt, bool heel) {
+    void clearShoe(Walker& a) {
+        for (int k = 0; k < Walker::kModes; k++) { a.mRe[k] = a.mIm[k] = 0.f; a.mCr[k] = 1.f; a.mCi[k] = 0.f; a.mG[k] = 0.f; a.mA[k] = 0.f; }
+        a.pulseT = 1.f; a.pulseLen = 0.f; a.pulseAmp = 0.f; a.pulsePrev = 0.f;
+        a.clickE = 0.f; a.clickHp.reset();
+        for (int k = 0; k < Walker::kTicks; k++) a.tickAt[k] = -1.f;
+    }
+
+    // Pavement only: tune the walker's modes for a contact (heel) or a tick
+    // of the sole's front, and start the pulse that strikes them.
+    void strike(float sr, Rng& rng, Walker& a, float amp, bool tick) {
+        // per shoe: three modes (Hz, ms to -60 dB, gain), the pulse width
+        static const float hz[3][3] = {{1100.f, 2600.f, 220.f}, {650.f, 1500.f, 180.f}, {300.f, 700.f, 130.f}};
+        static const float t60[3][3] = {{8.f, 4.f, 10.f}, {10.f, 5.f, 12.f}, {8.f, 4.f, 10.f}};
+        static const float gn[3][3] = {{1.f, 0.5f, 0.4f}, {1.f, 0.5f, 0.5f}, {1.f, 0.4f, 0.5f}};
+        static const float pw[3] = {0.15f, 0.3f, 1.2f};
+        int sh = a.shoe;
+        // the front of the sole: a click, no ringing to speak of
+        static const float ck[3] = {0.5f, 0.3f, 0.05f};
+        a.clickDec = std::exp(-1.f / ((tick ? 0.0004f : 0.0006f) * sr));
+        a.clickHp.setFreq(sr, tick ? 1500.f : 700.f);
+        if (tick) { a.clickE = ck[sh] * amp * 1.5f; return; }
+        a.clickE = ck[sh] * amp;
+        for (int k = 0; k < Walker::kModes; k++) {
+            float f = hz[sh][k] * a.shoeK * rng.range(0.92f, 1.08f);
+            float t = t60[sh][k] * 0.001f * rng.range(0.85f, 1.2f);
+            float rad = std::exp(-6.9f / (t * sr));
+            float w = kTwoPi * std::min(f, 0.45f * sr) / sr;
+            a.mCr[k] = rad * std::cos(w); a.mCi[k] = rad * std::sin(w);
+            a.mG[k] = gn[sh][k];
+        }
+        a.pulseLen = pw[sh] * 0.001f * rng.range(0.8f, 1.25f);
+        a.pulseT = 0.f;
+        a.pulseAmp = amp;
+    }
+
+    // A contact: the heel strikes now, the front of the sole lands in a few
+    // ticks a tenth of a second later.
+    void shoe(Context& ctx, Walker& a, float amt, bool) {
         Rng& rng = *ctx.rng;
-        float sr = ctx.sr;
-        static const float amp[3] = {0.9f, 0.7f, 0.35f}, dec[3] = {0.012f, 0.008f, 0.006f};
+        static const float lvl[3] = {1.f, 0.8f, 0.45f};
         float wk = weightMul * rng.range(0.8f, 1.15f) * (1.f + irregular * 0.3f * rng.bi()) * amt;
-        a.hitE = amp[a.shoe] * wk * (heel ? 1.f : 0.45f);
-        a.hitDec = std::exp(-6.9f / (dec[a.shoe] * rng.range(0.8f, 1.25f) * sr));
-        a.knockE = (a.shoe == 2 ? 0.5f : 0.3f) * wk * (heel ? 1.f : 0.6f);
-        a.knockDec = std::exp(-6.9f / (0.02f * sr));
-        if (heel) {
-            float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
-            a.toeAt = std::min(0.14f, stride * 0.18f) * rng.range(0.8f, 1.2f);
-            a.toeAmp = rng.range(0.7f, 1.f);
-        } else {
-            a.scuffE = 0.05f * wk * (1.f + roll);
-            a.scuffDec = std::exp(-6.9f / (rng.range(0.03f, 0.07f) * sr));
+        strike(ctx.sr, rng, a, lvl[a.shoe] * wk, false);
+        float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
+        float t = std::min(0.11f, stride * 0.15f) * rng.range(0.8f, 1.15f);
+        int n = 1 + rng.below(Walker::kTicks);
+        for (int k = 0; k < Walker::kTicks; k++) {
+            a.tickAt[k] = k < n ? t + k * rng.range(0.008f, 0.025f) : -1.f;
+            a.tickAmp[k] = lvl[a.shoe] * wk * rng.range(0.1f, 0.3f) * (0.5f + roll);
         }
     }
 
     float sole(Context& ctx, Walker& a, float sr, Rng& rng) {
-        if (a.toeAt >= 0.f) {
-            a.toeAt -= 1.f / sr;
-            if (a.toeAt < 0.f) shoe(ctx, a, a.toeAmp, false);
+        float isr = 1.f / sr;
+        for (int k = 0; k < Walker::kTicks; k++) {
+            if (a.tickAt[k] < 0.f) continue;
+            a.tickAt[k] -= isr;
+            if (a.tickAt[k] < 0.f) strike(sr, rng, a, a.tickAmp[k], true);
         }
+        // the pulse, a half sine; the modes are driven by its slope, so they
+        // ring without a step of DC under them
+        float x = 0.f;
+        if (a.pulseT < a.pulseLen) {
+            x = a.pulseAmp * std::sin(kPi * a.pulseT / a.pulseLen);
+            a.pulseT += isr;
+        }
+        float d = (x - a.pulsePrev) * (0.15f / std::max(1e-5f, a.pulseLen * 1000.f) + 0.85f);
+        a.pulsePrev = x;
         float y = 0.f;
-        if (a.hitE > 1e-5f || a.knockE > 1e-5f || a.scuffE > 1e-5f) {
-            float nz = rng.bi();
-            float ex = nz * a.hitE;
-            y += a.sole[0].bpNorm(ex) + 0.6f * a.sole[1].bpNorm(ex);
-            y += a.knockLp.lp(rng.bi() * a.knockE) * 2.f;
-            y += a.scuffBp.bp(rng.bi()) * a.scuffE;
-            a.hitE *= a.hitDec;
-            a.knockE *= a.knockDec;
-            a.scuffE *= a.scuffDec;
-        } else {
-            // keep the resonators ringing out
-            y += a.sole[0].bpNorm(0.f) + 0.6f * a.sole[1].bpNorm(0.f);
+        for (int k = 0; k < Walker::kModes; k++) {
+            float re = a.mRe[k] * a.mCr[k] - a.mIm[k] * a.mCi[k] + d * a.mG[k];
+            float im = a.mRe[k] * a.mCi[k] + a.mIm[k] * a.mCr[k];
+            a.mRe[k] = re; a.mIm[k] = im;
+            y += im;
         }
-        return y;
+        if (a.clickE > 1e-5f) {
+            y += a.clickHp.hp(rng.bi() * a.clickE) * 4.f;
+            a.clickE *= a.clickDec;
+        }
+        return y * 2.f;
     }
 
     // Puddles only, not in the patch: a foot into shallow water. The sole
