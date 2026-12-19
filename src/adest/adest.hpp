@@ -402,85 +402,110 @@ struct Engine {
         const float hpG = hpGC, hpGDiv = 1.f / (1.f + hpG);
         const float lpG = lpGC, lpGDiv = 1.f / (1.f + lpG);
 
+        // Every stage below is a loop over the eight voices with nothing
+        // carried from one voice to the next, so the compiler can run it
+        // four voices at a time; the line and table reads stay one voice at
+        // a time. Each voice's arithmetic is the same, in the same order, as
+        // one voice at a time would do it, and the sums over voices keep
+        // their order.
+
         // it?he is: the bus is last sample's delayed, clipped voices
-        float busFm = 0.f, busRm = 0.f;
         for (int v = 0; v < kVoices; v++) {
             mFmC[v] += k * (mFmT[v] - mFmC[v]);
             mRmC[v] += k * (mRmT[v] - mRmC[v]);
+        }
+        float busFm = 0.f, busRm = 0.f;
+        for (int v = 0; v < kVoices; v++) {
             busFm += mFmC[v] * ySat[v];
             busRm += mRmC[v] * ySat[v];
         }
         const float absRm = std::fabs(busRm);
         if (absRm > busBlockPeak) busBlockPeak = absRm;
 
-        float drySum = 0.f;
+        float yVca[kVoices], pos[kVoices];
         for (int v = 0; v < kVoices; v++) {
             freqC[v] += k * (freqT[v] - freqC[v]);
             fmC[v] += k * (fmT[v] - fmC[v]);
             rmC[v] += k * (rmT[v] - rmC[v]);
             gainC[v] += k * (gainT[v] - gainC[v]);
             itDlyC[v] += k * (itDlyT[v] - itDlyC[v]);
-
+            pos[v] = phase[v] * 4096.f;
+        }
+        float sinv[kVoices];
+        for (int v = 0; v < kVoices; v++) sinv[v] = sinAt(pos[v]);
+        for (int v = 0; v < kVoices; v++) {
             const float fInst = freqC[v] + fmC[v] * busFm;
             const float rm = rmC[v];
             const float aInst = (1.f - rm) + rm * busRm;
-            const float ph = phase[v];
-            const float yOsc = aInst * sinTurns(ph);
-            float next = ph + fInst / sr;
+            const float yOsc = aInst * sinv[v];
+            float next = phase[v] + fInst / sr;
             next -= std::floor(next);
             phase[v] = next;
+            yVca[v] = gainC[v] * yOsc;
+        }
+        float drySum = 0.f;
+        for (int v = 0; v < kVoices; v++) drySum += yVca[v];
 
-            const float yVca = gainC[v] * yOsc;
-            drySum += yVca;
-
+        float itOut[kVoices];
+        for (int v = 0; v < kVoices; v++) {
             float* buf = itBuf + (size_t)v * itN;
             size_t w = itW[v];
-            buf[w] = yVca;
+            buf[w] = yVca[v];
             if (++w >= itN) w = 0;
             itW[v] = w;
-            ySat[v] = saturate(readLine(buf, itN, w, itDlyC[v]));
+            itOut[v] = readLine(buf, itN, w, itDlyC[v]);
         }
+        for (int v = 0; v < kVoices; v++) ySat[v] = saturate(itOut[v]);
 
         // what goes into the reverb: the voices of the last sample, or the
         // inputs, as the firmware crossfades them
         const float dryIn = (1.f - mixC) * dryPrev + mixC * ext;
 
-        float sumL = 0.f, sumR = 0.f;
+        float fbL[kVoices], fbR[kVoices];
         for (int v = 0; v < kVoices; v++) {
             revDlyCL[v] += k * (revDlyTL[v] - revDlyCL[v]);
             revDlyCR[v] += k * (revDlyTR[v] - revDlyCR[v]);
             fbCL[v] += k * (fbTL[v] - fbCL[v]);
             fbCR[v] += k * (fbTR[v] - fbCR[v]);
-
-            float* bl = revBufL + (size_t)v * revN;
-            float* br = revBufR + (size_t)v * revN;
-            const size_t wl = revWL[v], wr = revWR[v];
-            const float fbL = readLine(bl, revN, wl, revDlyCL[v]);
-            const float fbR = readLine(br, revN, wr, revDlyCR[v]);
-
+        }
+        for (int v = 0; v < kVoices; v++) {
+            fbL[v] = readLine(revBufL + (size_t)v * revN, revN, revWL[v], revDlyCL[v]);
+            fbR[v] = readLine(revBufR + (size_t)v * revN, revN, revWR[v], revDlyCR[v]);
+        }
+        float wL[kVoices], wR[kVoices];
+        for (int v = 0; v < kVoices; v++) {
             // crossfed: the left line takes the right one's output
-            const float inL = dryIn + fbCL[v] * fbR;
-            const float inR = dryIn + fbCR[v] * fbL;
-            const float wL = tptLp(tptHp(inL, hpSL[v], hpG, hpGDiv), lpSL[v], lpG, lpGDiv);
-            const float wR = tptLp(tptHp(inR, hpSR[v], hpG, hpGDiv), lpSR[v], lpG, lpGDiv);
-
-            bl[wl] = wL;
+            const float inL = dryIn + fbCL[v] * fbR[v];
+            const float inR = dryIn + fbCR[v] * fbL[v];
+            wL[v] = tptLp(tptHp(inL, hpSL[v], hpG, hpGDiv), lpSL[v], lpG, lpGDiv);
+            wR[v] = tptLp(tptHp(inR, hpSR[v], hpG, hpGDiv), lpSR[v], lpG, lpGDiv);
+        }
+        for (int v = 0; v < kVoices; v++) {
+            const size_t wl = revWL[v], wr = revWR[v];
+            revBufL[(size_t)v * revN + wl] = wL[v];
             revWL[v] = wl + 1 >= revN ? 0 : wl + 1;
-            br[wr] = wR;
+            revBufR[(size_t)v * revN + wr] = wR[v];
             revWR[v] = wr + 1 >= revN ? 0 : wr + 1;
-
-            // the leveller: peak follower, low-passed, divided into the
-            // line's output, the result high-passed
-            const float aL = std::fabs(wL);
+        }
+        // the leveller: peak follower, low-passed, divided into the line's
+        // output, the result high-passed
+        float hL[kVoices], hR[kVoices];
+        for (int v = 0; v < kVoices; v++) {
+            const float aL = std::fabs(wL[v]);
             peakL[v] = aL > peakL[v] ? aL : peakL[v] + peakRel * (aL - peakL[v]);
-            const float aR = std::fabs(wR);
+            const float aR = std::fabs(wR[v]);
             peakR[v] = aR > peakR[v] ? aR : peakR[v] + peakRel * (aR - peakR[v]);
             const float envL = tptLp(peakL[v], lvlLpL[v], lvlLpG, lvlLpGDiv);
             const float envR = tptLp(peakR[v], lvlLpR[v], lvlLpG, lvlLpGDiv);
-            const float uL = envL > 1e-7f ? wL / envL : 0.f;
-            const float uR = envR > 1e-7f ? wR / envR : 0.f;
-            sumL += tptHp(uL, lvlHpL[v], lvlHpG, lvlHpGDiv);
-            sumR += tptHp(uR, lvlHpR[v], lvlHpG, lvlHpGDiv);
+            const float uL = envL > 1e-7f ? wL[v] / envL : 0.f;
+            const float uR = envR > 1e-7f ? wR[v] / envR : 0.f;
+            hL[v] = tptHp(uL, lvlHpL[v], lvlHpG, lvlHpGDiv);
+            hR[v] = tptHp(uR, lvlHpR[v], lvlHpG, lvlHpGDiv);
+        }
+        float sumL = 0.f, sumR = 0.f;
+        for (int v = 0; v < kVoices; v++) {
+            sumL += hL[v];
+            sumR += hR[v];
         }
         dryPrev = drySum;
 
@@ -511,6 +536,13 @@ struct Engine {
     static float sinTurns(float ph) {
         static const SinTable table;
         const float pos = ph * 4096.f;
+        const int i0 = (int)pos & 4095;
+        const float frac = pos - std::floor(pos);
+        return table.t[i0] + frac * (table.t[i0 + 1] - table.t[i0]);
+    }
+    // The same, from ph * 4096 already taken.
+    static float sinAt(float pos) {
+        static const SinTable table;
         const int i0 = (int)pos & 4095;
         const float frac = pos - std::floor(pos);
         return table.t[i0] + frac * (table.t[i0 + 1] - table.t[i0]);
