@@ -6,7 +6,7 @@ src/locus.cpp (title, labels, badges, logo). Behind all of it, just above
 the background, is an oak branch with a gall, "Robur III", a woodcut from
 Clusius's Rariorum stirpium per Hispanias observatarum historia (1576),
 public domain, traced into tools/panels/locus_plate.svg by
-tools/panels/gen_locus_plate.py. It is filled a few greys off the
+tools/panels/trace_plate.py. It is filled a few greys off the
 background, so it reads as texture and never as a label.
 
 Everything is plain filled paths in absolute coordinates, which NanoSVG
@@ -15,7 +15,7 @@ draws.
 Usage (from the repo root, with the fonttools venv the editor uses):
     ~/dl/audio/fonttools-venv/bin/python tools/panels/gen_locus_panel.py
 The panel editor runs it on Save (`svg=` on the @layout line). It only reads
-the traced plate; rerun gen_locus_plate.py to change the plate itself.
+the traced plate; rerun `trace_plate.py locus` to change the plate itself.
 """
 
 import importlib.util

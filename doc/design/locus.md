@@ -407,7 +407,7 @@ with a gall, a woodcut from Carolus Clusius, *Rariorum alioquot stirpium
 per Hispanias observatarum historia* (Antwerp, Plantin, 1576), p. 22,
 public domain, scanned by the Biodiversity Heritage Library and taken from
 Wikimedia Commons. It is filled a few grey steps off the background, so it
-reads as texture and never as a label. `tools/panels/gen_locus_plate.py`
+reads as texture and never as a label. `tools/panels/trace_plate.py locus`
 fetches the scan, checks it is still public domain and traces it with
 potrace into `tools/panels/locus_plate.svg`; `tools/panels/gen_locus_panel.py`
 (the same `svg=` hook as spira's nautilus) lays it under the panel. A

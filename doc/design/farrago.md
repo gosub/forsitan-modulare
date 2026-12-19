@@ -489,7 +489,8 @@ Phase 5, 2026-12-19: the manual completed, the audition, the panel art.
   It fits the panel's width, so the crown starts under the display and the
   trunk stands behind the jacks. `gen_farrago_panel.py` slips it in above
   the background at `#303030`. When locus is rebased, its plate moves into
-  the same table and `gen_locus_plate.py` goes.
+  the same table and `gen_locus_plate.py` goes (done when locus came
+  into `next`, the trace path for path the same).
 - **Audition**: 28 items, one an engine plus the module; ENGINE's labels are
   built from the engines at run time, so `modspec.py` learned to read a
   `configSwitch` whose labels are a variable, and the range is written out

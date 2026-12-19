@@ -656,4 +656,4 @@ so it takes yours without a second room under it.
   woodcut from Carolus Clusius, *Rariorum alioquot stirpium per Hispanias
   observatarum historia* (Antwerp, Plantin, 1576), p. 22, in the public
   domain; the scan is the Biodiversity Heritage Library's, via Wikimedia
-  Commons, traced by `tools/panels/gen_locus_plate.py`.
+  Commons, traced by `tools/panels/trace_plate.py`.

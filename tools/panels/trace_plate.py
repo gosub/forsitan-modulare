@@ -35,6 +35,26 @@ COMMONS = 'https://commons.wikimedia.org/w/api.php'
 LICENCES = ('Public domain', 'No restrictions', 'CC0')
 
 PLATES = {
+    # Carolus Clusius, Rariorum alioquot stirpium per Hispanias observatarum
+    # historia (Antwerp, Plantin, 1576), page 22, "Robur III": an oak branch
+    # with a gall, a woodcut, scanned by the Biodiversity Heritage Library.
+    'locus': dict(
+        title=('File:Caroli Clusii Atrebat Rariorum alioquot stirpium per Hispanias '
+               'observatarum historia (Page 22) BHL7813834.jpg'),
+        credit=('Clusius, Rariorum stirpium per Hispanias observatarum historia (1576), p. 22,\n'
+                '     "Robur III": public domain, via Wikimedia Commons / Biodiversity Heritage\n'
+                '     Library'),
+        cache='clusius-robur-iii.jpg',
+        out='tools/panels/locus_plate.svg',
+        width=81.28, height=128.5,
+        scan_px=1000,
+        crop=(0.16, 0.10, 0.95, 0.92),   # the branch, not the running head
+        mask=[],
+        threshold=55,
+        turd=12,
+        least=0.0,                       # an open woodcut: nothing to thin
+        top=13.0, bottom=126.0,
+    ),
     # J. C. Loudon, Arboretum et fruticetum britannicum (1844), fig. 1045: a
     # whole tree, weeping, from the Internet Archive's scan by way of Flickr,
     # "No restrictions" on Commons.
