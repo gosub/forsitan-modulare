@@ -88,7 +88,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Traffic | density | speed | mix | wet | lanes | Urban street, Ring road, Country road |
 | Train | rate | speed | length | brakes | enclosure | Train, Tram, Metro |
 | Aircraft | rate | altitude | speed | thrust | air | Jet, Propeller, Helicopter |
-| Footsteps | people | pace | weight | irregular | roll | Dirt, Gravel, Wood, Grass, Snow, Puddles, Pavement |
+| Footsteps | people | pace | weight | irregular | roll | Dirt, Gravel, Wood, Grass, Snow, Puddles, Pavement, Sand |
 | Motor | rpm | load | cylinders | exhaust | rough | Generator, Idling car, Marine diesel, Two-stroke |
 | Machinery | speed | load | poly | impact | rattle | Factory, Workshop, Pump, Clockwork, Press |
 | Fan | speed | blades | turbul | duct | width | Fan, Air conditioner, Duct, Extractor |
@@ -477,7 +477,8 @@ modelled on recordings of shoes on concrete. Each contact is a few
 milliseconds of ringing low in the spectrum, a tock with no hiss after it,
 and a tenth of a second later the front of the sole lands in two or three
 tiny ticks. Each walker wears heels (a bright clack), leather soles (a
-darker tock) or trainers (a soft pat). Added: several
+darker tock) or trainers (a soft pat). Sand is the patch's snow made darker
+and softer, a muffled crunch. Added: several
 walkers crossing the field.
 
 - **people**: one walker to six.

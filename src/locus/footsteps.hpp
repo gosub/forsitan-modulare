@@ -48,6 +48,9 @@
 // 650 Hz and 1.9 kHz, the narrowest pulse), leather soles (a darker tock
 // near 320 and 900 Hz) or trainers (a soft, wide pulse, a dull pat near
 // 180 and 500 Hz). See shoe() and sole().
+// Sand is the patch's snow texture made darker and softer: its crunch
+// swept lower (300 to 3300 Hz rather than 700 to 9700) and its packing
+// noise slower.
 // Added, not in the patch: several walkers crossing the field, each on a
 // straight line placed by a Spot that follows it; IRREGULAR, a little
 // change of stride and force from step to step (the patch's phasor is
@@ -68,16 +71,16 @@ struct Footsteps : Engine {
         static const char* l[4] = {"pace", "weight", "irregular", "roll"};
         return l[i];
     }
-    int variantCount() const override { return 7; }
+    int variantCount() const override { return 8; }
     const char* variantName(int v) const override {
-        static const char* n[7] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles", "Pavement"};
+        static const char* n[8] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles", "Pavement", "Sand"};
         return n[v];
     }
     float trim() const override {
-        static const float t[7] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.6f};
+        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.6f, 1.5f};
         return t[variant];
     }
-    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT };
+    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND };
 
     enum { kWalkers = 6 };
     enum { kBubbles = 4, kDrops = 8 };
@@ -199,6 +202,8 @@ struct Footsteps : Engine {
     int variant = DIRT;
     int slots = 2;
     float people = 0.5f, pace = 0.5f, weight = 0.5f, irregular = 0.5f, roll = 0.5f;
+    // Scenes can send the walkers further off, a factor on their paths
+    float farther = 1.f;
     float ws = 0.14f, weightMul = 1.f, rollSlider = 0.173f;
 
     void tuneFoot(float sr, Foot& f) {
@@ -228,6 +233,12 @@ struct Footsteps : Engine {
             f.l[0].set(sr, 110.f); f.l[1].set(sr, 900.f); f.l[2].set(sr, 50.f);
             f.l[3].set(sr, 70.f); f.l[4].set(sr, 10.f);
             f.h[0].set(sr, 300.f);
+            f.vcf.setQ(0.5f);
+            break;
+        case SAND:
+            f.l[0].set(sr, 80.f); f.l[1].set(sr, 600.f); f.l[2].set(sr, 30.f);
+            f.l[3].set(sr, 45.f); f.l[4].set(sr, 6.f);
+            f.h[0].set(sr, 150.f);
             f.vcf.setQ(0.5f);
             break;
         }
@@ -265,10 +276,10 @@ struct Footsteps : Engine {
         // mostly across, some toward or away
         float th = rng.range(-0.6f, 0.6f) + (rng.chance(0.5f) ? kPi : 0.f);
         a.dx = std::cos(th); a.dy = std::sin(th);
-        float d = a.first ? rng.range(2.5f, 6.f) : rng.range(2.5f, 12.f);
+        float d = (a.first ? rng.range(2.5f, 6.f) : rng.range(2.5f, 12.f)) * farther;
         a.cx = -a.dy * d; a.cy = a.dx * d;
         if (a.cy < 0.f) { a.cx = -a.cx; a.cy = -a.cy; } // in front, mostly
-        a.half = rng.range(8.f, 15.f);
+        a.half = rng.range(8.f, 15.f) * std::sqrt(farther);
         a.s = -a.half;
         a.active = 0.f;
         // the first one partway in and already walking, so a layer never
@@ -396,7 +407,7 @@ struct Footsteps : Engine {
                     // gravel, grass and snow scale their output by g: a foot
                     // in the air (g near 0, the ramp resting) adds nothing
                     if (variant == PAVEMENT) continue;
-                    if (g < 1e-3f && (variant == GRAVEL || variant == GRASS || variant == SNOW)) continue;
+                    if (g < 1e-3f && (variant == GRAVEL || variant == GRASS || variant == SNOW || variant == SAND)) continue;
                     // in water the ground is heard through it, softer
                     out += texture(ct, f, g, sr, rng) * (variant == PUDDLES ? 0.6f : 1.f);
                 }
@@ -444,13 +455,15 @@ struct Footsteps : Engine {
             float y = f.h[1].step(f.vcf.step(ct, r, fc, sr)) * 0.3f;
             return thud + y * g;
         }
-        case SNOW: {
+        case SNOW:
+        case SAND: {
             float na = rng.bi(), nb = rng.bi();
             float a = f.l[0].step(na) / nonzero(f.l[1].step(na));
             float b = f.l[2].step(nb) / nonzero(f.l[3].step(nb));
             float c = f.l[4].step(nb) * 17.f;
             float s = clampf(a * b * (c * c + 0.5f), -1.f, 1.f);
             s = f.h[0].step(s);
+            if (variant == SAND) return f.vcf.step(ct, s, g * 3000.f + 300.f, sr) * g * 0.25f;
             return f.vcf.step(ct, s, g * 9000.f + 700.f, sr) * g * 0.2f;
         }
         }

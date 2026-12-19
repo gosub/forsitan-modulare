@@ -233,7 +233,7 @@ practicals.
 | Traffic | Density | Speed, Mix (cars to trucks and motorbikes), Wet road, Lanes | Urban street, Ring road, Country road | Farnell 45 per vehicle (engine + tyre on asphalt), Doppler |
 | Train | Rate | Speed, Length, Brakes, Enclosure (open to tunnel) | Train, Tram, Metro | Rail-joint rhythm from speed and bogie pitch; Farnell 44 for the traction |
 | Aircraft | Rate | Altitude, Speed, Thrust, Atmosphere | Jet, Propeller, Helicopter | Farnell 47, 48: jet noise or rotor pulse train + propagation |
-| Footsteps | People | Pace, Weight, Irregularity, Hardness | Asphalt, Gravel, Wood, Grass, Snow, Puddles, Pavement | Farnell 49, including its crunchy surfaces; Pavement's hard soles are our own |
+| Footsteps | People | Pace, Weight, Irregularity, Hardness | Asphalt, Gravel, Wood, Grass, Snow, Puddles, Pavement, Sand | Farnell 49, including its crunchy surfaces; Pavement's hard soles are our own |
 | Motor | RPM | Load, Cylinders, Exhaust, Roughness | Generator, Idling car, Marine diesel, Two-stroke | Farnell 44, 45; Baldan and Doerfler-Wyse for ideas on the pulse train |
 | Machinery | Speed | Load, Poly, Impact hardness, Rattle | Factory, Workshop, Pump, Clockwork, Press | Farnell 43 (Clockwork); the rooms are machines of modal steel, thuds, air and whine over Farnell 44's motor |
 | Fan | Speed | Blades, Turbulence, Duct resonance, Imbalance | Fan, Air conditioner, Duct, Extractor | Farnell 46: blade-pass frequency + broadband noise + duct resonances |
