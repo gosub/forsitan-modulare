@@ -62,6 +62,7 @@ OUROBOROS = (50.8, 100.0, 33.0)
 # The trunk, bottom to top; the branches leave it at the height nearest
 # their innermost control.
 TRUNK = [(50.8, 85.0), (49.9, 72.0), (51.5, 56.0), (50.2, 40.0), (51.2, 27.0), (50.8, 19.0)]
+CROWN = (50.8, 12.0, 2.7)  # the star over the tree: centre, radius
 BOW = 1.6              # mm a branch sags between two controls
 
 # Each channel: its three controls, its label and its planet's line in
@@ -285,6 +286,15 @@ def art(layout, audit):
     back.append(tapered(trunk, 3.4, 1.2))
     back.append(shade(trunk, 3.4, 1.2, 1.0))
     back.append(shade(trunk, 3.4, 1.2, -1.0))
+    # the crown: the trunk runs on to a point, a pair of leaves either side
+    # and the star of the work over it, under the scroll
+    tx, ty = TRUNK[-1]
+    tip = catmull([(tx, ty + 0.5), (tx - 0.3, ty - 3.5), (tx + 0.1, CROWN[1] + CROWN[2])], 8)
+    back.append(tapered(tip, 1.2, 0.15))
+    for dy, ang, length in ((-0.5, 1.1, 4.0), (-3.6, 0.8, 2.9)):
+        for side in (-1, 1):
+            back += leaf(tx, ty + dy, -math.pi / 2 + side * ang, length, 1.15)
+    back.append(star(CROWN[0], CROWN[1], CROWN[2], CROWN[2] * 0.45, 8, -math.pi / 2))
 
     # a branch per channel through its controls, out to the star: it
     # leaves the trunk a little under the innermost control and bows down
