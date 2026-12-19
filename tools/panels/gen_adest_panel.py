@@ -55,14 +55,14 @@ SIGN = '#9a8650'         # the planets' signs
 
 # The figures: centre and height in mm. The ouroboros is mirrored so its
 # head is on the right, where the trunk leaves it.
-SUN = (10.5, 15.5, 14.0)
-MOON = (89.5, 28.0, 14.0)
-OUROBOROS = (50.8, 100.0, 33.0)
+SUN = (9.45, 15.5, 14.0)
+MOON = (80.55, 28.0, 14.0)
+OUROBOROS = (45.72, 100.0, 33.0)
 
 # The trunk, bottom to top; the branches leave it at the height nearest
 # their innermost control.
-TRUNK = [(50.8, 85.0), (49.9, 72.0), (51.5, 56.0), (50.2, 40.0), (51.2, 27.0), (50.8, 19.0)]
-CROWN = (50.8, 12.0, 2.7)  # the star over the tree: centre, radius
+TRUNK = [(45.72, 85.0), (44.91, 72.0), (46.35, 56.0), (45.18, 40.0), (46.08, 27.0), (45.72, 19.0)]
+CROWN = (45.72, 12.0, 2.7)  # the star over the tree: centre, radius
 BOW = 1.6              # mm a branch sags between two controls
 
 # Each channel: its three controls, its label and its planet's line in
@@ -302,7 +302,7 @@ def art(layout, audit):
     tips = []
     for ch, line in CHANNELS:
         ids = [f'{ch}_RND_PARAM', f'{ch}_CV_INPUT', f'{ch}_PARAM']
-        pts = sorted((at(i) for i in ids[:2]), key=lambda p: abs(p[0] - 50.8))
+        pts = sorted((at(i) for i in ids[:2]), key=lambda p: abs(p[0] - layout['panel_w'] / 2))
         tip = at(ids[2])
         ty = pts[0][1] + 4.0
         tx = min(trunk, key=lambda p: abs(p[1] - ty))[0]
@@ -312,7 +312,7 @@ def art(layout, audit):
             path.append(((q[0] + p[0]) / 2, (q[1] + p[1]) / 2 + BOW))
             path.append(p)
         curve = catmull(path, 8)
-        side = 1.0 if tip[0] > 50.8 else -1.0
+        side = 1.0 if tip[0] > layout['panel_w'] / 2 else -1.0
         back.append(tapered(curve, 1.7, 0.6))
         back.append(shade(curve, 1.7, 0.6, side))
         tips.append((ch, line, tip, curve))
@@ -360,8 +360,8 @@ def art(layout, audit):
     return back, front, signs
 
 
-SPARKS = [(27, 11, 1.3), (74, 11, 1.1), (6, 40, 1.0), (96, 44, 1.2), (31, 49, 0.9),
-          (71, 56, 0.9), (7, 76, 1.1), (95, 73, 1.0), (63, 30, 0.8), (38, 34, 0.8)]
+SPARKS = [(24.3, 11, 1.3), (66.6, 11, 1.1), (5.4, 40, 1.0), (86.4, 44, 1.2), (27.9, 49, 0.9),
+          (63.9, 56, 0.9), (6.3, 76, 1.1), (85.5, 73, 1.0), (56.7, 30, 0.8), (34.2, 34, 0.8)]
 
 
 def check(layout, audit, signs):
