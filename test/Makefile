@@ -11,7 +11,7 @@ SMOKE_MODULES = draen rete ululo tabes lustro bulla perge vorax textor imber syl
                 guttur vespae quadrare vestigia antrum caligo raucus tundo \
                 cartilago scrupea viginti gradus materiae aether vates artifex \
                 radix olim nodi rubigo spira venefica libella \
-                cumuli medulla fides lusor farrago locus
+                cumuli medulla fides lusor farrago locus adest
 SMOKE_BINS = $(addprefix smoke_,$(SMOKE_MODULES))
 
 # Cross-module harnesses, run by `check` alongside the per-module ones.
@@ -256,6 +256,8 @@ smoke_nodi: ../src/nodi/nodi.hpp ../src/nodi/shapes.hpp ../src/position_switch.h
 smoke_rubigo: ../src/rubigo/rubigo.hpp ../src/rubigo/reasoned.hpp ../src/position_switch.hpp
 smoke_spira: ../src/spira/spira.hpp ../src/imber/imber_worker.hpp ../src/position_switch.hpp
 smoke_venefica: ../src/venefica/venefica.hpp ../src/venefica/glass.hpp
+smoke_adest: ../src/adest/adest.hpp ../src/imber/imber_worker.hpp
+
 
 # Run every smoke test, printing one CSV header for the lot.
 # Fails if any binary does.
