@@ -8,11 +8,14 @@
 #include "hover.hpp"
 #include "header.hpp"
 #include "accumulate.hpp"
+#include "arpeggiate.hpp"
 #include "fold.hpp"
+#include "sieve.hpp"
+#include "blur.hpp"
 
 namespace farrago {
 
-static const int kEngineCount = 8;
+static const int kEngineCount = 11;
 
 inline void makeEngines(Engine** e) {
     e[0] = new Wavesets;
@@ -22,7 +25,10 @@ inline void makeEngines(Engine** e) {
     e[4] = new Hover;
     e[5] = new Header;
     e[6] = new Accumulate;
-    e[7] = new Fold;
+    e[7] = new Arpeggiate;
+    e[8] = new Fold;
+    e[9] = new Sieve;
+    e[10] = new Blur;
 }
 
 } // namespace farrago
