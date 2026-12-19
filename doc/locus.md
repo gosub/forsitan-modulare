@@ -88,7 +88,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Traffic | density | speed | mix | wet | lanes | Urban street, Ring road, Country road |
 | Train | rate | speed | length | brakes | enclosure | Train, Tram, Metro |
 | Aircraft | rate | altitude | speed | thrust | air | Jet, Propeller, Helicopter |
-| Footsteps | people | pace | weight | irregular | roll | Dirt, Gravel, Wood, Grass, Snow, Puddles |
+| Footsteps | people | pace | weight | irregular | roll | Dirt, Gravel, Wood, Grass, Snow, Puddles, Pavement |
 | Motor | rpm | load | cylinders | exhaust | rough | Generator, Idling car, Marine diesel, Two-stroke |
 | Machinery | speed | load | poly | impact | rattle | Factory, Workshop, Pump, Clockwork, Press |
 | Fan | speed | blades | turbul | duct | width | Fan, Air conditioner, Duct, Extractor |
@@ -471,7 +471,11 @@ Gravel's crunch is filtered noise, Wood a few narrow board resonances,
 Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not
 in the patch: it walks on dirt, heard through the water, and each step is
 a slap on the surface, a spray that falls back as a patter of droplets (a
-few trapping a bubble), and a short suck as the foot lifts. Added: several
+few trapping a bubble), and a short suck as the foot lifts. Pavement is
+not in the patch either: hard soles on stone, where the shoe is the sound.
+Each walker wears heels (a bright clack), leather soles (a duller tock) or
+trainers (a soft pat); the heel strikes, and a tenth of a second later the
+front of the sole slaps down, softer, with a short scuff. Added: several
 walkers crossing the field.
 
 - **people**: one walker to six.

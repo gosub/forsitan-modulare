@@ -36,6 +36,13 @@
 // Asphalt is replaced by the patch's dirt. Puddles is not in the patch: it
 // walks on dirt, heard softer through the water, and adds a foot into
 // shallow water (see splash()), since without it there is no water.
+// Pavement is not in the patch either (its menu names concrete but builds
+// nothing): hard soles on stone, where the ground gives nothing and the shoe
+// is the sound. Each walker gets a shoe: heels (a bright clack ringing near
+// 3.5 and 5 kHz), leather soles (a duller tock near 1.6 and 2.8 kHz) or
+// trainers (a soft pat, little above 1 kHz). The heel strikes at contact,
+// the front of the sole slaps down a tenth of a second later, softer, with
+// a short scuff of grit under it (see shoe()).
 // Added, not in the patch: several walkers crossing the field, each on a
 // straight line placed by a Spot that follows it; IRREGULAR, a little
 // change of stride and force from step to step (the patch's phasor is
@@ -56,16 +63,16 @@ struct Footsteps : Engine {
         static const char* l[4] = {"pace", "weight", "irregular", "roll"};
         return l[i];
     }
-    int variantCount() const override { return 6; }
+    int variantCount() const override { return 7; }
     const char* variantName(int v) const override {
-        static const char* n[6] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles"};
+        static const char* n[7] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles", "Pavement"};
         return n[v];
     }
     float trim() const override {
-        static const float t[6] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f};
+        static const float t[7] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 1.7f};
         return t[variant];
     }
-    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES };
+    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT };
 
     enum { kWalkers = 6 };
     enum { kBubbles = 4, kDrops = 8 };
@@ -172,6 +179,14 @@ struct Footsteps : Engine {
         float suckAt = -1.f, suckT = 1.f, suckLen = 0.1f, suckAmp = 0.f;
         OnePole slapLp, slapLp2, sprayLp, sprayLp2, dropLp, dropLp2;
         Svf sprayBp, suckBp;
+        // pavement: the shoe and the two impacts of a step
+        int shoe = 0;
+        float shoeK = 1.f;
+        Svf sole[2], scuffBp;
+        OnePole knockLp;
+        float hitE = 0.f, hitDec = 0.f, knockE = 0.f, knockDec = 0.f;
+        float scuffE = 0.f, scuffDec = 0.f;
+        float toeAt = -1.f, toeAmp = 0.f;
         Spot spot;
     };
     Walker w[kWalkers];
@@ -230,6 +245,8 @@ struct Footsteps : Engine {
             a.suckAt = -1.f; a.suckT = 1.f;
             a.slapLp.reset(); a.slapLp2.reset(); a.sprayLp.reset(); a.dropLp.reset(); a.dropLp2.reset(); a.sprayLp2.reset();
             a.sprayBp.reset(); a.suckBp.reset();
+            a.sole[0].reset(); a.sole[1].reset(); a.scuffBp.reset(); a.knockLp.reset();
+            a.hitE = a.knockE = a.scuffE = 0.f; a.toeAt = -1.f;
             a.spot.reset();
             // the first walker is on its way at once, the others follow
             a.idle = i == 0 ? rng.range(0.f, 0.3f) : rng.range(0.5f, 6.f);
@@ -262,6 +279,20 @@ struct Footsteps : Engine {
         a.ball = 0.5f;
         a.rateMul = 1.f;
         for (int k = 0; k < 2; k++) { a.foot[k].reset(); tuneFoot(ctx.sr, a.foot[k]); }
+        // pavement: a shoe for this walker
+        {
+            float sr = ctx.sr;
+            float u = rng.uni();
+            a.shoe = u < 0.3f ? 0 : u < 0.7f ? 1 : 2;
+            a.shoeK = rng.range(0.9f, 1.12f);
+            static const float f1[3] = {3500.f, 1600.f, 900.f}, f2[3] = {5200.f, 2800.f, 1400.f};
+            static const float q1[3] = {9.f, 5.f, 1.5f}, q2[3] = {7.f, 4.f, 1.2f};
+            a.sole[0].reset(); a.sole[0].set(sr, f1[a.shoe] * a.shoeK, q1[a.shoe]);
+            a.sole[1].reset(); a.sole[1].set(sr, f2[a.shoe] * a.shoeK, q2[a.shoe]);
+            a.scuffBp.reset(); a.scuffBp.set(sr, 3000.f, 0.8f);
+            a.knockLp.reset(); a.knockLp.setFreq(sr, a.shoe == 2 ? 300.f : 600.f);
+            a.hitE = a.knockE = a.scuffE = 0.f; a.toeAt = -1.f;
+        }
         a.spot.reset();
     }
 
@@ -352,6 +383,7 @@ struct Footsteps : Engine {
                         if (k == 0) a.rateMul = 1.f + irregular * 0.08f * rng.bi();
                         if (a.active > 0.5f && lv > 0.2f) bus.event[n] = 1;
                         if (variant == PUDDLES && a.active > 0.1f) splash(ctx, a, lv);
+                        if (variant == PAVEMENT && a.active > 0.1f) shoe(ctx, a, 1.f, true);
                     }
                     float x = std::min(p, cw) / cw + 1e-5f;
                     x -= std::floor(x);
@@ -365,11 +397,13 @@ struct Footsteps : Engine {
                               poly(xb, 3.f * a.ball * f.n3 * weightMul);
                     // gravel, grass and snow scale their output by g: a foot
                     // in the air (g near 0, the ramp resting) adds nothing
+                    if (variant == PAVEMENT) continue;
                     if (g < 1e-3f && (variant == GRAVEL || variant == GRASS || variant == SNOW)) continue;
                     // in water the ground is heard through it, softer
                     out += texture(ct, f, g, sr, rng) * (variant == PUDDLES ? 0.6f : 1.f);
                 }
                 if (variant == PUDDLES) out += water(ctx, a, sr, rng);
+                if (variant == PAVEMENT) out += sole(ctx, a, sr, rng);
                 a.spot.put(out * lv * 4.f, bus, n);
             }
         }
@@ -429,6 +463,50 @@ struct Footsteps : Engine {
     static float nonzero(float x) {
         if (std::fabs(x) < 1e-12f) return x < 0.f ? -1e-12f : 1e-12f;
         return x;
+    }
+
+    // Pavement only: an impact of the shoe on stone. The heel lands at the
+    // contact (heel true) and schedules the front of the sole; weight and
+    // the walker's step-to-step variation set how hard.
+    void shoe(Context& ctx, Walker& a, float amt, bool heel) {
+        Rng& rng = *ctx.rng;
+        float sr = ctx.sr;
+        static const float amp[3] = {0.9f, 0.7f, 0.35f}, dec[3] = {0.012f, 0.008f, 0.006f};
+        float wk = weightMul * rng.range(0.8f, 1.15f) * (1.f + irregular * 0.3f * rng.bi()) * amt;
+        a.hitE = amp[a.shoe] * wk * (heel ? 1.f : 0.45f);
+        a.hitDec = std::exp(-6.9f / (dec[a.shoe] * rng.range(0.8f, 1.25f) * sr));
+        a.knockE = (a.shoe == 2 ? 0.5f : 0.3f) * wk * (heel ? 1.f : 0.6f);
+        a.knockDec = std::exp(-6.9f / (0.02f * sr));
+        if (heel) {
+            float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
+            a.toeAt = std::min(0.14f, stride * 0.18f) * rng.range(0.8f, 1.2f);
+            a.toeAmp = rng.range(0.7f, 1.f);
+        } else {
+            a.scuffE = 0.05f * wk * (1.f + roll);
+            a.scuffDec = std::exp(-6.9f / (rng.range(0.03f, 0.07f) * sr));
+        }
+    }
+
+    float sole(Context& ctx, Walker& a, float sr, Rng& rng) {
+        if (a.toeAt >= 0.f) {
+            a.toeAt -= 1.f / sr;
+            if (a.toeAt < 0.f) shoe(ctx, a, a.toeAmp, false);
+        }
+        float y = 0.f;
+        if (a.hitE > 1e-5f || a.knockE > 1e-5f || a.scuffE > 1e-5f) {
+            float nz = rng.bi();
+            float ex = nz * a.hitE;
+            y += a.sole[0].bpNorm(ex) + 0.6f * a.sole[1].bpNorm(ex);
+            y += a.knockLp.lp(rng.bi() * a.knockE) * 2.f;
+            y += a.scuffBp.bp(rng.bi()) * a.scuffE;
+            a.hitE *= a.hitDec;
+            a.knockE *= a.knockDec;
+            a.scuffE *= a.scuffDec;
+        } else {
+            // keep the resonators ringing out
+            y += a.sole[0].bpNorm(0.f) + 0.6f * a.sole[1].bpNorm(0.f);
+        }
+        return y;
     }
 
     // Puddles only, not in the patch: a foot into shallow water. The sole
