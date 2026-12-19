@@ -592,7 +592,9 @@ Arcing is the sparks alone; Transformer the hum alone, at 50 Hz.
 
 A whole place in one instance, made of the other engines as layers, each a
 full engine of its own at its own variant and settings, mixed at the
-scene's levels. Two things no engine has are added where a scene needs
+scene's levels, each at its own distance: a layer can be put further off
+as a whole, quieter, darker and narrower, as the frogs and the owl are on a
+summer night. Two things no engine has are added where a scene needs
 them: an emergency vehicle going by and a woodpecker. The emergency vehicle
 is one of Traffic's cars, engine and tyres, under a two-tone siren, faster
 than the traffic: it starts some 450 m off, muffled by the air and heard
@@ -603,7 +605,7 @@ tail, and comes out of it as it nears, then drops in pitch as it passes.
 | --- | --- |
 | Urban | street traffic, people walking past on the pavement, sparrows, now and then an emergency vehicle with its siren and a jet high over |
 | Countryside | wind in the grass and in the open, cicadas, a few crickets, a bee passing now and then, a blackbird |
-| Summer night | a campfire, crickets near and tree crickets further off, a pond of frogs, a tawny owl, a warm breeze, a car on a road far across the fields now and then |
+| Summer night | in the country: a campfire close by, crickets some way off and tree crickets further still, a pond of frogs and a tawny owl well off, a warm breeze |
 | Storm | rain on leaves, gusting wind through the trees, thunder; the storm comes, passes overhead and goes, over minutes |
 | Rainy city | rain on the road, wet traffic, steps through puddles, gutters dripping |
 | Seaside | waves on sand, gulls, the wind off the sea, now and then someone walking on the sand well down the beach |

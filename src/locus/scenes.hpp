@@ -10,7 +10,9 @@
 //   BED    the background, its level (P1)
 //   EVENT  the rare things, how often they come (P2)
 //   WIND   the weather, how strong the wind is (P3)
-// and every layer's level wanders slowly by DRIFT (P4), so the place breathes
+// A layer can sit further off than its engine would alone: each has a Space
+// of its own whose depth multiplies every distance it places.
+// And every layer's level wanders slowly by DRIFT (P4), so the place breathes
 // over minutes; in Storm, DRIFT is also how far the storm comes and goes:
 // rain and thunder swell and pass over several minutes.
 //
@@ -26,8 +28,9 @@
 //                 sparrows, a siren now and then, a jet high over
 //   Countryside   wind in the grass and in a tree some way off, cicadas, a
 //                 few crickets, a bee passing now and then, a blackbird
-//   Summer night  a campfire, crickets near and far, a pond of frogs, a
-//                 tawny owl, a warm breeze, a car on a far road now and then
+//   Summer night  in the country: a campfire, crickets and further off tree
+//                 crickets, a pond of frogs and a tawny owl some way off, a
+//                 warm breeze
 //   Storm         rain on leaves, gusting wind through the trees, thunder
 //   Rainy city    rain on the road, wet traffic, steps through puddles,
 //                 gutters dripping
@@ -70,7 +73,7 @@ struct Scenes : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[kScenes] = {1.05f, 1.4f, 0.96f, 0.72f, 1.3f, 0.85f, 1.6f};
+        static const float t[kScenes] = {0.9f, 1.4f, 1.75f, 0.72f, 1.3f, 0.85f, 1.6f};
         return t[variant];
     }
 
@@ -85,12 +88,23 @@ struct Scenes : Engine {
         float gain;
         int role;
         float span;            // how far the role's knob moves AMOUNT
+        float depth;           // how much further off than the engine on its own (0 = 1)
     };
     struct Layer {
         Engine* e = nullptr;
         LayerDef d;
         Walk drift;
+        Space sp;              // the layer's own space: its depth
         bool on = false;
+    };
+    // run an engine call with the layer's own space
+    struct UseSpace {
+        Context& c; Space* old;
+        UseSpace(Context& ctx, Layer& L) : c(ctx), old(ctx.space) {
+            L.sp.sr = old->sr;
+            c.space = &L.sp;
+        }
+        ~UseSpace() { c.space = old; }
     };
 
     Engine* inst[kWho];
@@ -116,55 +130,54 @@ struct Scenes : Engine {
     static int def(int scene, const LayerDef** out) {
         #define L(...) LayerDef{__VA_ARGS__}
         static const LayerDef urban[] = {
-            L(TRAFFIC, "Urban street", 0.45f, {0.5f, 0.5f, 0.f, 0.5f}, 0.8f, FORE, 0.6f),
-            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.35f, FORE, 0.6f),
-            L(BIRDS, "House sparrow", 0.25f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.25f, BED, 0.f),
-            L(AIRCRAFT, "Jet", 0.15f, {0.8f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.3f),
+            L(TRAFFIC, "Urban street", 0.45f, {0.5f, 0.5f, 0.f, 0.5f}, 0.8f, FORE, 0.6f, 0.f),
+            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.35f, FORE, 0.6f, 0.f),
+            L(BIRDS, "House sparrow", 0.25f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.25f, BED, 0.f, 0.f),
+            L(AIRCRAFT, "Jet", 0.15f, {0.8f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.3f, 0.f),
         };
         static const LayerDef country[] = {
-            L(WINDE, "Open", 0.3f, {0.5f, 0.3f, 0.2f, 0.5f}, 0.45f, WIND, 0.5f),
-            L(FOLIAGE, "Grass", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.3f, WIND, 0.5f),
-            L(INSECTS, "Cicada", 0.4f, {0.6f, 0.5f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f),
-            L(INSECTS2, "Field cricket", 0.2f, {0.6f, 0.5f, 0.5f, 0.5f}, 0.3f, BED, 0.f),
-            L(BUZZ, "Bee", 0.1f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.5f, EVENT, 0.2f),
-            L(BIRDS, "Blackbird", 0.12f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, FORE, 0.2f),
+            L(WINDE, "Open", 0.3f, {0.5f, 0.3f, 0.2f, 0.5f}, 0.45f, WIND, 0.5f, 0.f),
+            L(FOLIAGE, "Grass", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.3f, WIND, 0.5f, 0.f),
+            L(INSECTS, "Cicada", 0.4f, {0.6f, 0.5f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f, 0.f),
+            L(INSECTS2, "Field cricket", 0.2f, {0.6f, 0.5f, 0.5f, 0.5f}, 0.3f, BED, 0.f, 0.f),
+            L(BUZZ, "Bee", 0.1f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.5f, EVENT, 0.2f, 0.f),
+            L(BIRDS, "Blackbird", 0.12f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, FORE, 0.2f, 0.f),
         };
         static const LayerDef night[] = {
-            L(FIRE, "Wood", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.5f, FORE, 0.15f),
-            L(INSECTS, "Field cricket", 0.55f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f),
-            L(INSECTS2, "Tree cricket", 0.4f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f),
-            L(FROGS, "Pond", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, FORE, 0.4f),
-            L(BIRDS, "Tawny owl", 0.15f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.4f, EVENT, 0.2f),
-            L(WINDE, "Warm", 0.15f, {0.4f, 0.2f, 0.1f, 0.5f}, 0.3f, WIND, 0.4f),
-            L(TRAFFIC, "Country road", 0.1f, {0.5f, 0.5f, 0.f, 0.5f}, 0.25f, EVENT, 0.15f),
+            L(FIRE, "Wood", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.5f, FORE, 0.15f, 0.f),
+            L(INSECTS, "Field cricket", 0.55f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f, 2.5f),
+            L(INSECTS2, "Tree cricket", 0.4f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f, 4.f),
+            L(FROGS, "Pond", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, FORE, 0.4f, 4.f),
+            L(BIRDS, "Tawny owl", 0.15f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.4f, EVENT, 0.2f, 4.f),
+            L(WINDE, "Warm", 0.15f, {0.4f, 0.2f, 0.1f, 0.5f}, 0.3f, WIND, 0.4f, 0.f),
         };
         static const LayerDef storm[] = {
-            L(RAIN, "Leaves", 0.6f, {0.5f, 0.6f, 0.5f, 0.6f}, 0.8f, FORE, 0.4f),
-            L(WINDE, "Open", 0.6f, {0.7f, 0.5f, 0.3f, 0.5f}, 0.55f, WIND, 0.4f),
-            L(FOLIAGE, "Leaves", 0.6f, {0.6f, 0.5f, 0.5f, 0.7f}, 0.35f, WIND, 0.4f),
-            L(THUNDER, "", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.8f, EVENT, 0.4f),
+            L(RAIN, "Leaves", 0.6f, {0.5f, 0.6f, 0.5f, 0.6f}, 0.8f, FORE, 0.4f, 0.f),
+            L(WINDE, "Open", 0.6f, {0.7f, 0.5f, 0.3f, 0.5f}, 0.55f, WIND, 0.4f, 0.f),
+            L(FOLIAGE, "Leaves", 0.6f, {0.6f, 0.5f, 0.5f, 0.7f}, 0.35f, WIND, 0.4f, 0.f),
+            L(THUNDER, "", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.8f, EVENT, 0.4f, 0.f),
         };
         static const LayerDef raincity[] = {
-            L(RAIN, "Asphalt", 0.5f, {0.5f, 0.5f, 0.5f, 0.3f}, 0.75f, BED, 0.f),
-            L(TRAFFIC, "Urban street", 0.35f, {0.5f, 0.5f, 1.f, 0.5f}, 0.6f, FORE, 0.5f),
-            L(FOOTSTEPS, "Puddles", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.4f, FORE, 0.5f),
-            L(WATER, "Drip", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f),
+            L(RAIN, "Asphalt", 0.5f, {0.5f, 0.5f, 0.5f, 0.3f}, 0.75f, BED, 0.f, 0.f),
+            L(TRAFFIC, "Urban street", 0.35f, {0.5f, 0.5f, 1.f, 0.5f}, 0.6f, FORE, 0.5f, 0.f),
+            L(FOOTSTEPS, "Puddles", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.4f, FORE, 0.5f, 0.f),
+            L(WATER, "Drip", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f, 0.f),
         };
         static const LayerDef seaside[] = {
-            L(SURF, "Sand", 0.5f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.9f, FORE, 0.4f),
-            L(BIRDS, "Common gull", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.4f),
-            L(WINDE, "Open", 0.35f, {0.5f, 0.3f, 0.2f, 0.5f}, 0.4f, WIND, 0.5f),
-            L(FOOTSTEPS, "Sand", 0.04f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.6f, EVENT, 0.1f),
+            L(SURF, "Sand", 0.5f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.9f, FORE, 0.4f, 0.f),
+            L(BIRDS, "Common gull", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.4f, 0.f),
+            L(WINDE, "Open", 0.35f, {0.5f, 0.3f, 0.2f, 0.5f}, 0.4f, WIND, 0.5f, 0.f),
+            L(FOOTSTEPS, "Sand", 0.04f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.45f, EVENT, 0.1f, 3.f),
         };
         static const LayerDef forest[] = {
-            L(FOLIAGE, "Leaves", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, WIND, 0.5f),
-            L(BIRDS, "Mix", 0.4f, {0.5f, 0.6f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f),
-            L(WATER, "Stream", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.22f, BED, 0.f),
-            L(WINDE, "Open", 0.2f, {0.4f, 0.2f, 0.1f, 0.5f}, 0.3f, WIND, 0.4f),
+            L(FOLIAGE, "Leaves", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, WIND, 0.5f, 0.f),
+            L(BIRDS, "Mix", 0.4f, {0.5f, 0.6f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f, 0.f),
+            L(WATER, "Stream", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.22f, BED, 0.f, 0.f),
+            L(WINDE, "Open", 0.2f, {0.4f, 0.2f, 0.1f, 0.5f}, 0.3f, WIND, 0.4f, 0.f),
         };
         #undef L
         static const LayerDef* all[kScenes] = {urban, country, night, storm, raincity, seaside, forest};
-        static const int n[kScenes] = {4, 6, 7, 4, 4, 4, 4};
+        static const int n[kScenes] = {4, 6, 6, 4, 4, 4, 4};
         *out = all[scene];
         return n[scene];
     }
@@ -200,6 +213,8 @@ struct Scenes : Engine {
             if (!L.on) continue;
             L.d = d[i];
             L.e = inst[L.d.who];
+            L.sp.depth = L.d.depth > 0.f ? L.d.depth : 1.f;
+            UseSpace us(ctx, L);
             L.e->reset(ctx, L.d.variant[0] ? variantOf(L.e, L.d.variant) : 0);
             L.drift.x = rng.gauss() * 0.5f;
             L.drift.tau = rng.range(20.f, 40.f);
@@ -208,7 +223,6 @@ struct Scenes : Engine {
         // the first siren within a minute or two
         sirenTimer = rng.range(20.f, 90.f);
         // Summer night: the road is far across the fields
-        static_cast<Traffic*>(inst[TRAFFIC])->roadOffset = variant == NIGHT ? 350.f : 0.f;
         // Seaside: someone walking on the sand, well down the beach
         static_cast<Footsteps*>(inst[FOOTSTEPS])->farther = variant == SEASIDE ? 3.f : 1.f;
         // woodpecker: its tree, the first drumming soon
@@ -248,6 +262,7 @@ struct Scenes : Engine {
             lc.amount = clampf(lc.amount + (knob - 0.5f) * 2.f * L.d.span, 0.02f, 1.f);
             if (variant == STORM && L.d.role != WIND) lc.amount = clampf(lc.amount * (0.35f + 1.1f * storm), 0.02f, 1.f);
             if (variant == STORM && L.d.role == WIND) lc.amount = clampf(lc.amount * (0.7f + 0.5f * storm), 0.02f, 1.f);
+            UseSpace us(ctx, L);
             L.e->control(ctx, lc);
         }
         // the siren and the woodpecker: their own timers
@@ -279,7 +294,10 @@ struct Scenes : Engine {
         for (int i = 0; i < nLayers; i++) {
             Layer& L = layer[i];
             tmp.clear();
-            L.e->process(ctx, tmp);
+            {
+                UseSpace us(ctx, L);
+                L.e->process(ctx, tmp);
+            }
             float g = L.d.gain * L.e->trim() * std::exp(drift * 0.6f * L.drift.x);
             if (L.d.role == BED) g *= bedGain;
             for (int n = 0; n < kBlock; n++) {

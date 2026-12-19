@@ -34,6 +34,10 @@ struct Bus {
 // The depth law. An emitter at `factor` sits at kNominal * factor metres.
 struct Space {
     float sr = 48000.f;
+    // A factor on every distance placed through this space: 1 for an engine
+    // on its own; Scenes hands each layer a space of its own and sets it, to
+    // put a layer further off as a whole.
+    float depth = 1.f;
 
     // Level: a softened inverse law, (8/r)^0.6, so an emitter at half the
     // nominal distance is +4 dB and one at twice it -4 dB.
@@ -62,7 +66,7 @@ struct Spot {
     // az: -1 left .. +1 right. factor: this emitter's distance relative to
     // the nominal one. jump: take the new gains at once (a new event).
     void update(const Space& sp, float az, float factor, bool jump = false) {
-        float r = std::max(1.f, kNominal * factor);
+        float r = std::max(1.f, kNominal * factor * sp.depth);
         float g = Space::gain(r);
         float a = clampf(az, -1.f, 1.f) * (1.f - 0.5f * Space::far(r)); // far images narrow
         float th = (a + 1.f) * 0.25f * kPi;
@@ -92,7 +96,7 @@ struct Bed {
 
     void reset() { airL.reset(); airR.reset(); g = t = 0.f; }
     void update(const Space& sp, float factor, float w = 1.f) {
-        float r = std::max(1.f, kNominal * factor);
+        float r = std::max(1.f, kNominal * factor * sp.depth);
         t = Space::gain(r);
         airL.setFreq(sp.sr, Space::airCutoff(r));
         airR.setFreq(sp.sr, Space::airCutoff(r));
