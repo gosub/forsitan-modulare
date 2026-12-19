@@ -476,9 +476,11 @@ few trapping a bubble), and a short suck as the foot lifts. Pavement is
 not in the patch either: hard soles on stone, where the shoe is the sound,
 modelled on recordings of shoes on concrete. Each contact is a few
 milliseconds of ringing low in the spectrum, a tock with no hiss after it,
-and a tenth of a second later the front of the sole lands in two or three
-tiny ticks. Each walker wears heels (a bright clack), leather soles (a
-darker tock) or trainers (a soft pat). Sand is the patch's snow made darker
+and a tenth of a second later the front of the sole lands. A flat sole
+rolls onto the heel in two or three small contacts and then slaps down
+whole, softer; a heel lands in one sharp clack and the front follows in
+tiny ticks. Half the walkers wear rubber soles (a dull pat), most of the
+rest leather (a darker tock), about one in eight heels. Sand is the patch's snow made darker
 and softer, a muffled crunch. Added: several
 walkers crossing the field.
 

@@ -41,13 +41,18 @@
 // is the sound. Modelled on recordings of shoes on concrete, which show
 // every contact as a few milliseconds of damped ringing low in the
 // spectrum, a "tock" with no noise tail, and 80-110 ms later the front of
-// the sole landing as two or three tiny separate ticks, 5-15 dB down. So a
+// the sole landing, 5-10 dB down: a whole second tock for a flat sole, two
+// or three tiny separate ticks for a heel. A flat sole also rolls onto the
+// heel in two or three small contacts over 25 ms: one clean impact is what
+// a clog sounds like. So a
 // contact here is a short half-sine pulse (its width is the sole's
-// hardness) into three damped modes per shoe, and the ticks are narrower
-// pulses into a brighter pair. Each walker gets a shoe: heels (modes near
-// 650 Hz and 1.9 kHz, the narrowest pulse), leather soles (a darker tock
-// near 320 and 900 Hz) or trainers (a soft, wide pulse, a dull pat near
-// 180 and 500 Hz). See shoe() and sole().
+// hardness) into three damped modes per shoe, the heel's ticks short
+// clicks. Each walker gets a shoe: rubber soles for half of them (a soft,
+// wide pulse, a dull pat near 250 Hz and 1.2 kHz), leather for most of the rest (a
+// darker tock near 420 Hz and 1.7 kHz), heels for about one in eight (modes near 1.1
+// and 2.6 kHz, the narrowest pulse and a sharp click). The ordinary shoes
+// follow the recordings' spectrum, which falls 10-20 dB from 250 Hz to
+// 1-2 kHz. See shoe() and sole().
 // Sand is the patch's snow texture made darker and softer: its crunch
 // swept lower (300 to 3300 Hz rather than 700 to 9700) and its packing
 // noise slower.
@@ -77,7 +82,7 @@ struct Footsteps : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.6f, 1.5f};
+        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.38f, 1.5f};
         return t[variant];
     }
     enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND };
@@ -190,7 +195,7 @@ struct Footsteps : Engine {
         // pavement: the shoe, its modes and the pulses that strike them
         int shoe = 0;
         float shoeK = 1.f;
-        enum { kModes = 3, kTicks = 3 };
+        enum { kModes = 3, kTicks = 5 };
         float mRe[kModes], mIm[kModes], mCr[kModes], mCi[kModes], mG[kModes], mA[kModes];
         float pulseT = 1.f, pulseLen = 0.f, pulseAmp = 0.f, pulsePrev = 0.f;
         float clickE = 0.f, clickDec = 0.f;
@@ -298,7 +303,8 @@ struct Footsteps : Engine {
         // pavement: a shoe for this walker
         {
             float u = rng.uni();
-            a.shoe = u < 0.3f ? 0 : u < 0.7f ? 1 : 2;
+            // most people in rubber or leather soles, a few in heels
+            a.shoe = u < 0.12f ? 0 : u < 0.5f ? 1 : 2;
             a.shoeK = rng.range(0.88f, 1.14f);
             clearShoe(a);
         }
@@ -487,16 +493,17 @@ struct Footsteps : Engine {
     // of the sole's front, and start the pulse that strikes them.
     void strike(float sr, Rng& rng, Walker& a, float amp, bool tick) {
         // per shoe: three modes (Hz, ms to -60 dB, gain), the pulse width
-        static const float hz[3][3] = {{1100.f, 2600.f, 220.f}, {650.f, 1500.f, 180.f}, {300.f, 700.f, 130.f}};
-        static const float t60[3][3] = {{8.f, 4.f, 10.f}, {10.f, 5.f, 12.f}, {8.f, 4.f, 10.f}};
-        static const float gn[3][3] = {{1.f, 0.5f, 0.4f}, {1.f, 0.5f, 0.5f}, {1.f, 0.4f, 0.5f}};
-        static const float pw[3] = {0.15f, 0.3f, 1.2f};
+        static const float hz[3][3] = {{1100.f, 2600.f, 220.f}, {420.f, 1700.f, 150.f}, {250.f, 1200.f, 110.f}};
+        static const float t60[3][3] = {{8.f, 4.f, 10.f}, {9.f, 3.f, 14.f}, {7.f, 3.f, 12.f}};
+        static const float gn[3][3] = {{1.f, 0.5f, 0.4f}, {1.f, 0.45f, 0.8f}, {1.f, 0.4f, 0.9f}};
+        static const float pw[3] = {0.15f, 0.45f, 1.2f};
         int sh = a.shoe;
         // the front of the sole: a click, no ringing to speak of
-        static const float ck[3] = {0.5f, 0.3f, 0.05f};
+        static const float ck[3] = {0.4f, 0.1f, 0.05f};
         a.clickDec = std::exp(-1.f / ((tick ? 0.0004f : 0.0006f) * sr));
         a.clickHp.setFreq(sr, tick ? 1500.f : 700.f);
-        if (tick) { a.clickE = ck[sh] * amp * 1.5f; return; }
+        // heels tick; a flat sole slaps down whole, a softer second tock
+        if (tick && sh == 0) { a.clickE = ck[sh] * amp * 1.5f; return; }
         a.clickE = ck[sh] * amp;
         for (int k = 0; k < Walker::kModes; k++) {
             float f = hz[sh][k] * a.shoeK * rng.range(0.92f, 1.08f);
@@ -515,7 +522,8 @@ struct Footsteps : Engine {
     // ticks a tenth of a second later.
     void shoe(Context& ctx, Walker& a, float amt, bool) {
         Rng& rng = *ctx.rng;
-        static const float lvl[3] = {1.f, 0.8f, 0.45f};
+        static const float lvl[3] = {1.f, 0.85f, 0.7f};
+        static const float tk[3] = {1.f, 0.5f, 0.25f};
         float wk = weightMul * rng.range(0.8f, 1.15f) * (1.f + irregular * 0.3f * rng.bi()) * amt;
         strike(ctx.sr, rng, a, lvl[a.shoe] * wk, false);
         float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
@@ -523,7 +531,22 @@ struct Footsteps : Engine {
         int n = 1 + rng.below(Walker::kTicks);
         for (int k = 0; k < Walker::kTicks; k++) {
             a.tickAt[k] = k < n ? t + k * rng.range(0.008f, 0.025f) : -1.f;
-            a.tickAmp[k] = lvl[a.shoe] * wk * rng.range(0.1f, 0.3f) * (0.5f + roll);
+            a.tickAmp[k] = lvl[a.shoe] * tk[a.shoe] * wk * rng.range(0.1f, 0.3f) * (0.5f + roll);
+        }
+        // a flat sole: the shoe rolls onto the heel in two or three small
+        // contacts over the next 25 ms, then the front slaps down whole,
+        // 5-10 dB under the heel
+        if (a.shoe != 0) {
+            for (int k = 0; k < Walker::kTicks; k++) a.tickAt[k] = -1.f;
+            int m = 2 + rng.below(2);
+            float at = 0.f;
+            for (int k = 0; k < m; k++) {
+                at += rng.range(0.004f, 0.011f);
+                a.tickAt[k] = at;
+                a.tickAmp[k] = lvl[a.shoe] * wk * rng.range(0.15f, 0.4f) * (1.f - 0.25f * k);
+            }
+            a.tickAt[m] = t;
+            a.tickAmp[m] = lvl[a.shoe] * wk * rng.range(0.32f, 0.55f) * (0.5f + roll);
         }
     }
 
