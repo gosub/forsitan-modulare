@@ -410,7 +410,8 @@ tyres the second loudest source but gives no patch, so the tyres are added:
 pink noise in a band near 1 kHz over a low road rumble, rising with speed,
 and on a wet road a high spray and a swish. Under the passing vehicles the
 further traffic, in proportion to the density. In town they come in groups,
-as if let through by lights.
+as if let through by lights. Scenes also sends an emergency vehicle down
+the street now and then (see Scenes).
 
 - **density**: how many go by.
 - **speed**: how fast, live on the vehicles already passing.

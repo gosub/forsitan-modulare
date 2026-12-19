@@ -25,6 +25,14 @@
 //           to the density: a low roar, and on the ring road the tyre noise
 //           of a whole carriageway.
 // The horn and the air brakes of the earlier version are gone: no patch.
+// For Scenes, emergency() sends one vehicle by with a two-tone siren (two
+// notes a fourth apart, 435 and 580 Hz, 0.6 s each, a square through a horn
+// band), faster than the traffic, from about 900 m off: the siren is far
+// louder than a car, so it is placed with a larger reference distance and
+// the air takes more of its top, and a send of it goes into a street echo
+// (four facade reflections and a short feedback delay network, about 1.5 s,
+// darker each time round), weighted so the echo outweighs the direct sound
+// while it is far.
 #pragma once
 
 #include "engine.hpp"
@@ -68,7 +76,13 @@ struct Traffic : Engine {
         Svf tyreBand, wetHi, wetSwish;
         OnePole rumble;
         float tyreG = 0.f, wetG = 0.f, engG = 0.f;
-        float weight() const { return mv.weight(); }
+        // an emergency vehicle's siren
+        bool siren = false;
+        float sPh = 0.f, sNoteT = 0.f, sF = 435.f, sendG = 0.f;
+        int sNote = 0;
+        Svf sHorn;
+        OnePole sendLp, sendLp2;
+        float weight() const { return siren ? 1e9f : mv.weight(); }
     };
     enum { kMax = 10 };
     Pool<Vehicle, kMax> cars;
@@ -80,6 +94,52 @@ struct Traffic : Engine {
     Svf bedBandL, bedBandR;
     Drift swell;
 
+    // the street echo, for the siren
+    struct Echo {
+        enum { kLen = 32768, kLines = 4, kTaps = 4 };
+        float pre[kLen];                // the reflections read from here
+        float line[kLines][kLen];
+        int w = 0;
+        int tap[kTaps], len[kLines];
+        float tapG[kTaps], fb = 0.7f;
+        OnePole damp[kLines];
+        void reset(float sr) {
+            std::memset(pre, 0, sizeof(pre));
+            std::memset(line, 0, sizeof(line));
+            w = 0;
+            static const float tms[kTaps] = {23.f, 41.f, 67.f, 97.f}, tg[kTaps] = {0.55f, 0.45f, 0.35f, 0.25f};
+            static const float lms[kLines] = {53.f, 67.f, 79.f, 97.f};
+            float scale = sr / 1000.f;
+            for (int k = 0; k < kTaps; k++) { tap[k] = std::min(kLen - 1, (int)(tms[k] * scale)); tapG[k] = tg[k]; }
+            float rt = 1.5f;
+            for (int k = 0; k < kLines; k++) {
+                len[k] = std::min(kLen - 1, (int)(lms[k] * scale));
+                damp[k].reset(); damp[k].setFreq(sr, 3500.f);
+            }
+            // the loop gain for RT60 over the mean line length
+            fb = std::pow(10.f, -3.f * (0.074f) / rt);
+        }
+        void step(float x, float& l, float& r) {
+            pre[w] = x;
+            float er = 0.f, el = 0.f;
+            for (int k = 0; k < kTaps; k++) {
+                float v = pre[(w - tap[k] + kLen) & (kLen - 1)] * tapG[k];
+                if (k & 1) er += v; else el += v;
+            }
+            float o[kLines];
+            for (int k = 0; k < kLines; k++) o[k] = line[k][(w - len[k] + kLen) & (kLen - 1)];
+            // Householder mix
+            float sum = 0.5f * (o[0] + o[1] + o[2] + o[3]);
+            float in = pre[(w - tap[1] + kLen) & (kLen - 1)];
+            for (int k = 0; k < kLines; k++)
+                line[k][w] = damp[k].lp((o[k] - sum) * fb) + in * 0.3f;
+            w = (w + 1) & (kLen - 1);
+            l = el + 0.6f * (o[0] + o[2]);
+            r = er + 0.6f * (o[1] + o[3]);
+        }
+    } echo;
+    bool echoLive = false;
+
     int variant = 0;
     float density = 0.5f, speed = 0.5f, mix = 0.5f, wet = 0.5f, lanes = 0.5f;
     float wetness = 0.f;
@@ -89,9 +149,11 @@ struct Traffic : Engine {
     float platoonDir = 1.f;
     int platoonLane = 0;
 
+    // Scenes can move the road away across the fields, metres
+    float roadOffset = 0.f;
     // where the near kerb is, how far along the road vehicles are heard
-    float kerb() const { static const float k[3] = {2.5f, 14.f, 2.f}; return k[variant]; }
-    float reach() const { static const float r[3] = {70.f, 170.f, 320.f}; return r[variant]; }
+    float kerb() const { static const float k[3] = {2.5f, 14.f, 2.f}; return k[variant] + roadOffset; }
+    float reach() const { static const float r[3] = {70.f, 170.f, 320.f}; return r[variant] + 1.5f * roadOffset; }
     int laneCount() const {
         int n = 1 + (int)(lanes * 3.99f);
         return variant == RING ? 2 * n : n;
@@ -130,6 +192,8 @@ struct Traffic : Engine {
         bedBandL.set(sr, 900.f, 0.6f); bedBandR.set(sr, 900.f, 0.6f);
         swell.set(sr / kBlock, 4.f);
         swell.reset(0.5f);
+        echo.reset(sr);
+        echoLive = false;
         platoon = 0;
         started = false;
     }
@@ -172,8 +236,16 @@ struct Traffic : Engine {
         return nullptr;
     }
 
-    void spawn(Context& ctx, int lane, float dir, float startDist) {
+    // Scenes: an emergency vehicle with its siren, from far off
+    void emergency(Context& ctx) {
+        Rng& rng = *ctx.rng;
+        float dir = rng.chance(0.5f) ? 1.f : -1.f;
+        spawn(ctx, 0, dir, 900.f, true);
+    }
+
+    void spawn(Context& ctx, int lane, float dir, float startDist, bool siren = false) {
         Vehicle* p = freeSlot(ctx.cap(kMax));
+        if (!p && siren) p = &cars.v[0];
         if (!p) return;
         Rng& rng = *ctx.rng;
         float sr = ctx.sr;
@@ -181,15 +253,17 @@ struct Traffic : Engine {
         q.on = true;
         q.age = 0.f;
         q.dir = dir;
-        q.end = reach();
+        q.end = siren ? startDist : reach();
+        q.siren = siren;
         // what it is
         float pt = 0.4f * std::pow(mix, 1.7f), pb = 0.3f * std::pow(mix, 1.9f);
         if (variant == RING) { pt *= 1.4f; pb *= 0.6f; }
         if (variant == URBAN) pb *= 1.5f;
         float r = rng.uni();
-        q.type = r < pt ? TRUCK : (r < pt + pb ? BIKE : CAR);
+        q.type = siren ? CAR : (r < pt ? TRUCK : (r < pt + pb ? BIKE : CAR));
         q.vK = rng.range(0.85f, 1.15f) * (q.type == TRUCK ? 0.85f : 1.f);
         q.v = baseSpeed() * q.vK;
+        if (siren) { q.v = rng.range(18.f, 24.f); q.vK = q.v / std::max(1.f, baseSpeed()); }
         float y = kerb() + 1.75f + 3.5f * lane;
         float h = q.type == TRUCK ? 0.9f : 0.5f;
         q.mv.begin(std::sqrt(y * y + (h - Mover::ears()) * (h - Mover::ears())));
@@ -239,6 +313,17 @@ struct Traffic : Engine {
         q.wetHi.set(sr, 3500.f, 0.6f);
         q.wetSwish.set(sr, 1600.f, 0.8f);
         q.rumble.setFreq(sr, q.type == TRUCK ? 120.f : 180.f);
+        if (siren) {
+            q.mode = CRUISE;
+            q.rpmK = 1.35f;
+            q.rpm = cruiseRpm(q);
+            q.eng.setSpeed(engineSpeed(q.rpm), true);
+            q.sPh = 0.f; q.sNoteT = rng.range(0.f, 0.6f); q.sNote = rng.below(2);
+            q.sF = q.sNote ? 580.f : 435.f;
+            q.sHorn.reset(); q.sHorn.set(sr, 1400.f, 0.7f);
+            q.sendLp.reset(); q.sendLp2.reset();
+            echoLive = true;
+        }
     }
 
     void schedule(Context& ctx) {
@@ -272,13 +357,16 @@ struct Traffic : Engine {
         if (timer <= 0.f) schedule(ctx);
 
         int cap = ctx.cap(kMax);
+        float send[kBlock];
+        bool anySiren = false;
+        for (int n = 0; n < kBlock; n++) send[n] = 0.f;
         for (int i = 0; i < kMax; i++) {
             Vehicle& q = cars.v[i];
             if (!q.on) continue;
-            if (i >= cap) { q.on = false; continue; }
+            if (i >= cap && !q.siren) { q.on = false; continue; }
             q.age += dtB;
             // the speed knob moves the traffic already on the road
-            q.v += (1.f - std::exp(-dtB / 1.5f)) * (baseSpeed() * q.vK - q.v);
+            if (!q.siren) q.v += (1.f - std::exp(-dtB / 1.5f)) * (baseSpeed() * q.vK - q.v);
             q.mv.vx = q.dir * q.v;
             q.mv.x += q.mv.vx * dtB;
             if (q.mv.x * q.dir > q.end) { q.on = false; continue; }
@@ -311,8 +399,21 @@ struct Traffic : Engine {
             // fade in from the far end, out at the other
             float edge = clampf((q.end - std::fabs(q.mv.x)) / (0.25f * q.end), 0.f, 1.f);
             float fade = edge * std::min(1.f, q.age / 0.3f);
-            q.mv.update(ctx, 6.f, 2500.f, fade, 0.5f);
+            // the siren carries far: the vehicle is placed by its level, the
+            // car's own sound scaled back to what it would be
+            static const float sirenRef = 60.f;
+            float carK = q.siren ? std::pow(6.f / sirenRef, 0.85f) : 1.f;
+            q.mv.update(ctx, q.siren ? sirenRef : 6.f, q.siren ? 250.f : 2500.f, fade, 0.5f);
             if (q.mv.crossed) bus.event[q.mv.crossAt] = 1;
+            if (q.siren) {
+                // the echo outweighs the direct sound when far: it falls off
+                // more slowly, and darkens with the distance too
+                float d = q.mv.dist;
+                q.sendG = fade * std::min(1.f, std::pow(sirenRef / std::max(d, 1.f), 0.35f)) * 0.5f;
+                float sc = std::max(350.f, 7000.f * std::exp(-d / 250.f));
+                q.sendLp.setFreq(sr, sc); q.sendLp2.setFreq(sr, sc);
+                anySiren = true;
+            }
 
             for (int n = 0; n < kBlock; n++) {
                 float white = rng.bi();
@@ -322,8 +423,31 @@ struct Traffic : Engine {
                 float ty = (q.tyreBand.bp(pk) * 1.4f + q.rumble.lp(pk) * 0.8f) * q.tyreG;
                 float wt = 0.f;
                 if (q.wetG > 1e-4f) wt = (q.wetHi.hp(white) * 0.35f + q.wetSwish.bp(pk) * 0.8f) * q.wetG;
-                q.mv.put(eng + ty + wt, bus, n);
+                float sig = (eng + ty + wt) * carK;
+                if (q.siren) {
+                    q.sNoteT += 1.f / sr;
+                    if (q.sNoteT >= 0.6f) { q.sNoteT -= 0.6f; q.sNote ^= 1; }
+                    float target = q.sNote ? 580.f : 435.f;
+                    q.sF += (target - q.sF) * 0.004f;  // a few ms of glide
+                    q.sPh += q.sF * pitch / sr; q.sPh -= (float)(int)q.sPh;
+                    float sq = std::tanh(4.f * std::sin(kTwoPi * q.sPh));
+                    float sn = (0.35f * sq + q.sHorn.bp(sq) * 0.8f) * 0.33f;
+                    sig += sn;
+                    send[n] += q.sendLp2.lp(q.sendLp.lp(sn)) * q.sendG;
+                }
+                q.mv.put(sig, bus, n);
             }
+        }
+        // the street echo, while a siren is about and until it rings out
+        if (anySiren || echoLive) {
+            float e = 0.f;
+            for (int n = 0; n < kBlock; n++) {
+                float l, r;
+                echo.step(send[n], l, r);
+                bus.l[n] += l; bus.r[n] += r;
+                e += std::fabs(l) + std::fabs(r);
+            }
+            echoLive = anySiren || e > 1e-6f;
         }
 
         // the further traffic
