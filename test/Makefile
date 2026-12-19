@@ -91,6 +91,7 @@ farrago_probe: farrago_probe.cpp $(wildcard ../src/farrago/*.hpp)
 # Drives the headers alone; `measure` exits nonzero on a failed check.
 locus_probe: locus_probe.cpp $(wildcard ../src/locus/*.hpp)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
 # One circle's laps (each SPIRAL times the last, the converging one ending at
 # the sum of its laps, TAPE's speed), FADE per first-lap length, the #22
 # click measure over every lap mode, HOLD's loop, RATE and REACH, a fuzz, and
