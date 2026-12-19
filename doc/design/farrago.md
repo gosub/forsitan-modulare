@@ -1,0 +1,312 @@
+# farrago - design doc
+
+Status: design v0.1, 2026-12-19. Nothing built yet. Written from the user's
+idea of the same day: the processes set aside in `ideas.md` because each was
+"a mode, not a module" become the engines of one strange multi-effect.
+
+*Farrago* is Latin for mixed fodder, a mash of grains for cattle; Juvenal
+calls his own book of satires "nostri farrago libelli". A hodgepodge, which
+is what this module is on purpose.
+
+## Goals and decisions
+
+### Goals
+
+- One stereo effect with many selectable engines and a fixed set of knobs
+  whose meaning follows the engine, as in draen and locus.
+- Collect the processes from the Erbe sweep (SoundHack), the CDP sweep
+  (CDP8) and the sccode sweep that are worth hearing but not worth a panel
+  of their own.
+- Strange first. Every engine should do something a reverb, delay, chorus,
+  filter or distortion in the library does not.
+
+### Decisions taken
+
+- **Spectral engines are in from the first version.** They are the most
+  interesting of the candidates, so the shared spectral core (S0 in
+  `ideas.md`) is built as part of this module, starting from medulla's
+  `fft.hpp` and its overlap-add.
+- **One audio input pair, no second source.** Only three candidates needed a
+  B input (wavecycle interaction, spectral mutation, cross-convolution).
+  They go to a separate module, commixtio, recorded in `ideas.md`.
+- **Strange, not crooked, for now.** Familiar effects made odd (combs that
+  never settle, a barber-pole frequency shifter, a slew distortion) are kept
+  as a later bank; the engine interface must leave room for them. See
+  "Later: the crooked bank".
+- **No abstract engines.** The abstract originals left in `ideas.md`
+  (ordo, plica, the Satan Maximizer, the dissonator) are not part of this
+  module.
+- **Licences.** CDP8 is LGPL-2.1-or-later and SoundHack's C sources are MIT
+  (its Pd externals BSD-3), so their code may be ported into the plugin
+  (GPL-3.0-or-later). The ideas taken from femifleming's sürialeuis and
+  cirrostratus are taken as ideas only: most of that work is AGPL-3.0, and
+  nothing there is ported. Where a licence does not allow porting, the
+  process is written anew from its description.
+
+### Non-goals
+
+- Two-input processes (see commixtio in `ideas.md`).
+- Standard effects: reverb, delay, chorus, phaser, EQ. perge already is the
+  plugin's multi-effect of familiar processes.
+- Multichannel output beyond stereo.
+
+## The module's interface
+
+### Controls and I/O
+
+Laid out like locus, plus audio inputs and a HOLD.
+
+| control | role |
+|---|---|
+| ENGINE | the engine, stepped; the name shows on the display |
+| VARIANT | small knob under ENGINE, stepped, its range per engine; also in the menu |
+| MIX | dry to wet, equal power; the dry path is delayed by the engine's latency |
+| P1 to P4 | four engine knobs, names drawn in code and following the engine |
+| CV + attenuverter | one pair per knob: MIX, P1 to P4 |
+| HOLD | button and gate jack; what it does depends on the engine (freeze, learn, capture, reset) |
+| IN L, IN R | R normalled to L |
+| OUT L, OUT R | |
+
+- **Pitch knobs.** Where a knob is a pitch (Hover's frequency, Bubbler's and
+  Tune's root), its CV is 1 V/oct with the attenuverter at full.
+- **Engine change** fades the wet path out over 10 ms, swaps, and fades the
+  new engine in, as draen does; the dry path is untouched.
+- **Width.** 16HP like locus if the two input jacks and HOLD fit, 18HP if
+  not; decided at layout, through `panel_audit.py`.
+
+### Context menu
+
+- Variant (same as the knob).
+- FFT size for the spectral engines: 1024, 2048 (default), 4096.
+- HOLD input behaviour: Trigger or Gate, per the plugin's convention; each
+  engine has its natural default.
+
+### Persistence
+
+Engine, variant, FFT size, and anything an engine has learned that should
+survive a reload (Imprint's two curves). Live buffers are not saved.
+
+## DSP architecture
+
+- **Engine interface** as in locus: name, variant count and names, the four
+  knob names, `reset`, `control` once per 32-sample block, `process` per
+  sample (time engines) or per frame (spectral engines), `latency()`.
+- **Time-domain engines** run per sample on the stereo pair.
+- **Spectral engines** share one STFT: Hann analysis, hop N/4, overlap-add
+  resynthesis, latency N samples (about 43 ms at 2048 and 48 kHz). The
+  engine sees magnitude and phase per bin, plus the instantaneous frequency
+  where it asks for it (the phase-difference estimate of medulla's `pv.hpp`).
+  Decisions about bins (which to keep, sustain, move) are taken on the mid
+  and applied to both channels, so the stereo image holds.
+- **Dry alignment.** MIX reads the dry signal through a delay equal to the
+  current engine's latency, so mixing never combs. Changing FFT size
+  changes the latency; the change happens under the engine-change fade.
+- **No allocation on the audio thread.** Every buffer is sized for N = 4096
+  and the longest time buffer (20 s for Deja vu's memory) at construction.
+
+## Engine catalogue
+
+Nineteen engines in three families. The knobs listed are a first sketch, to
+be settled per engine when it is built. Sources point at `ideas.md` entries
+(C = CDP sweep, E = Erbe sweep, SC = sccode sweep) and at the programs those
+entries cite.
+
+### Wavecycle (time domain, zero latency)
+
+A wavecycle here is the stretch between two upward zero crossings, CDP's
+"pseudo-wavecycle". These engines cut the signal at those points and treat
+the pieces as units. Zero latency is not quite true: a cycle has to be
+finished before it can be repeated, reversed or replaced, so the latency is
+one group of cycles, bounded at 50 ms.
+
+1. **Wavesets** (SC1; CDP `distort repeat`, `omit`, `reverse`, `shuffle`).
+   Variants: repeat, omit, reverse, shuffle. Knobs: GROUP (cycles per unit),
+   AMOUNT (repeats, or share omitted), CHANCE, MIN LENGTH.
+2. **Reform** (CDP `distort reform`, `quirk`, `distshift`, `pitch`). Each
+   cycle rebuilt: replaced by one of eight shapes of the same length and
+   peak, samples raised to a power, alternate half-cycles swapped, or each
+   cycle transposed at random. Knobs: SHAPE or POWER, GROUP, RANDOM, TILT.
+3. **Fractal** (CDP `distort fractal`, `harmonic`, `telescope`, `average`,
+   `replace`). Cycles folded into themselves: miniature copies superimposed,
+   harmonics of the cycle added, a group squeezed into one cycle, averaged,
+   or replaced by its strongest member. Knobs: GROUP, DEPTH, LEVEL, CHANCE.
+4. **Splinter** (C5; CDP `bounce`, `shrink`, `splinter`). HOLD captures a
+   segment, which repeats accelerating, decaying and shortening on every
+   pass, like a dropped ball; the splinter variant works on a wavecycle
+   group, so the repeats shrink into rising pitch. Knobs: COUNT, START GAP,
+   SHORTEN, END LEVEL.
+5. **Hover** (C6; CDP `hover2`). Over a live buffer, read forward and back
+   from a zero crossing near LOCATION, then the same read inverted: every
+   read is a symmetric, zero-centred cycle, so any input becomes a pitched
+   oscillator with its own timbre. HOLD freezes the buffer. Knobs: FREQ
+   (V/oct), LOCATION, FREQ RANDOM, LOCATION RANDOM.
+
+### Time domain, other
+
+6. **Header** (E5, perperam; SoundHack's codecs in `SoundFile/`). The wrong
+   header: encode in one format and decode as another. Variants are the
+   pairings: mu-law as A-law, A-law as mu-law, IMA ADPCM as mu-law, 16-bit
+   byte-swapped, signed as unsigned, 8-bit as 4-bit ADPCM. Knobs: RATE (the
+   sample rate the codec runs at, with a zero-order hold), BLEND between
+   correct and wrong decode, ERROR (a bit flipped now and then in the
+   stream), TONE.
+7. **Bubbler** (E4; `+bubbler~.c`). Eight grains read from a delay line,
+   each at the pitch of a random note of a chord, a random octave and a
+   chance of reversal, written back into the delay through a resonant
+   lowpass and an atan clip, so the transpositions stack on every pass.
+   Variants are chord sets (major, minor, fifths, cluster, harmonic series),
+   12-TET or just. Knobs: ROOT (V/oct), FEEDBACK, DENSITY, SPREAD (octaves
+   and reversal). HOLD freezes the delay.
+8. **Plane** (idea from roosvenster). L and R are the x and y of a point,
+   as on a scope in XY mode, and the engine does geometry to that point:
+   rotation (at a rate), mirroring across a turning axis, folding back into
+   a circle or a square, snapping to a polygon's edges. On a mono input it
+   first makes a y from a quarter-period-shifted copy (Hilbert pair), so the
+   point draws a circle. Knobs: ANGLE or RATE, SIDES, FOLD, RADIUS.
+9. **Self FM** (idea from zelfgesprek). The signal reads itself out of a
+   short delay at a position it sets itself: the delay time is the input's
+   own (smoothed) value. From a light shimmer to the sound tearing itself
+   apart. Knobs: DEPTH, BASE TIME, SMOOTH, FEEDBACK.
+10. **Loop hunter** (idea from lusjager). Autocorrelation over the last few
+    seconds finds the stretch the sound most nearly repeats, and loops it,
+    cut at matched zero crossings; it goes on hunting and jumps to a better
+    loop when one turns up. HOLD keeps the current loop. Knobs: SEARCH (how
+    far back), MIN and MAX LENGTH, RESTLESS (how readily it changes loop).
+
+### Spectral (STFT, latency N)
+
+11. **Accumulate** (C1; CDP `focus accu`, `superaccu`). Each band is held
+    until louder data arrives in the same band: the spectrum fills with the
+    sound's peaks and renews only where the input pushes harder. Variants:
+    free, snap to 12-TET, snap to a chord of ROOT. Knobs: DECAY, GLIDE
+    (+/- octaves per second, Shepard-like endless tails), ROOT (V/oct),
+    THRESHOLD. HOLD clears.
+12. **Arpeggiate** (C2; CDP `hilite arpeg`, `glisten`, `pluck`). A narrow
+    band sweeps the spectrum with a waveform at a rate and plays the
+    partials it touches, which sustain for a while. Variants: the eight arpeg
+    modes, and glisten (bins split into N random sets, one set per step).
+    Knobs: RATE, WIDTH, SUSTAIN, RANGE. HOLD restarts the sweep (with Trigger
+    behaviour, a clock).
+13. **Deja vu** (C4; CDP `selfsim`). Each frame is replaced by the most
+    similar louder frame from the last MEMORY seconds: the sound dissolves
+    into its own strongest moments. Knobs: MEMORY (to 20 s), SIMILARITY,
+    REUSE (how many frames one loud frame may take over), LOUDNESS. HOLD
+    stops the memory from taking new frames.
+14. **Imprint** (E2; `+morphfilter~.c`, with spectralgate's learn as a
+    variant). HOLD learns the input's average spectrum into curve A if MORPH
+    is below half, into B otherwise; the sound is filtered by a morph of the
+    two. Variants: filter, gate against the learned floor. Knobs: MORPH,
+    DEPTH (bipolar: below zero removes what was learned), TILT, SMOOTH.
+15. **Fold** (C13; CDP `specfold`, `strange invert`, `focus exag`). Bins
+    moved, not reshaped: a band of the spectrum folded back on itself,
+    turned upside down, randomised, or its peaks and troughs exaggerated.
+    Knobs: LOW, HIGH (the band affected), AMOUNT, RANDOM.
+16. **Sieve** (C13; CDP `blur scatter`, `blur suppress`, `hilite trace`).
+    Keep or drop the N loudest partials, or N random blocks renewed at a
+    rate. Knobs: COUNT, RATE, BLOCK SIZE, KEEP or DROP.
+17. **Blur** (C10; CDP `blur drunk`, `blur weave`, `caltrain`). Time blurs
+    among the recent analysis windows: a drunken walk, a repeating weave
+    pattern, or only above a split frequency so the bass stays sharp. Knobs:
+    RANGE (windows), STEP, SPLIT, PATTERN. HOLD freezes the window pool.
+18. **Waver** (C8; CDP `strange waver`; and spectral warping, an idea from
+    cirrostratus's MIRROR). The spectrum swings between its harmonic state
+    and a stretched, inharmonic one, at a rate above a floor; the warp
+    variant bends the frequency axis by a curve instead. Knobs: STRETCH,
+    RATE, FLOOR, SHAPE.
+19. **Ringing** (C11; CDP `speculate`). Spectral channels permuted step by
+    step by change-ringing methods (Plain Bob first, Grandsire after), a
+    step per clock or per RATE. Knobs: RATE, CHANNELS (how many bands are
+    bells), BAND WIDTH, BLEND. HOLD as a clock.
+
+Tune (C9; CDP `tunevary`, `spectune`) was considered: without a poly V/OCT
+input it is a fixed-chord spectral tuner, which Accumulate's snap variants
+already cover. Reconsider if a poly input is added.
+
+### Later: the crooked bank
+
+Familiar effects made strange, kept out of the first version but planned
+for: the engine interface must take them without change.
+
+- **Barber pole**: a frequency shifter in a feedback loop, rising or
+  falling without end (idea from cirrostratus).
+- **Unsettled combs**: four feedback combs whose tuning keeps drifting and
+  never settles (idea from kammen).
+- **Inertia**: a distortion by slew, not by clipping (idea from traagheid).
+- **Snap**: the timbre jumps to a new random setting at every attack (ideas
+  from inzet and omslag).
+- **Packets** (C7; CDP `phasor`): copies offset in time, each sliding in
+  pitch inside every packet.
+- **Pitch delay** (SoundHack `+pitchdelay`), Chebyshev and decimation:
+  ordinary on their own, worth it only crossed with something.
+
+## Phases
+
+0. Skeleton: module, panel, engine interface, the dry delay and engine
+   fade, Wavesets and Header (the two cheapest), `test/farrago_probe` and
+   `test/smoke_farrago`.
+1. The spectral core, with Fold and Accumulate on it; FFT size menu.
+2. The other wavecycle engines: Reform, Fractal, Splinter, Hover.
+3. The other spectral engines: Arpeggiate, Deja vu, Imprint, Sieve, Blur,
+   Waver, Ringing.
+4. Bubbler, Plane, Self FM, Loop hunter.
+5. Manual (in Simplified Technical English, see below), audition, panel
+   art.
+
+## The manual: an experiment in Simplified Technical English
+
+`doc/farrago.md` is written to ASD-STE100, Simplified Technical English, as
+an experiment: no other manual in the plugin follows it. The main rules:
+
+- Words from the STE dictionary, each in its approved sense only; technical
+  names (engine and knob names, units) are allowed as such.
+- Procedures (setting up an engine, patching HOLD) in the imperative, one
+  instruction per sentence, at most 20 words.
+- Descriptions at most 25 words a sentence, one topic a paragraph, at most
+  six sentences a paragraph.
+- Active voice, simple tenses, no `-ing` forms used as nouns or adjectives,
+  articles kept, no phrasal verbs.
+- Notes and warnings as such, before the step they apply to.
+
+The audition (`test/audition/farrago.md`) keeps the plugin's own style.
+After the manual is written, record what the rules cost and gave, to decide
+whether other manuals should follow.
+
+## Tests
+
+`test/farrago_probe measure`, for every engine and variant:
+
+- MIX at zero returns the input exactly (the dry delay matches the latency
+  the engine reports).
+- No NaN, no infinity, no output over 12 V on a sine, noise, impulses,
+  silence and a full-scale square, with all knobs at both ends.
+- The spectral core alone (an engine that changes nothing) reconstructs the
+  input within -80 dB, at all three FFT sizes.
+- Deterministic per seed.
+- CPU per engine at 48 kHz, stereo, reported against a budget of 3% of one
+  core.
+
+`smoke_farrago` covers the module: engine sweeps under CV, menu changes,
+HOLD both behaviours, save and reload with Imprint's curves.
+
+## Open questions
+
+- Wavecycle engines in stereo: zero crossings per channel (the image drifts)
+  or taken from the mid (the cuts line up, but a side-heavy input is cut in
+  odd places). Try both on the first engine.
+- Whether one gate jack is enough. Splinter wants a trigger, Imprint a gate
+  that also chooses a slot, Ringing a clock. A second jack (CLOCK) would
+  serve Arpeggiate and Ringing; decide after phase 3.
+- The order of the ENGINE knob: by family as above, or with the spectral
+  engines grouped by how violent they are.
+
+## References
+
+- Composers Desktop Project, release 8 sources:
+  https://github.com/ComposersDesktop/CDP8 (LGPL-2.1-or-later).
+- Tom Erbe, SoundHack sources and sh-pdexterns: https://github.com/tomerbe
+  (MIT, BSD-3).
+- Trevor Wishart, *Audible Design* (1994), for the wavecycle processes.
+- femifleming, sürialeuis and cirrostratus: https://github.com/femifleming
+  (ideas only, not code).
+- `ideas.md`: the Erbe sweep (E), the CDP sweep (C), the sccode sweep (SC1),
+  and S0, the spectral core.
