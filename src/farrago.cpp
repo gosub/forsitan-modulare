@@ -342,17 +342,18 @@ struct FarragoWidget : ModuleWidget {
         setPanel(createPanel(asset::plugin(pluginInstance, "res/farrago.svg")));
 
         // Drawn in code, so the panel audit cannot see them: the display
-        // takes x 23..76, y 11..24 mm; the six knob names sit in strips
+        // takes x 24.5..76.5, y 12.85..25.85 mm, centred on ENGINE and
+        // its label; the six knob names sit in strips
         // 3.6 mm tall centred 10.7 mm below each knob's centre. VARIANT
         // (k 5) takes the first slot, under ENGINE; MIX and P1-P4 the
         // other five.
         FarragoDisplay* display = new FarragoDisplay;
         display->module = module;
-        display->box.pos = mm2px(Vec(23.f, 11.f));
-        display->box.size = mm2px(Vec(53.f, 13.f));
+        display->box.pos = mm2px(Vec(24.5f, 12.85f));
+        display->box.size = mm2px(Vec(52.f, 13.f));
         addChild(display);
         static const float kx[3] = {16.5f, 40.64f, 64.78f};
-        static const float ky[2] = {44.f, 79.f};
+        static const float ky[2] = {42.f, 77.f};
         for (int k = 0; k < 6; k++) {
             int slot = (k + 1) % 6;
             FarragoLabel* l = new FarragoLabel;
@@ -395,46 +396,46 @@ struct FarragoWidget : ModuleWidget {
 // @elem OUT_R_OUTPUT PJ301MPort 4.01 output "" 0.0
 // @elem L_LIGHT SmallLight 1.0 light "" 0.0
 // @elem R_LIGHT SmallLight 1.0 light "" 0.0
-// @elem LABEL_ENGINE label 0.0 label "engine" 0.0 16.50 28.50
-// @elem LABEL_INL label 0.0 label "in L" 0.0 7.50 116.50
-// @elem LABEL_INR label 0.0 label "in R" 0.0 18.50 116.50
-// @elem LABEL_HOLD label 0.0 label "hold" 0.0 35.25 116.50
-// @elem BOX_L panel_box 7.0 box "" 0.0 54.50 111.00
-// @elem BOX_R panel_box 7.0 box "" 0.0 70.00 111.00
-// @elem LABEL_L label 0.0 label "L" 0.0 54.50 116.50
-// @elem LABEL_R label 0.0 label "R" 0.0 70.00 116.50
+// @elem LABEL_ENGINE label 0.0 label "engine" 0.0 16.50 26.00
+// @elem LABEL_INL label 0.0 label "in L" 0.0 7.50 114.50
+// @elem LABEL_INR label 0.0 label "in R" 0.0 18.50 114.50
+// @elem LABEL_HOLD label 0.0 label "hold" 0.0 35.25 114.50
+// @elem BOX_L panel_box 7.0 box "" 0.0 54.50 109.00
+// @elem BOX_R panel_box 7.0 box "" 0.0 70.00 109.00
+// @elem LABEL_L label 0.0 label "L" 0.0 54.50 114.50
+// @elem LABEL_R label 0.0 label "R" 0.0 70.00 114.50
 // @elem LOGO forsitan_logo 0.0 logo "" 0.0 40.64 122.50
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(73.66f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(73.66f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 18.00f)), module, Farrago::ENGINE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 44.00f)), module, Farrago::VARIANT_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 44.00f)), module, Farrago::MIX_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 44.00f)), module, Farrago::P1_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(16.50f, 79.00f)), module, Farrago::P2_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 79.00f)), module, Farrago::P3_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 79.00f)), module, Farrago::P4_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 62.00f)), module, Farrago::VARIANT_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 62.00f)), module, Farrago::MIX_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 62.00f)), module, Farrago::P1_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 97.00f)), module, Farrago::P2_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 97.00f)), module, Farrago::P3_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 97.00f)), module, Farrago::P4_ATT_PARAM));
-        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(40.00f, 109.00f)), module, Farrago::HOLD_PARAM, Farrago::HOLD_LIGHT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 62.00f)), module, Farrago::VARIANT_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 62.00f)), module, Farrago::MIX_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 62.00f)), module, Farrago::P1_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 97.00f)), module, Farrago::P2_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 97.00f)), module, Farrago::P3_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 97.00f)), module, Farrago::P4_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(30.50f, 109.00f)), module, Farrago::HOLD_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(7.50f, 109.00f)), module, Farrago::IN_L_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(18.50f, 109.00f)), module, Farrago::IN_R_INPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(54.50f, 109.00f)), module, Farrago::OUT_L_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(70.00f, 109.00f)), module, Farrago::OUT_R_OUTPUT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(59.50f, 106.00f)), module, Farrago::L_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(75.00f, 106.00f)), module, Farrago::R_LIGHT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 17.50f)), module, Farrago::ENGINE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 42.00f)), module, Farrago::VARIANT_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 42.00f)), module, Farrago::MIX_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 42.00f)), module, Farrago::P1_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(16.50f, 77.00f)), module, Farrago::P2_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 77.00f)), module, Farrago::P3_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 77.00f)), module, Farrago::P4_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 60.00f)), module, Farrago::VARIANT_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 60.00f)), module, Farrago::MIX_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 60.00f)), module, Farrago::P1_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 95.00f)), module, Farrago::P2_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 95.00f)), module, Farrago::P3_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 95.00f)), module, Farrago::P4_ATT_PARAM));
+        addParam(createLightParamCentered<VCVLightBezel<YellowLight>>(mm2px(Vec(40.00f, 107.00f)), module, Farrago::HOLD_PARAM, Farrago::HOLD_LIGHT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 60.00f)), module, Farrago::VARIANT_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 60.00f)), module, Farrago::MIX_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 60.00f)), module, Farrago::P1_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 95.00f)), module, Farrago::P2_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 95.00f)), module, Farrago::P3_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 95.00f)), module, Farrago::P4_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(30.50f, 107.00f)), module, Farrago::HOLD_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(7.50f, 107.00f)), module, Farrago::IN_L_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(18.50f, 107.00f)), module, Farrago::IN_R_INPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(54.50f, 107.00f)), module, Farrago::OUT_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(70.00f, 107.00f)), module, Farrago::OUT_R_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(59.50f, 104.00f)), module, Farrago::L_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(75.00f, 104.00f)), module, Farrago::R_LIGHT));
         // @layout:end
 
         // the layout places a stock knob; VARIANT's own takes its place
