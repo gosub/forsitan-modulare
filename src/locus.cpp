@@ -338,17 +338,18 @@ struct LocusWidget : ModuleWidget {
         setPanel(createPanel(asset::plugin(pluginInstance, "res/locus.svg")));
 
         // Drawn in code, so the panel audit cannot see them: the display
-        // takes x 23..76, y 11..24 mm; the six knob names sit in strips
+        // takes x 24.5..76.5, y 12.85..25.85 mm, centred on ENGINE and
+        // its label; the six knob names sit in strips
         // 3.6 mm tall centred 10.7 mm below each knob's centre. VARIANT
         // (k 5) takes the first slot, under ENGINE; AMOUNT and P1-P4 the
         // other five.
         LocusDisplay* display = new LocusDisplay;
         display->module = module;
-        display->box.pos = mm2px(Vec(23.f, 11.f));
-        display->box.size = mm2px(Vec(53.f, 13.f));
+        display->box.pos = mm2px(Vec(24.5f, 12.85f));
+        display->box.size = mm2px(Vec(52.f, 13.f));
         addChild(display);
         static const float kx[3] = {16.5f, 40.64f, 64.78f};
-        static const float ky[2] = {44.f, 79.f};
+        static const float ky[2] = {42.f, 77.f};
         for (int k = 0; k < 6; k++) {
             int slot = (k + 1) % 6;
             KnobLabel* l = new KnobLabel;
@@ -390,45 +391,45 @@ struct LocusWidget : ModuleWidget {
 // @elem EVENT_LIGHT SmallLight 1.0 light "" 0.0
 // @elem L_LIGHT SmallLight 1.0 light "" 0.0
 // @elem R_LIGHT SmallLight 1.0 light "" 0.0
-// @elem LABEL_ENGINE label 0.0 label "engine" 0.0 16.50 28.50
-// @elem LABEL_LEVEL label 0.0 label "level" 0.0 14.00 117.50
-// @elem BOX_EVENT panel_box 7.0 box "" 0.0 33.00 111.00
-// @elem BOX_L panel_box 7.0 box "" 0.0 52.00 111.00
-// @elem BOX_R panel_box 7.0 box "" 0.0 67.50 111.00
-// @elem LABEL_EVENT label 0.0 label "event" 0.0 33.00 116.50
-// @elem LABEL_L label 0.0 label "L" 0.0 52.00 116.50
-// @elem LABEL_R label 0.0 label "R" 0.0 67.50 116.50
+// @elem LABEL_ENGINE label 0.0 label "engine" 0.0 16.50 26.00
+// @elem LABEL_LEVEL label 0.0 label "level" 0.0 14.00 115.50
+// @elem BOX_EVENT panel_box 7.0 box "" 0.0 33.00 109.00
+// @elem BOX_L panel_box 7.0 box "" 0.0 52.00 109.00
+// @elem BOX_R panel_box 7.0 box "" 0.0 67.50 109.00
+// @elem LABEL_EVENT label 0.0 label "event" 0.0 33.00 114.50
+// @elem LABEL_L label 0.0 label "L" 0.0 52.00 114.50
+// @elem LABEL_R label 0.0 label "R" 0.0 67.50 114.50
 // @elem LOGO forsitan_logo 0.0 logo "" 0.0 40.64 122.50
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(73.66f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(73.66f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 18.00f)), module, Locus::ENGINE_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 44.00f)), module, Locus::AMOUNT_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 44.00f)), module, Locus::P1_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(16.50f, 79.00f)), module, Locus::P2_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 79.00f)), module, Locus::P3_PARAM));
-        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 79.00f)), module, Locus::P4_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 44.00f)), module, Locus::VARIANT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 62.00f)), module, Locus::AMOUNT_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 62.00f)), module, Locus::P1_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 97.00f)), module, Locus::P2_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 97.00f)), module, Locus::P3_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 97.00f)), module, Locus::P4_ATT_PARAM));
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 62.00f)), module, Locus::VARIANT_ATT_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 62.00f)), module, Locus::AMOUNT_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 62.00f)), module, Locus::P1_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 97.00f)), module, Locus::P2_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 97.00f)), module, Locus::P3_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 97.00f)), module, Locus::P4_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 62.00f)), module, Locus::VARIANT_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(14.00f, 109.00f)), module, Locus::LEVEL_PARAM));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(33.00f, 109.00f)), module, Locus::EVENT_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(52.00f, 109.00f)), module, Locus::OUT_L_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(67.50f, 109.00f)), module, Locus::OUT_R_OUTPUT));
-        addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(38.00f, 106.00f)), module, Locus::EVENT_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(57.00f, 106.00f)), module, Locus::L_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(72.50f, 106.00f)), module, Locus::R_LIGHT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 17.50f)), module, Locus::ENGINE_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 42.00f)), module, Locus::AMOUNT_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 42.00f)), module, Locus::P1_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(16.50f, 77.00f)), module, Locus::P2_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(40.64f, 77.00f)), module, Locus::P3_PARAM));
+        addParam(createParamCentered<RoundBigBlackKnob>(mm2px(Vec(64.78f, 77.00f)), module, Locus::P4_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(16.50f, 42.00f)), module, Locus::VARIANT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 60.00f)), module, Locus::AMOUNT_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 60.00f)), module, Locus::P1_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 95.00f)), module, Locus::P2_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(35.64f, 95.00f)), module, Locus::P3_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.78f, 95.00f)), module, Locus::P4_ATT_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(11.50f, 60.00f)), module, Locus::VARIANT_ATT_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 60.00f)), module, Locus::AMOUNT_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 60.00f)), module, Locus::P1_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 95.00f)), module, Locus::P2_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(45.14f, 95.00f)), module, Locus::P3_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(69.28f, 95.00f)), module, Locus::P4_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(21.00f, 60.00f)), module, Locus::VARIANT_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(14.00f, 107.00f)), module, Locus::LEVEL_PARAM));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(33.00f, 107.00f)), module, Locus::EVENT_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(52.00f, 107.00f)), module, Locus::OUT_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(67.50f, 107.00f)), module, Locus::OUT_R_OUTPUT));
+        addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(38.00f, 104.00f)), module, Locus::EVENT_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(57.00f, 104.00f)), module, Locus::L_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(72.50f, 104.00f)), module, Locus::R_LIGHT));
         // @layout:end
 
         // the layout places a stock knob; VARIANT's own takes its place
