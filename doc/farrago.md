@@ -27,6 +27,58 @@ Status: in development. The twenty engines are in three groups:
 | IN L, IN R | The audio inputs. If you do not connect IN R, IN L goes to the two channels. |
 | OUT L, OUT R | The audio outputs. |
 
+## Procedures
+
+### Start an engine
+
+1. Connect a sound to IN L. For a stereo sound, also connect IN R.
+2. Connect OUT L and OUT R to your mixer or audio interface.
+3. Turn MIX to the maximum.
+4. Turn ENGINE until the display shows the engine.
+5. Turn VARIANT until the display shows the variant.
+6. Read the labels under P1 to P4, then turn these knobs.
+7. Turn MIX down until you get the balance of dry and wet that you want.
+
+Note: the labels and the function of P1 to P4 change when you change the
+engine or the variant. The knobs do not move.
+
+### Use HOLD
+
+Note: each engine uses HOLD in a different way. Refer to the engine.
+
+1. Push and hold the HOLD button. Hold is on while you push it.
+2. To keep hold on without the button, set **Hold input behaviour** to
+   **Trigger** in the context menu. Then each push changes hold.
+3. To control hold from a sequencer, connect a gate or a trigger to the
+   HOLD input.
+
+### Play the pitch of an engine
+
+Hover (FREQ), Bubbler (ROOT) and Accumulate (ROOT) have a pitch knob.
+
+1. Set the attenuator of the pitch knob to the maximum.
+2. Connect a 1 V/oct signal to the CV input of the pitch knob.
+3. Turn the pitch knob to tune the engine.
+
+### Teach a curve to Imprint
+
+1. Select Imprint.
+2. Turn P1 (morph) to the minimum. The engine now learns curve A.
+3. Push and hold HOLD while the sound that you want to learn plays.
+4. Release HOLD after some seconds.
+5. To learn curve B, turn P1 to the maximum and do steps 3 and 4 again.
+6. Turn P1 to move between curve A and curve B.
+
+Note: the patch keeps the two curves. Initialize clears them.
+
+### Control Waver from an envelope
+
+1. Select Waver, then the variant Waver CV or Warp CV.
+2. Turn P2 (swing) to the minimum.
+3. Connect an envelope or an LFO to the CV input of P2.
+4. Turn the attenuator of P2 to set the range of the movement.
+5. Turn P4 (smooth) to make the movement slower.
+
 ## Latency
 
 Some engines delay the signal. The module delays the dry signal by the same
@@ -569,6 +621,13 @@ position of the bell.
 HOLD: a push, or a rising edge at the input, puts the bells back into their
 first order and starts the changes again. Connect a clock to the HOLD input
 to keep the changes in time with the clock.
+
+## The panel
+
+The tree on the panel is figure 1045 of J. C. Loudon, *Arboretum et
+fruticetum britannicum* (London, 1844). The scan is on Wikimedia Commons,
+from the Internet Archive, with the mark "No restrictions".
+`tools/panels/trace_plate.py` traces it.
 
 ## Sources
 
