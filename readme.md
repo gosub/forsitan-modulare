@@ -58,6 +58,7 @@ A collection of VCV Rack modules.
 | [lusor](doc/lusor.md) | A generative pianist: it writes phrases for two hands in sixteen styles, from chorale to blues and from toccata to ambient drift, and plays them in eleven manners with timing, loudness and pedal as polyphonic pitch, gate and velocity for a piano or any other voice; you steer how it plays (density, energy, rubato, register, key), not which notes |
 | [farrago](doc/farrago.md) | A hodgepodge of strange effects behind one set of knobs: wavecycle surgery after Wishart and CDP (repeat, omit, reverse, shuffle, reshape, fold into itself, bounce, hover as an oscillator), the wrong header after SoundHack (a sound encoded in one format and read as another), grains stacking at chord notes, the stereo pair as a point turned and folded, a delay read where the signal says, a loop found by listening for repeats, copies sliding in pitch packet by packet, spectral processes after CDP and SoundHack (accumulation, folding, arpeggios, self-similarity, learned filters, sieves, blur, stretching, bands rung in changes like church bells); MIX keeps dry and wet aligned whatever the engine's latency |
 | [locus](doc/locus.md) | A field recording in a box: nineteen engines ported from Farnell's *Designing Sound* patches and seven scenes made of them, from rain on six surfaces, surf, wind, leaves, fire and thunder to birds, insects and frogs, traffic, trains, aircraft, footsteps, motors, machinery, fans and mains hum, every event placed in the stereo field |
+| [adest](doc/adest.md) | Eight sine voices modulating one another through one shared bus, each with a delay in its send, into eight crossfed delay lines that each level themselves: nothing to play, a self-made drone or churn, or a reverb for your own audio (Paradox port, after the Reaktor ensemble h e i s h e r e) |
 
 ## Tools
 
@@ -136,6 +137,7 @@ Being Italian, giving the modules English names felt off, but Italian names woul
 | **lusor** | a player, one who plays, at a game or on an instrument - it plays the piano, you say how |
 | **farrago** | mixed fodder, a mash of grains for cattle; Juvenal calls his book of satires "nostri farrago libelli" - a hodgepodge of processes |
 | **locus** | a place - as in *genius loci*, the spirit of a place; it makes the sound of one |
+| **adest** | he is here, he is present - the answer to the questions the ensemble asks in its three stages: *who is*, *it? he is*, *here?* |
 
 ## Author
 
