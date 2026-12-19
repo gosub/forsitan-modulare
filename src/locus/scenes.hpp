@@ -15,9 +15,6 @@
 // rain and thunder swell and pass over several minutes.
 //
 // Added here, as no engine has them:
-//   crossing   the acoustic signal of a pedestrian crossing: a short beep
-//              about once a second while the light is red, a fast run of
-//              them when it turns green
 //   siren      an emergency vehicle passing, the two-tone siren (two notes a
 //              fourth apart, each about 0.6 s), through the Doppler mover
 //              Traffic and Aircraft use, now and then
@@ -25,12 +22,12 @@
 //              a second, quickening a little and fading, from one tree, now
 //              and then
 // The scenes:
-//   Urban         street traffic, people walking on the pavement, sparrows,
-//                 a crossing, a siren now and then, a jet high over
+//   Urban         street traffic, people walking past on the pavement,
+//                 sparrows, a siren now and then, a jet high over
 //   Countryside   wind in the grass and in a tree some way off, cicadas, a
 //                 few crickets, a bee passing now and then, a blackbird
-//   Summer night  crickets near and far, a pond of frogs, a tawny owl, a
-//                 warm breeze, a car on a far road now and then
+//   Summer night  a campfire, crickets near and far, a pond of frogs, a
+//                 tawny owl, a warm breeze, a car on a far road now and then
 //   Storm         rain on leaves, gusting wind through the trees, thunder
 //   Rainy city    rain on the road, wet traffic, steps through puddles,
 //                 gutters dripping
@@ -45,6 +42,7 @@
 #include "surf.hpp"
 #include "wind.hpp"
 #include "foliage.hpp"
+#include "fire.hpp"
 #include "thunder.hpp"
 #include "birds.hpp"
 #include "insects.hpp"
@@ -71,13 +69,13 @@ struct Scenes : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[kScenes] = {0.78f, 1.4f, 1.1f, 0.6f, 1.3f, 0.47f, 1.6f};
+        static const float t[kScenes] = {1.05f, 1.4f, 0.96f, 0.6f, 1.3f, 0.47f, 1.6f};
         return t[variant];
     }
 
     enum Role { FORE, BED, EVENT, WIND };
-    enum Who { RAIN, WATER, SURF, WINDE, FOLIAGE, THUNDER, BIRDS, INSECTS, INSECTS2, BUZZ, FROGS, TRAFFIC, AIRCRAFT, FOOTSTEPS, kWho };
-    enum { kLayers = 6 };
+    enum Who { RAIN, WATER, SURF, WINDE, FOLIAGE, THUNDER, BIRDS, INSECTS, INSECTS2, BUZZ, FROGS, TRAFFIC, AIRCRAFT, FOOTSTEPS, FIRE, kWho };
+    enum { kLayers = 7 };
 
     struct LayerDef {
         int who;
@@ -110,6 +108,7 @@ struct Scenes : Engine {
         inst[BIRDS] = new Birds; inst[INSECTS] = new Insects; inst[INSECTS2] = new Insects;
         inst[BUZZ] = new Buzz; inst[FROGS] = new Frogs; inst[TRAFFIC] = new Traffic;
         inst[AIRCRAFT] = new Aircraft; inst[FOOTSTEPS] = new Footsteps;
+        inst[FIRE] = new Fire;
     }
     ~Scenes() override { for (int i = 0; i < kWho; i++) delete inst[i]; }
 
@@ -117,7 +116,7 @@ struct Scenes : Engine {
         #define L(...) LayerDef{__VA_ARGS__}
         static const LayerDef urban[] = {
             L(TRAFFIC, "Urban street", 0.45f, {0.5f, 0.5f, 0.f, 0.5f}, 0.8f, FORE, 0.6f),
-            L(FOOTSTEPS, "Dirt", 0.5f, {0.45f, 0.45f, 0.5f, 0.5f}, 0.5f, FORE, 0.6f),
+            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.7f, FORE, 0.6f),
             L(BIRDS, "House sparrow", 0.25f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.25f, BED, 0.f),
             L(AIRCRAFT, "Jet", 0.15f, {0.8f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.3f),
         };
@@ -130,6 +129,7 @@ struct Scenes : Engine {
             L(BIRDS, "Blackbird", 0.12f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, FORE, 0.2f),
         };
         static const LayerDef night[] = {
+            L(FIRE, "Wood", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.5f, FORE, 0.15f),
             L(INSECTS, "Field cricket", 0.55f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.55f, FORE, 0.5f),
             L(INSECTS2, "Tree cricket", 0.4f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f),
             L(FROGS, "Pond", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, FORE, 0.4f),
@@ -162,7 +162,7 @@ struct Scenes : Engine {
         };
         #undef L
         static const LayerDef* all[kScenes] = {urban, country, night, storm, raincity, seaside, forest};
-        static const int n[kScenes] = {4, 6, 6, 4, 4, 3, 4};
+        static const int n[kScenes] = {4, 6, 7, 4, 4, 3, 4};
         *out = all[scene];
         return n[scene];
     }
@@ -172,15 +172,6 @@ struct Scenes : Engine {
             if (!std::strcmp(e->variantName(v), name)) return v;
         return 0;
     }
-
-    // ---- the crossing ----------------------------------------------------
-    struct Crossing {
-        bool green = false;
-        float stateT = 0.f, stateLen = 30.f, beepT = 0.f;
-        float env = 0.f, ph = 0.f;
-        Svf tone;
-        Spot spot;
-    } cross;
 
     // ---- the siren -------------------------------------------------------
     struct Siren {
@@ -219,15 +210,6 @@ struct Scenes : Engine {
             L.drift.tau = rng.range(20.f, 40.f);
         }
         arc = rng.range(0.2f, 0.4f);
-        // crossing
-        cross.green = false;
-        cross.stateT = 0.f;
-        cross.stateLen = rng.range(10.f, 30.f);
-        cross.beepT = rng.uni();
-        cross.env = 0.f; cross.ph = 0.f;
-        cross.tone.reset(); cross.tone.set(sr, 1000.f, 4.f);
-        cross.spot.reset();
-        cross.spot.update(*ctx.space, rng.range(0.3f, 0.6f), 1.2f, true);
         // siren
         siren.on = false;
         siren.timer = rng.range(20.f, 90.f);
@@ -285,13 +267,6 @@ struct Scenes : Engine {
                 if (siren.mv.x * siren.dir > siren.end) siren.on = false;
                 siren.mv.update(ctx, 25.f, 600.f, g, 0.6f);
             }
-            // the crossing: red, then green
-            cross.stateT += dt;
-            if (cross.stateT >= cross.stateLen) {
-                cross.green = !cross.green;
-                cross.stateT = 0.f;
-                cross.stateLen = cross.green ? rng.range(12.f, 18.f) : rng.range(25.f, 40.f);
-            }
         }
         if (variant == FOREST && wood.left <= 0) {
             wood.timer -= dt;
@@ -338,17 +313,6 @@ struct Scenes : Engine {
             }
         }
         if (variant == URBAN) {
-            // the crossing: a beep a second on red, eight a second on green
-            float per = cross.green ? 0.125f : 1.f;
-            for (int n = 0; n < kBlock; n++) {
-                cross.beepT -= isr;
-                if (cross.beepT <= 0.f) { cross.beepT += per; cross.env = 1.f; }
-                cross.ph += 1000.f * isr; cross.ph -= (float)(int)cross.ph;
-                float sq = cross.ph < 0.5f ? 1.f : -1.f;
-                float y = cross.tone.bpNorm(sq) * cross.env * 0.05f;
-                cross.env *= cross.green ? 0.9985f : 0.9992f;
-                cross.spot.put(y, bus, n);
-            }
             if (siren.on) {
                 float pitch = siren.mv.pitch;
                 for (int n = 0; n < kBlock; n++) {

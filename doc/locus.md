@@ -586,15 +586,14 @@ Arcing is the sparks alone; Transformer the hum alone, at 50 Hz.
 
 A whole place in one instance, made of the other engines as layers, each a
 full engine of its own at its own variant and settings, mixed at the
-scene's levels. A few things no engine has are added where a scene needs
-them: the beeping of a pedestrian crossing, a siren going by and a
-woodpecker.
+scene's levels. Two things no engine has are added where a scene needs
+them: a siren going by and a woodpecker.
 
 | Scene | Layers |
 | --- | --- |
-| Urban | street traffic, people walking past, sparrows, a pedestrian crossing (a beep a second on red, a fast run on green), now and then a siren passing with its Doppler and a jet high over |
+| Urban | street traffic, people walking past on the pavement, sparrows, now and then a siren passing with its Doppler and a jet high over |
 | Countryside | wind in the grass and in the open, cicadas, a few crickets, a bee passing now and then, a blackbird |
-| Summer night | crickets near and tree crickets further off, a pond of frogs, a tawny owl, a warm breeze, a car on a far road now and then |
+| Summer night | a campfire, crickets near and tree crickets further off, a pond of frogs, a tawny owl, a warm breeze, a car on a far road now and then |
 | Storm | rain on leaves, gusting wind through the trees, thunder; the storm comes, passes overhead and goes, over minutes |
 | Rainy city | rain on the road, wet traffic, steps through puddles, gutters dripping |
 | Seaside | waves on sand, gulls, the wind off the sea |
@@ -604,7 +603,7 @@ The knobs move the layers by what they are to the place, not engine by
 engine:
 
 - **life**: how busy the place's main sounds are: the traffic and the
-  walkers, the cicadas, the rain.
+  walkers, the cicadas, the rain, the fire.
 - **bed**: the level of the background layers: the sparrows, the far
   crickets, the stream, the gutters.
 - **events**: how often the rare things come: the siren and the jet, the
@@ -614,7 +613,7 @@ engine:
   steady at zero; in Storm also how quickly the storm passes, from about
   ten minutes to two.
 
-A scene costs about the sum of its engines, around 3% of a core.
+A scene costs about the sum of its engines, 2 to 3% of a core.
 
 ## Placing
 
