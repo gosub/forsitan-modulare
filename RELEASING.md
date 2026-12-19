@@ -63,7 +63,21 @@ than a bad release.
    panel `res/<name>.svg`, the `plugin.json` entry with its `manualUrl`,
    `doc/<slug>.md`, and the readme row.
 
-6. **`plugin.json` metadata.** Every tag must be one Rack knows, and this is
+6. **Auditions passed.** Every module added or changed in this release has
+   its audition, `test/audition/<slug>.md`, gone through by a person, by ear
+   and eye, with every item ticked or answered. The harness cannot do this:
+   the audition holds exactly what it cannot measure. Only the person who
+   listened ticks a box. A module whose audition is still open does not go
+   in the release; leave it on its branch.
+
+7. **Manuals read.** A person reads `doc/<slug>.md` of every module added or
+   changed, from start to end, with the module open in Rack: every control
+   and jack the manual names is on the panel and does what it says, and
+   nothing on the panel is missing from the manual. Fix what does not match
+   before the tag; a manual is shipped with a link to the tag, so a wrong one
+   stays wrong for that version.
+
+8. **`plugin.json` metadata.** Every tag must be one Rack knows, and this is
    not a matter of taste: the library rejects a manifest with an unknown tag,
    and it does so *after* the tag is pushed. That has already cost one
    release ([#19](https://github.com/gosub/forsitan-modulare/issues/19),
@@ -85,13 +99,13 @@ than a bad release.
    does not wrap it, so keep them under ~100 characters and leave behaviour to
    the manual.
 
-7. **Regenerate anything derived**, if its source changed:
+9. **Regenerate anything derived**, if its source changed:
 
    ```
    python3 tools/patches/gen_patches.py      # patches/*.vcv
    ```
 
-8. **Update the images** if any panel changed. Both kinds are generated,
+10. **Update the images** if any panel changed. Both kinds are generated,
    never screenshotted by hand:
 
    ```
@@ -102,11 +116,11 @@ than a bad release.
    `gen_collection.py` drives the running Rack through limen, so the plugin
    installed for it must speak limen protocol 2.
 
-9. **Write the CHANGELOG entry.** Heading `## [<version>] - <YYYY-MM-DD>`,
+11. **Write the CHANGELOG entry.** Heading `## [<version>] - <YYYY-MM-DD>`,
    at the top, grouped `### Added` / `### Changed` / `### Fixed`. `git log`
    since the previous tag is the raw material.
 
-10. **Bump `"version"` in `plugin.json`,** then make everything agree:
+12. **Bump `"version"` in `plugin.json`,** then make everything agree:
 
    ```
    python3 tools/release/sync_version.py
@@ -117,7 +131,7 @@ than a bad release.
    a branch so that someone running an older build opens the manual their
    build actually matches. Never hand-edit them.
 
-11. **Verify, then commit.**
+13. **Verify, then commit.**
 
     ```
     python3 tools/release/sync_version.py --check
