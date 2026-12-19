@@ -90,7 +90,8 @@ struct Farrago : Module {
 
     Farrago() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-        configSwitch(ENGINE_PARAM, 0.f, 3.f, 0.f, "Engine", {"Wavesets", "Header", "Accumulate", "Fold"});
+        configSwitch(ENGINE_PARAM, 0.f, 5.f, 0.f, "Engine",
+                     {"Wavesets", "Reform", "Fractal", "Header", "Accumulate", "Fold"});
         configParam<VariantQuantity>(VARIANT_PARAM, 0.f, 1.f, 0.f, "Variant");
         configParam(MIX_PARAM, 0.f, 1.f, 1.f, "Mix", "%", 0.f, 100.f);
         configParam(P1_PARAM, 0.f, 1.f, 0.5f, "P1", "%", 0.f, 100.f);
