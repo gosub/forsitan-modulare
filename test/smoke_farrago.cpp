@@ -207,10 +207,12 @@ static void testJson() {
     Farrago* a = fresh(fr);
     a->linked = true;
     a->holdTrigger = true;
+    a->fftSize = 4096;
     json_t* saved = a->dataToJson();
     Farrago* b = fresh(fr);
     b->dataFromJson(saved);
-    report("farrago", "json_restores_menu", b->linked + 2 * b->holdTrigger, b->linked && b->holdTrigger);
+    report("farrago", "json_restores_menu", b->linked + 2 * b->holdTrigger + (b->fftSize == 4096 ? 4 : 0),
+           b->linked && b->holdTrigger && b->fftSize == 4096);
     json_decref(saved);
     delete a;
     delete b;

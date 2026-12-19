@@ -3,7 +3,7 @@
 //
 //   farrago_probe measure          every check below; exits nonzero on a failure
 //   farrago_probe cpu              CPU per engine and variant, 48 kHz stereo
-//   farrago_probe one <in.wav> <out.wav> <engine> <variant> <mix> <p1> <p2> <p3> <p4> [linked] [hold]
+//   farrago_probe one <in.wav> <out.wav> <engine> <variant> <mix> <p1> <p2> <p3> <p4> [linked] [hold] [fft]
 //                                  one setting over a file, to listen
 //
 // measure, for every engine and variant:
@@ -18,6 +18,12 @@
 //   - Wavesets Reverse at full keeps the level of a sine
 //   - Header's correct decode at full rate follows the input (SNR)
 //   - switching engines fades: no jump larger than the signal's own steps
+//   - the spectral core with nothing to do is the input, N + 32 samples
+//     late, at each FFT size; changing the size fades like an engine change
+//   - Fold Invert puts a sine where the band's mirror says
+//   - Accumulate holds a sine after it stops, HOLD clears it, Semitones
+//     snaps 450 Hz to 440 Hz, GLIDE at the top rises an octave in 0.25 s
+//   - every engine at its defaults stays within 6 dB of the input's level
 
 #include "../src/farrago/core.hpp"
 
@@ -67,10 +73,11 @@ struct Run {
     Core core;
     float knobs[5] = {0.5f, 0.5f, 0.5f, 0.5f, 1.f};
     bool hold = false;
-    Run(int engine, int variant, bool linked = false, uint64_t seed = 1) {
+    Run(int engine, int variant, bool linked = false, uint64_t seed = 1, int fft = 2048) {
         core.select(engine, variant);
         core.cur = core.want;
         core.ctx.linked = linked;
+        core.setFftSize(fft);
         core.setSampleRate(SR);
         core.reseed(seed);
     }
@@ -248,6 +255,185 @@ static void checkSwitch() {
     check("engine switch: largest step, V", worst < 1.0, worst);
 }
 
+// --- the spectral engines ---
+
+static const int kAccumulate = 2, kFold = 3;
+
+// The loudest frequency in x, scanned in 1 Hz steps by Goertzel.
+static double peakHz(const std::vector<float>& x, double lo, double hi) {
+    double best = 0.0, at = lo;
+    for (double f = lo; f <= hi; f += 1.0) {
+        double w = 2.0 * M_PI * f / SR, c = 2.0 * std::cos(w), s1 = 0.0, s2 = 0.0;
+        for (float v : x) {
+            double s0 = v + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        double p = s1 * s1 + s2 * s2 - c * s1 * s2;
+        if (p > best) { best = p; at = f; }
+    }
+    return at;
+}
+
+static double rms(const std::vector<float>& x) {
+    double s = 0.0;
+    for (float v : x) s += (double)v * v;
+    return x.empty() ? 0.0 : std::sqrt(s / x.size());
+}
+
+// Fold Invert at AMOUNT 0 and no scatter moves nothing: the input, delayed.
+static void checkSpectralIdentity(int fft) {
+    Run run(kFold, Fold::INVERT, false, 1, fft);
+    run.knobs[2] = 0.f;
+    run.knobs[3] = 0.f;
+    Source src(NOISE);
+    int d = run.core.totalLatency();
+    std::vector<float> inL, inR;
+    double worst = 0.0;
+    for (long i = 0; i < (long)(SR * 0.6f); i++) {
+        float l, r, ol, orr;
+        src.next(l, r);
+        inL.push_back(l);
+        inR.push_back(r);
+        run.tick(l, r, ol, orr);
+        if (i >= d + fft) {
+            worst = std::max(worst, (double)std::fabs(ol - inL[i - d]));
+            worst = std::max(worst, (double)std::fabs(orr - inR[i - d]));
+        }
+    }
+    char name[128];
+    snprintf(name, sizeof name, "spectral core, N %d, nothing to do: the input %d late, worst V", fft, d);
+    check(name, d == fft + kBlock && worst < 2e-3, worst);
+}
+
+// A sine at hz into both channels for `secs`, then `quiet` seconds of
+// silence; the left output from `from` seconds on is returned.
+static std::vector<float> runSine(Run& run, double hz, double secs, double quiet, double from, double press = -1.0) {
+    std::vector<float> out;
+    double ph = 0.0;
+    long n = (long)(SR * (secs + quiet));
+    for (long i = 0; i < n; i++) {
+        float x = i < SR * secs ? 5.f * (float)std::sin(ph) : 0.f;
+        ph += 2.0 * M_PI * hz / SR;
+        run.hold = press >= 0.0 && i >= SR * press && i < SR * press + 64;
+        float ol, orr;
+        run.tick(x, x, ol, orr);
+        if (i >= SR * from) out.push_back(ol);
+    }
+    return out;
+}
+
+static void checkFoldInvert() {
+    Run run(kFold, Fold::INVERT);
+    run.knobs[0] = 0.5f;   // low 200 Hz
+    run.knobs[1] = 0.515f; // high 3000 Hz
+    run.knobs[2] = 1.f;    // all the way
+    run.knobs[3] = 0.f;    // no scatter
+    std::vector<float> y = runSine(run, 1000.0, 1.0, 0.0, 0.5);
+    Fold& f = *(Fold*)run.core.engine();
+    double binHz = SR / 2048.0;
+    double a = std::lround(expmap(0.5f, 20.f, 2000.f) / binHz), b = std::lround(expmap(0.515f, 400.f, 20000.f) / binHz);
+    double want = (a + b) * binHz - 1000.0;
+    double got = peakHz(y, want - 200.0, want + 200.0);
+    (void)f;
+    char name[128];
+    snprintf(name, sizeof name, "Fold/Invert puts 1000 Hz at the mirror, %.0f Hz", want);
+    check(name, std::fabs(got - want) < 5.0, got);
+}
+
+static void checkAccumulate() {
+    {
+        Run run(kAccumulate, Accumulate::FREE);
+        run.knobs[0] = 1.f; // never decays
+        std::vector<float> in = runSine(run, 500.0, 1.0, 1.5, 1.8);
+        double held = rms(in);
+        check("Accumulate holds a 3.54 V RMS sine 0.8 s after it stops (V RMS)", held > 1.5, held);
+    }
+    {
+        Run run(kAccumulate, Accumulate::FREE);
+        run.knobs[0] = 1.f;
+        std::vector<float> in = runSine(run, 500.0, 1.0, 1.5, 2.0, 1.5);
+        double held = rms(in);
+        check("Accumulate: HOLD clears what is held (V RMS)", held < 1e-3, held);
+    }
+    {
+        Run run(kAccumulate, Accumulate::SEMITONES);
+        run.knobs[2] = 0.f; // C
+        std::vector<float> y = runSine(run, 450.0, 1.0, 0.0, 0.5);
+        double got = peakHz(y, 400.0, 500.0);
+        check("Accumulate/Semitones snaps 450 Hz to 440 Hz", std::fabs(got - 440.0) < 2.0, got);
+    }
+    {
+        Run run(kAccumulate, Accumulate::FREE);
+        run.knobs[0] = 1.f;
+        runSine(run, 300.0, 0.3, 0.0, 1.0);
+        run.knobs[1] = 1.f; // 4 octaves a second up, once the sine has stopped
+        std::vector<float> y = runSine(run, 300.0, 0.0, 1.0, 0.0);
+        // 0.25 s apart, from 0.2 s after the sine stops
+        long w = (long)(SR * 0.05f);
+        std::vector<float> a(y.begin() + (long)(SR * 0.2f), y.begin() + (long)(SR * 0.2f) + w);
+        std::vector<float> b(y.begin() + (long)(SR * 0.45f), y.begin() + (long)(SR * 0.45f) + w);
+        double fa = peakHz(a, 100.0, 8000.0), fb = peakHz(b, 100.0, 8000.0);
+        check("Accumulate GLIDE at the top: octaves risen in 0.25 s", std::fabs(std::log2(fb / fa) - 1.0) < 0.15,
+              std::log2(fb / fa));
+    }
+}
+
+// FFT size changes under a sine, with MIX half way: dry and wet both move.
+static void checkFftSwitch() {
+    Run run(kFold, Fold::INVERT);
+    run.knobs[2] = 0.f;
+    run.knobs[3] = 0.f;
+    run.knobs[4] = 0.5f;
+    Source src(SINE);
+    float prev = 0.f;
+    double worst = 0.0;
+    for (long i = 0; i < (long)(SR * 1.5f); i++) {
+        if (i == (long)(SR * 0.5f)) run.core.setFftSize(4096);
+        if (i == (long)(SR * 1.0f)) run.core.setFftSize(1024);
+        float l, r, ol, orr;
+        src.next(l, r);
+        run.tick(l, r, ol, orr);
+        if (i > SR * 0.2f) worst = std::max(worst, (double)std::fabs(ol - prev));
+        prev = ol;
+    }
+    check("FFT size change: largest step, V", worst < 1.0 && run.core.totalLatency() == 1024 + kBlock, worst);
+}
+
+// Every engine and variant at its defaults, on a chord with a pulse of
+// noise: the wet level against the input's, in dB.
+static void checkLevels() {
+    Core probe;
+    for (int e = 0; e < kEngineCount; e++) {
+        int nv = std::max(1, probe.engines[e]->variantCount());
+        for (int v = 0; v < nv; v++) {
+            Run run(e, v);
+            Rng rng;
+            rng.seed(3);
+            std::vector<float> in, out;
+            static const double hz[4] = {196.0, 247.0, 294.0, 392.0};
+            long n = (long)(SR * 2.f);
+            int d = run.core.totalLatency();
+            for (long i = 0; i < n; i++) {
+                double t = i / SR;
+                float x = 0.f;
+                for (int k = 0; k < 4; k++) x += 0.9f * (float)std::sin(2.0 * M_PI * hz[k] * t + k);
+                float env = (float)std::exp(-8.0 * std::fmod(t, 0.25));
+                x += 2.f * env * rng.bi();
+                float ol, orr;
+                run.tick(x, x, ol, orr);
+                if (i > SR * 0.5f) { in.push_back(x); }
+                if (i > SR * 0.5f + d) out.push_back(ol);
+            }
+            double db = 20.0 * std::log10(std::max(1e-9, rms(out)) / rms(in));
+            char name[128];
+            snprintf(name, sizeof name, "%s/%s level at the defaults, dB", run.core.engine()->name(),
+                     run.core.engine()->variantName(v));
+            check(name, std::fabs(db) < 6.0, db);
+        }
+    }
+}
+
 static int measure() {
     Core probe;
     for (int e = 0; e < kEngineCount; e++) {
@@ -265,6 +451,11 @@ static int measure() {
     checkWavesetsReverse();
     for (int v = 0; v < Header::VARIANTS; v++) checkHeaderRight(v);
     checkSwitch();
+    for (int fft = 1024; fft <= 4096; fft *= 2) checkSpectralIdentity(fft);
+    checkFftSwitch();
+    checkFoldInvert();
+    checkAccumulate();
+    checkLevels();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }
@@ -357,7 +548,7 @@ static void writeWav(const char* path, const std::vector<float>& l, const std::v
 
 static int one(int argc, char** argv) {
     if (argc < 11) {
-        fprintf(stderr, "one <in.wav> <out.wav> <engine> <variant> <mix> <p1> <p2> <p3> <p4> [linked] [hold]\n");
+        fprintf(stderr, "one <in.wav> <out.wav> <engine> <variant> <mix> <p1> <p2> <p3> <p4> [linked] [hold] [fft]\n");
         return 2;
     }
     std::vector<float> l, r;
@@ -367,6 +558,7 @@ static int one(int argc, char** argv) {
     core.select(atoi(argv[4]), atoi(argv[5]));
     core.cur = core.want;
     core.ctx.linked = argc > 11 && atoi(argv[11]);
+    if (argc > 13) core.setFftSize(atoi(argv[13]));
     core.setSampleRate((float)rate);
     core.reseed(1);
     float k[5] = {(float)atof(argv[7]), (float)atof(argv[8]), (float)atof(argv[9]), (float)atof(argv[10]),
