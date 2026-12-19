@@ -26,6 +26,10 @@ struct Core {
     // crossfades from the old engine's latency to the new one's
     float fade = 1.f, fadeStep = 0.f, shown = 1.f;
     bool fadingOut = false;
+    // blocks the fade-in waits after a switch: the new engine is silent
+    // for its latency, and a fade over before its sound arrives would let
+    // that sound in at once
+    int waitBlocks = 0;
     int lat = 0, latOld = 0;
     float latX = 1.f;
 
@@ -114,7 +118,10 @@ struct Core {
                 engines[cur]->reset(ctx);
                 lat = engines[cur]->latency();
                 latX = latOld == lat ? 1.f : 0.f;
+                waitBlocks = (lat + kBlock - 1) / kBlock;
             }
+        } else if (waitBlocks > 0) {
+            waitBlocks--;
         } else if (fade < 1.f) {
             fade = std::min(1.f, fade + fadeStep);
         }
