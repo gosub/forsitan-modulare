@@ -5,11 +5,10 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. Fifteen engines of nineteen are available, in three
-groups:
+Status: in development. The nineteen engines are in three groups:
 
 - Wavecycle: Wavesets, Reform, Fractal, Splinter, Hover.
-- Time: Header.
+- Time: Header, Bubbler, Plane, Self FM, Loop hunter.
 - Spectral: Accumulate, Arpeggiate, Deja vu, Imprint, Fold, Sieve, Blur,
   Waver, Ringing.
 
@@ -23,7 +22,7 @@ groups:
 | VARIANT | Selects the variant of the engine. The display shows the name of the variant. |
 | MIX | Sets the level of the dry signal and of the wet signal. At zero, the output is the dry signal. At the maximum, the output is the wet signal. |
 | P1 to P4 | The four engine knobs. The label under each knob shows its function for the engine and the variant. |
-| CV and attenuator | Each knob (VARIANT, MIX, P1 to P4) has a CV input and an attenuator. A voltage of 10 V with the attenuator at the maximum moves the knob through its full range. Exception: a knob that sets a pitch (FREQ in Hover, ROOT in Accumulate) moves one octave for each volt. |
+| CV and attenuator | Each knob (VARIANT, MIX, P1 to P4) has a CV input and an attenuator. A voltage of 10 V with the attenuator at the maximum moves the knob through its full range. Exception: a knob that sets a pitch (FREQ in Hover, ROOT in Bubbler and Accumulate) moves one octave for each volt. |
 | HOLD button and HOLD input | Hold. Each engine uses hold in a different way. Refer to the engine. |
 | IN L, IN R | The audio inputs. If you do not connect IN R, IN L goes to the two channels. |
 | OUT L, OUT R | The audio outputs. |
@@ -37,7 +36,8 @@ MIX. There is also a delay of 32 samples in all engines.
 | Engine | Delay |
 |---|---|
 | Wavesets, Reform, Fractal | 50 ms |
-| Splinter, Hover, Header | 32 samples |
+| Splinter, Hover, Header, Bubbler, Plane, Loop hunter | 32 samples |
+| Self FM | 10 ms |
 | All spectral engines | the FFT size in samples (refer to the context menu): 21 ms, 43 ms or 85 ms at 48 kHz |
 
 When you change the engine, the wet signal goes down to zero in 10 ms. Then
@@ -222,6 +222,105 @@ Silence at the input gives silence at the output.
 
 HOLD: the codec reads the last 512 values again and again while hold is on.
 This is the sound of a file that skips.
+
+### Bubbler (Time)
+
+The engine plays short grains from a delay line. Each grain has the pitch of
+a note of a chord. The engine writes the grains back into the delay line.
+Thus the notes stack up on each pass.
+
+| Knob | Function |
+|---|---|
+| P1 root | Moves all the notes, from one octave down to one octave up. At the center, there is no change. The CV is 1 V for each octave. |
+| P2 feedback | The level of the grains that go back into the delay line. At zero, there is no feedback. |
+| P3 density | The number of new grains each second, from 2 to 80. More grains are shorter. |
+| P4 spread | Moves some grains up or down by octaves, to a maximum of 2 octaves. It also plays some grains in reverse. |
+
+| Variant | The notes |
+|---|---|
+| Major | Root, major third, fifth. |
+| Minor | Root, minor third, fifth. |
+| Fifths | Root, fifth, ninth. |
+| Cluster | Root, minor second, major second, minor third. |
+| Harmonics | The harmonics 1 to 6, an octave down. |
+
+The intervals are in just intonation.
+
+HOLD: the engine stops writing to the delay line while hold is on. The
+grains continue to read the last second.
+
+### Plane (Time)
+
+The engine uses L and R as the x and y of a point, as an oscilloscope in XY
+mode does. Then it moves the point. If you connect only IN L, the engine
+makes y from x with a phase shift of 90 degrees. Thus a sine draws a
+circle.
+
+The engine does these steps in this order:
+
+1. SIDES moves the point out to a polygon. A circle becomes a polygon.
+2. FOLD makes the point larger, and folds it back into RADIUS.
+3. RATE turns the point around the center, or mirrors it across a line that
+   turns.
+
+| Knob | Function |
+|---|---|
+| P1 rate | The number of turns each second. At the center, there is no turn. Turn clockwise or counterclockwise to turn the point in one direction or the other, to a maximum of 1000 turns each second. |
+| P2 sides | The number of sides of the polygon, from 3 to 12. At the minimum, there is no polygon. |
+| P3 fold | The gain before the fold, from 1 to 8. |
+| P4 radius | The size of the area that the engine folds the point into, from 0.5 V to 10 V. |
+
+| Variant | What occurs |
+|---|---|
+| Rotate | The point turns. The fold uses the distance from the center. |
+| Mirror | The point mirrors across a line that turns. The fold uses the distance from the center. |
+| Rotate square | The point turns. The fold uses x and y separately. |
+| Mirror square | The point mirrors. The fold uses x and y separately. |
+
+OUT L gives x and OUT R gives y.
+
+Note: with only IN L connected, Rotate moves all frequencies up or down by
+the rate. This is a frequency shifter.
+
+HOLD: the point stops its turn while hold is on.
+
+### Self FM (Time)
+
+The engine reads the signal from a short delay line. The signal itself sets
+the position of the read. Thus the signal changes its own pitch, from a
+light shimmer to a strong distortion.
+
+| Knob | Function |
+|---|---|
+| P1 depth | How much the control signal moves the read, from 0 to 20 ms for each 5 V. At zero, there is no change. |
+| P2 bias | Moves the read, up to 10 ms earlier or later. At the center, there is no change. |
+| P3 smooth | A low-pass filter on the control signal, from 20 Hz to 20 kHz. |
+| P4 feedback | Sends the output back into the delay line. At the center, there is no feedback. Clockwise gives positive feedback, counterclockwise gives negative feedback. |
+
+| Variant | The control signal |
+|---|---|
+| Input | The input of the same channel. |
+| Output | The output of the same channel. The engine reads itself. |
+| Cross | The input of the other channel. |
+
+### Loop hunter (Time)
+
+The engine finds a part of the recent input that repeats, and plays it as a
+loop. It continues to search. When it finds a better loop, it changes to it
+at the end of the current pass.
+
+| Knob | Function |
+|---|---|
+| P1 search | The length of input that the engine compares, from 0.25 s to 2 s. |
+| P2 min length | The shortest loop, from 0.05 s to 1 s. |
+| P3 max length | The longest loop, from 0.2 s to 3 s. |
+| P4 restless | How easily the engine changes to a new loop. At zero, a new loop must be much better. At the maximum, the engine changes frequently. |
+
+Before the engine finds a loop, the output is the input. The engine cuts
+the loop where the signal crosses zero, and it crossfades the two ends of
+the loop. A search takes up to 0.75 s.
+
+HOLD: the engine keeps the current loop while hold is on.
 
 ### Accumulate (Spectral)
 
@@ -455,6 +554,8 @@ to keep the changes in time with the clock.
 - Hover: after `hover2` in CDP.
 - Header: after SoundHack by Tom Erbe. The codecs are written from ITU-T
   G.711 and the IMA ADPCM tables.
+- Bubbler: after `+bubbler~` by Tom Erbe.
+- Plane, Self FM, Loop hunter: new processes, from ideas only.
 - Accumulate: after `focus accu` and `superaccu` in CDP.
 - Fold: after `specfold`, `strange invert` and `focus exag` in CDP.
 - Arpeggiate: after `hilite arpeg` and `glisten` in CDP.

@@ -438,3 +438,27 @@ Ringing. Where it departs from the above:
   frame (loudness, 24 band shape); a frame taken is analysed again from
   the audio. Frames under -70 dB are neither stored nor replaced.
 - **CPU**: about 1% of a core for each spectral engine.
+
+Phase 4, 2026-12-19: Bubbler, Plane, Self FM, Loop hunter; nineteen
+engines. Where it departs from the above:
+
+- **Bubbler** has no 12-TET / just choice: the chords are just. ROOT is a
+  transposition of two octaves round the middle, at 1 V/oct. Grains last
+  4 / DENSITY (at most 0.3 s, and 0.4 s of reading at their rate), start
+  within the last half second, and the feedback path is a TPT lowpass at
+  3 kHz, Q 2, then atan.
+- **Plane** finds a mono input by L and R being equal in a block (a
+  normalled R is L exactly). The steps are SIDES, then FOLD (drive and
+  RADIUS), then RATE; the four variants are rotate or mirror by circle or
+  square fold. HOLD stops the turning.
+- **Self FM** has a fixed latency of 10 ms, the centre the read moves
+  about, so at DEPTH 0 it is the input aligned with the dry path; BASE
+  TIME became BIAS round it. Variants are what drives the read: Input,
+  Output, Cross. DEPTH is unipolar (a bipolar one did nothing at its
+  default).
+- **Loop hunter** correlates a 64-sample RMS envelope, four lags a block
+  (about 0.5% of a core), takes the shortest lag within 95% of the best
+  score (above 0.3), refines it on the signal over 2048 samples within one
+  envelope hop either side, and cuts at an upward crossing of the mid. The
+  playing loop's score decays (0.5 to 20 s by RESTLESS), and a new one
+  must beat it by up to 0.2.
