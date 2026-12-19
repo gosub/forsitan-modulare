@@ -75,6 +75,63 @@ PLATES = {
         least=0.08,                      # mm^2: traced shapes smaller than this go
         top=11.0, bottom=127.0,          # mm: between the title and the panel's foot
     ),
+
+    # The figures of adest's panel, each traced alone into a box of its own
+    # (top 0) that tools/panels/gen_adest_panel.py moves into place. The sun
+    # and the moon are from the woodcut on the title page of Basil Valentine,
+    # Azoth, ou le moyen de faire l'or cache des philosophes (Paris, Moet,
+    # 1659), where they flank the tree of the seven planets; the scan is
+    # small, so it is enlarged before the threshold.
+    'adest_sun': dict(
+        title='File:Basile Valentin--Azoth--1659.jpg',
+        credit=('Basil Valentine, Azoth (Paris, 1659), title page woodcut, the sun:\n'
+                '     public domain, via Wikimedia Commons'),
+        cache='azoth-1659.jpg',
+        out='tools/panels/adest_sun.svg',
+        width=22.0, height=22.0,
+        scan_px=548,
+        crop=(0.0, 0.412, 0.219, 0.559),
+        mask=[(0.177, 0.412, 0.22, 0.43), (0.170, 0.455, 0.22, 0.50), (0.0, 0.50, 0.02, 0.56), (0.195, 0.50, 0.22, 0.56)],
+        threshold=55,
+        turd=30,
+        least=0.02,
+        upscale=4,
+        top=0.0, bottom=22.0,
+    ),
+    'adest_moon': dict(
+        title='File:Basile Valentin--Azoth--1659.jpg',
+        credit=('Basil Valentine, Azoth (Paris, 1659), title page woodcut, the moon:\n'
+                '     public domain, via Wikimedia Commons'),
+        cache='azoth-1659.jpg',
+        out='tools/panels/adest_moon.svg',
+        width=20.0, height=20.0,
+        scan_px=548,
+        crop=(0.7208, 0.4294, 0.9215, 0.5647),
+        mask=[(0.72, 0.480, 0.745, 0.500), (0.72, 0.525, 0.745, 0.566), (0.738, 0.532, 0.813, 0.566)],
+        threshold=55,
+        turd=30,
+        least=0.06,
+        upscale=4,
+        top=0.0, bottom=20.0,
+    ),
+    # The ouroboros of the Chrysopoea of Cleopatra, after the copy in the
+    # Codex Marcianus graecus 299 (10th/11th century), public domain; the
+    # words inside it, "hen to pan", are painted out.
+    'adest_ouroboros': dict(
+        title='File:Chrysopoea of Cleopatra 1.png',
+        credit=('The ouroboros of the Chrysopoea of Cleopatra (Codex Marcianus graecus 299):\n'
+                '     public domain, via Wikimedia Commons'),
+        cache='chrysopoea-ouroboros.png',
+        out='tools/panels/adest_ouroboros.svg',
+        width=40.0, height=36.0,
+        scan_px=1817,
+        crop=(0.0, 0.0, 1.0, 1.0),
+        mask=[(0.29, 0.32, 0.68, 0.66)],
+        threshold=50,
+        turd=40,
+        least=0.05,
+        top=0.0, bottom=36.0,
+    ),
 }
 
 
@@ -176,8 +233,9 @@ def main():
     x0, y0, x1, y1 = P['crop']
     geo = f'{int((x1 - x0) * w)}x{int((y1 - y0) * h)}+{int(x0 * w)}+{int(y0 * h)}'
     subprocess.run(['magick', scan, '-fill', 'white'] + draw +
-                   ['-crop', geo, '+repage', '-colorspace', 'gray', '-normalize',
-                    '-threshold', f'{P["threshold"]}%', '-trim', '+repage', pbm], check=True)
+                   ['-crop', geo, '+repage', '-colorspace', 'gray', '-normalize'] +
+                   (['-filter', 'Lanczos', '-resize', f'{100 * P["upscale"]}%'] if P.get('upscale') else []) +
+                   ['-threshold', f'{P["threshold"]}%', '-trim', '+repage', pbm], check=True)
     subprocess.run(shlex.split(a.potrace) + ['-s', '-t', str(P['turd']), '-O', '1.2', '-a', '1.0',
                                              '-o', traced, pbm], check=True)
 
