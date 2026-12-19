@@ -9,6 +9,8 @@
 #include "header.hpp"
 #include "bubbler.hpp"
 #include "plane.hpp"
+#include "selffm.hpp"
+#include "loophunter.hpp"
 #include "accumulate.hpp"
 #include "arpeggiate.hpp"
 #include "dejavu.hpp"
@@ -21,7 +23,7 @@
 
 namespace farrago {
 
-static const int kEngineCount = 17;
+static const int kEngineCount = 19;
 
 inline void makeEngines(Engine** e) {
     e[0] = new Wavesets;
@@ -32,15 +34,17 @@ inline void makeEngines(Engine** e) {
     e[5] = new Header;
     e[6] = new Bubbler;
     e[7] = new Plane;
-    e[8] = new Accumulate;
-    e[9] = new Arpeggiate;
-    e[10] = new DejaVu;
-    e[11] = new Imprint;
-    e[12] = new Fold;
-    e[13] = new Sieve;
-    e[14] = new Blur;
-    e[15] = new Waver;
-    e[16] = new Ringing;
+    e[8] = new SelfFm;
+    e[9] = new LoopHunter;
+    e[10] = new Accumulate;
+    e[11] = new Arpeggiate;
+    e[12] = new DejaVu;
+    e[13] = new Imprint;
+    e[14] = new Fold;
+    e[15] = new Sieve;
+    e[16] = new Blur;
+    e[17] = new Waver;
+    e[18] = new Ringing;
 }
 
 } // namespace farrago
