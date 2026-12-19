@@ -73,6 +73,14 @@ Laid out like locus, plus audio inputs and a HOLD.
   new engine in, as draen does; the dry path is untouched.
 - **Width.** 16HP like locus if the two input jacks and HOLD fit, 18HP if
   not; decided at layout, through `panel_audit.py`.
+- **Panel art.** The panel stands on a traced whole tree from J. C. Loudon,
+  *Arboretum et fruticetum britannicum* (1844), from Wikimedia Commons,
+  marked "No restrictions" there. It was the first candidate the user liked
+  for locus, before Clusius's branch was chosen as cleaner. The trace is
+  dense (about 1200 paths), so it may need thinning for NanoSVG and for the
+  knobs to stay readable over it. The tracer is `gen_locus_plate.py`
+  generalised to take a plate (file, crop, threshold, output) rather than a
+  second copy of it; the plate number printed on the scan is cropped away.
 
 ### Context menu
 
@@ -80,6 +88,10 @@ Laid out like locus, plus audio inputs and a HOLD.
 - FFT size for the spectral engines: 1024, 2048 (default), 4096.
 - HOLD input behaviour: Trigger or Gate, per the plugin's convention; each
   engine has its natural default.
+- Wavecycle stereo, for the five wavecycle engines: **Per channel** (each
+  channel cut at its own zero crossings, so the image drifts and widens) or
+  **Linked** (cut at the mid's crossings, so both channels keep step).
+  Default decided by ear on the first engine.
 
 ### Persistence
 
@@ -185,8 +197,9 @@ one group of cycles, bounded at 50 ms.
     band sweeps the spectrum with a waveform at a rate and plays the
     partials it touches, which sustain for a while. Variants: the eight arpeg
     modes, and glisten (bins split into N random sets, one set per step).
-    Knobs: RATE, WIDTH, SUSTAIN, RANGE. HOLD restarts the sweep (with Trigger
-    behaviour, a clock).
+    Knobs: RATE (the sweep's tempo, sweeps per second), WIDTH,
+    SUSTAIN, RANGE. HOLD resets the sweep to its start, so a clock into
+    HOLD locks it to a tempo.
 13. **Deja vu** (C4; CDP `selfsim`). Each frame is replaced by the most
     similar louder frame from the last MEMORY seconds: the sound dissolves
     into its own strongest moments. Knobs: MEMORY (to 20 s), SIMILARITY,
@@ -215,8 +228,9 @@ one group of cycles, bounded at 50 ms.
     RATE, FLOOR, SHAPE.
 19. **Ringing** (C11; CDP `speculate`). Spectral channels permuted step by
     step by change-ringing methods (Plain Bob first, Grandsire after), a
-    step per clock or per RATE. Knobs: RATE, CHANNELS (how many bands are
-    bells), BAND WIDTH, BLEND. HOLD as a clock.
+    step per RATE. Knobs: RATE (changes per second), CHANNELS (how many
+    bands are bells), BAND WIDTH, BLEND. HOLD resets the method to rounds
+    (the bells in their first order).
 
 Tune (C9; CDP `tunevary`, `spectune`) was considered: without a poly V/OCT
 input it is a fixed-chord spectral tuner, which Accumulate's snap variants
@@ -290,12 +304,10 @@ HOLD both behaviours, save and reload with Imprint's curves.
 
 ## Open questions
 
-- Wavecycle engines in stereo: zero crossings per channel (the image drifts)
-  or taken from the mid (the cuts line up, but a side-heavy input is cut in
-  odd places). Try both on the first engine.
-- Whether one gate jack is enough. Splinter wants a trigger, Imprint a gate
-  that also chooses a slot, Ringing a clock. A second jack (CLOCK) would
-  serve Arpeggiate and Ringing; decide after phase 3.
+Settled on 2026-12-19: wavecycle stereo is a menu item (above); one HOLD
+jack is enough, since Arpeggiate and Ringing take their tempo from RATE and
+use HOLD as a reset, so a clock into HOLD syncs them.
+
 - The order of the ENGINE knob: by family as above, or with the spectral
   engines grouped by how violent they are.
 
