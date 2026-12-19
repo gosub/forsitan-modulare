@@ -361,7 +361,7 @@ struct FarragoWidget : ModuleWidget {
             addChild(l);
         }
 
-// @layout:begin farrago 81.28 128.5
+// @layout:begin farrago 81.28 128.5 svg=tools/panels/gen_farrago_panel.py
 // @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
