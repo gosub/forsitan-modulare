@@ -50,6 +50,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstring>
 #include <cstddef>
 #include <cstdint>
 
@@ -116,21 +117,28 @@ inline float readLine(const float* buf, size_t n, size_t w, float delay) {
 // One who is value for voice `clk`: the hash r in [0, RnD) of two exponential
 // pitches, folded against 2 VaR into [0, 128]. RnD counts in whole numbers so
 // that a knob between two of them does not rehash every control frame.
-inline float whoIsVoice(int clk, float var, float rnd, uint8_t bs1, uint8_t bs2,
-                        float* outR = nullptr) {
+// The product of the two pitches depends on the voice and the seeds alone,
+// so the engine keeps it (seedProduct) and hashes from it (whoIsFromProduct);
+// whoIsVoice is the two together.
+inline double seedProduct(int clk, uint8_t bs1, uint8_t bs2) {
+    return expF64((double)(clk + bs1)) * expF64((double)(clk + bs2));
+}
+inline float whoIsFromProduct(double prod, float var, float rnd, float* outR = nullptr) {
     double r = 0.0;
     const long ri = clampT(std::lround(rnd), 0L, 127L);
     const double rngInt = (double)ri;
     if (rngInt > 0.0) {
-        const double p1 = expF64((double)(clk + bs1));
-        const double p2 = expF64((double)(clk + bs2));
-        r = std::fmod(p1 * p2, rngInt);
+        r = std::fmod(prod, rngInt);
         if (r < 0.0) r += rngInt;
     }
     if (outR) *outR = (float)r;
     const double delta = r - 2.0 * (double)var;
     const double err = delta - 256.0 * std::round(delta / 256.0);
     return (float)std::fabs(err);
+}
+inline float whoIsVoice(int clk, float var, float rnd, uint8_t bs1, uint8_t bs2,
+                        float* outR = nullptr) {
+    return whoIsFromProduct(seedProduct(clk, bs1, bs2), var, rnd, outR);
 }
 
 // The sixteen snapshots the firmware ships, in its own order: VaR, RnD and the
@@ -193,6 +201,15 @@ struct Engine {
     bool reseeded[kChannels] = {};  // set on a draw, cleared by the reader
 
     Controls ctl;
+
+    // What the last recompute was made from: when nothing of it has moved,
+    // the next one would write the same targets, and is skipped. The seed
+    // products are kept per control until its seeds change.
+    Controls lastCtl;
+    float lastSr = 0.f;
+    bool seedsDirty = true;
+    double prod[kChannels][kVoices] = {};
+    bool prodValid[kChannels] = {};
 
     // who is, per voice: hash r for display, targets and smoothed values
     float hashR[kChannels][kVoices] = {};
@@ -277,7 +294,9 @@ struct Engine {
         for (int c = 0; c < kChannels; c++) {
             bs1[c] = s1[c] & 0x7F;
             bs2[c] = s2[c] & 0x7F;
+            prodValid[c] = false;
         }
+        seedsDirty = true;
         syncRnd = true;
     }
 
@@ -285,6 +304,8 @@ struct Engine {
     void reroll(int c) {
         bs1[c] = rollSeed();
         bs2[c] = rollSeed();
+        prodValid[c] = false;
+        seedsDirty = true;
         reseeded[c] = true;
     }
 
@@ -308,13 +329,24 @@ struct Engine {
     // The firmware's control-rate update: every per-voice target from the
     // controls and the seeds. `immediate` snaps the smoothed values too.
     void recompute(bool immediate) {
+        if (!immediate && !seedsDirty && lastSr == sr &&
+            std::memcmp(&lastCtl, &ctl, sizeof ctl) == 0)
+            return;
+        lastCtl = ctl;
+        lastSr = sr;
+        seedsDirty = false;
+        for (int c = 0; c < kChannels; c++) {
+            if (prodValid[c]) continue;
+            for (int v = 0; v < kVoices; v++) prod[c][v] = seedProduct(v, bs1[c], bs2[c]);
+            prodValid[c] = true;
+        }
         for (int v = 0; v < kVoices; v++) {
-            const float a = whoIsVoice(v, ctl.var[CH_A], ctl.rnd[CH_A], bs1[CH_A], bs2[CH_A], &hashR[CH_A][v]);
-            const float p = whoIsVoice(v, ctl.var[CH_P], ctl.rnd[CH_P], bs1[CH_P], bs2[CH_P], &hashR[CH_P][v]);
-            const float rm = whoIsVoice(v, ctl.var[CH_RM], ctl.rnd[CH_RM], bs1[CH_RM], bs2[CH_RM], &hashR[CH_RM][v]);
-            fmT[v] = whoIsVoice(v, ctl.var[CH_FM], ctl.rnd[CH_FM], bs1[CH_FM], bs2[CH_FM], &hashR[CH_FM][v]);
-            const float m = whoIsVoice(v, ctl.var[CH_M], ctl.rnd[CH_M], bs1[CH_M], bs2[CH_M], &hashR[CH_M][v]);
-            const float del = whoIsVoice(v, ctl.var[CH_DEL], ctl.rnd[CH_DEL], bs1[CH_DEL], bs2[CH_DEL], &hashR[CH_DEL][v]);
+            const float a = whoIsFromProduct(prod[CH_A][v], ctl.var[CH_A], ctl.rnd[CH_A], &hashR[CH_A][v]);
+            const float p = whoIsFromProduct(prod[CH_P][v], ctl.var[CH_P], ctl.rnd[CH_P], &hashR[CH_P][v]);
+            const float rm = whoIsFromProduct(prod[CH_RM][v], ctl.var[CH_RM], ctl.rnd[CH_RM], &hashR[CH_RM][v]);
+            fmT[v] = whoIsFromProduct(prod[CH_FM][v], ctl.var[CH_FM], ctl.rnd[CH_FM], &hashR[CH_FM][v]);
+            const float m = whoIsFromProduct(prod[CH_M][v], ctl.var[CH_M], ctl.rnd[CH_M], &hashR[CH_M][v]);
+            const float del = whoIsFromProduct(prod[CH_DEL][v], ctl.var[CH_DEL], ctl.rnd[CH_DEL], &hashR[CH_DEL][v]);
 
             freqT[v] = expF32(2.f * p - 128.f);
             gainT[v] = a / 16.f;
