@@ -348,3 +348,37 @@ and the smoke test. Where it departs from the above:
   for good, and BLEND at zero should be the clean decode.
 - **Panel art** is not there yet: the plain panel, the locus layout with
   IN L, IN R, HOLD (jack and lit button) and the outputs on the bottom row.
+
+Phase 1, 2026-12-19: the spectral core (`src/farrago/spectral.hpp`),
+Accumulate and Fold, the FFT size menu. Where it departs from the above:
+
+- **The engine writes frequency, not phase.** Per bin and channel it gives
+  a magnitude and a frequency, and says whether the phase is its own (a bin
+  left where it was found, with its analysed phase) or runs on from the
+  last frame at that frequency. With nothing to do every bin is its own,
+  and the core is the input to 2 uV at all three sizes.
+- **The fade-in waits for the new engine's latency.** An engine is silent
+  for its latency after a reset, so a 10 ms fade over before that let the
+  sound in at once (3.4 V steps on an FFT size change). The cost is a gap
+  of the latency in the wet path on a change.
+- **Pitch knobs** declare their span (`Engine::pitchSpan`); the module
+  divides their CV by the span instead of 10 V, and lets them past 0..1.
+  ROOT spans one octave, from C.
+- **Accumulate's variants** are Free, Semitones, Major and Minor. The
+  Shepard fade at the two ends (25 Hz and 16 kHz, an octave each) is on
+  only while GLIDE moves, so a still spectrum keeps its bass and its top.
+  HOLD clears on the press. Its level grows with DECAY: on drums at a long
+  decay it runs about 6 dB over the input.
+- **Fold's variants** are Fold (the band folded FOLDS times, continuous
+  1 to 8), Invert (AMOUNT morphs from the band to its mirror, through the
+  band collapsed on its centre at half), Shuffle (blocks of 4 bins at
+  N = 2048, AMOUNT of them swapped, renewed at RATE) and Exaggerate (each
+  bin against the mean of its neighbourhood, WIDTH wide, at the band's own
+  energy). SCATTER is a per-bin offset that wanders. HOLD freezes the frame.
+- **Header's blend is level-matched too**: signed read as unsigned is the
+  right decode turned over at small levels, and BLEND half way cancelled
+  11 dB. Every engine now sits within 6 dB of the input at its defaults,
+  which farrago_probe checks.
+- **CPU**: about 1% of a core for a spectral engine at N = 2048, against
+  0.1 to 0.2% for Wavesets and Header; the atan2, sqrt and sincos per bin
+  are most of it.

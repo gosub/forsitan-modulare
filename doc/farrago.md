@@ -5,8 +5,8 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. Two engines of nineteen are available: Wavesets and
-Header.
+Status: in development. Four engines of nineteen are available: Wavesets,
+Header, Accumulate and Fold.
 
 ![farrago](../img/farrago.png)
 
@@ -18,7 +18,7 @@ Header.
 | VARIANT | Selects the variant of the engine. The display shows the name of the variant. |
 | MIX | Sets the level of the dry signal and of the wet signal. At zero, the output is the dry signal. At the maximum, the output is the wet signal. |
 | P1 to P4 | The four engine knobs. The label under each knob shows its function for the engine and the variant. |
-| CV and attenuator | Each knob (VARIANT, MIX, P1 to P4) has a CV input and an attenuator. A voltage of 10 V with the attenuator at the maximum moves the knob through its full range. |
+| CV and attenuator | Each knob (VARIANT, MIX, P1 to P4) has a CV input and an attenuator. A voltage of 10 V with the attenuator at the maximum moves the knob through its full range. Exception: a knob that sets a pitch (for example ROOT in Accumulate) moves one octave for each volt. |
 | HOLD button and HOLD input | Hold. Each engine uses hold in a different way. Refer to the engine. |
 | IN L, IN R | The audio inputs. If you do not connect IN R, IN L goes to the two channels. |
 | OUT L, OUT R | The audio outputs. |
@@ -33,14 +33,23 @@ MIX. There is also a delay of 32 samples in all engines.
 |---|---|
 | Wavesets | 50 ms |
 | Header | 32 samples |
+| Accumulate, Fold | the FFT size in samples (refer to the context menu): 21 ms, 43 ms or 85 ms at 48 kHz |
 
 When you change the engine, the wet signal goes down to zero in 10 ms. Then
-the new engine starts, and the wet signal comes up in 10 ms.
+the new engine starts. After the delay of the new engine, the wet signal
+comes up in 10 ms. A change of the FFT size has the same effect.
 
 ## Context menu
 
 - **Engine**: selects the engine. The engines are in groups.
 - **Variant**: selects the variant.
+- **FFT size**: applies to the spectral engines. The engine divides the
+  signal into frames of this length, in samples.
+  - **1024**: the delay is short and the attacks stay clear. The pitch is
+    less accurate.
+  - **2048**: the default.
+  - **4096**: the pitch is more accurate. The delay is long and the attacks
+    become soft.
 - **Wavecycle stereo**: applies to the wavecycle engines.
   - **Per channel**: the engine cuts each channel at its own zero crossings.
     The two channels change in different ways. The stereo image becomes
@@ -108,10 +117,71 @@ an incorrect header.
 
 The level of the incorrect decode does not follow the level of the input. The
 engine adjusts it to the level of the correct decode, in approximately
-0.2 s. Silence at the input gives silence at the output.
+0.2 s. The engine also adjusts the blend of the two decodes in the same way.
+Silence at the input gives silence at the output.
 
 HOLD: the codec reads the last 512 values again and again while hold is on.
 This is the sound of a file that skips.
+
+### Accumulate (Spectral)
+
+The engine divides the spectrum into bands. Each band keeps its sound until
+a louder sound comes into the same band. The kept sound decays slowly. Thus
+the spectrum fills with the loudest parts of the input.
+
+| Knob | Function |
+|---|---|
+| P1 decay | The time for the kept sound to decrease by 60 dB, from 0.2 s to 60 s. At the maximum, the kept sound does not decay. |
+| P2 glide | Moves the pitch of the kept sound. At the center, the pitch does not move. Turn clockwise to move the pitch up, counterclockwise to move it down, to a maximum of 4 octaves each second. |
+| P3 root | The root note of the snap variants, from C to the next C. Not used in Free. |
+| P4 threshold | The engine ignores a band that is quieter than this level, from -80 dB to -20 dB. |
+
+| Variant | What occurs |
+|---|---|
+| Free | The engine keeps each band at its frequency. |
+| Semitones | The engine moves each new sound to the nearest semitone of ROOT. |
+| Major | The engine moves each new sound to the nearest note of the major chord of ROOT. |
+| Minor | The engine moves each new sound to the nearest note of the minor chord of ROOT. |
+
+When glide is on, a sound that goes above 16 kHz comes back near 25 Hz. A
+sound that goes below 25 Hz comes back near 16 kHz. The engine decreases the
+level in the lowest octave and in the highest octave. Thus you do not hear
+the jump, and the pitch moves up or down without end.
+
+HOLD: a push of the button, or a rising edge at the input, clears the kept
+sound.
+
+Note: with a long decay, the output can be louder than the input.
+
+### Fold (Spectral)
+
+The engine moves the parts of the spectrum in a band. It does not change
+their shape. P1 and P2 set the band. The spectrum outside the band does not
+change.
+
+| Knob | Function |
+|---|---|
+| P1 low | The bottom of the band, from 20 Hz to 2 kHz. |
+| P2 high | The top of the band, from 400 Hz to 20 kHz. If P1 is higher than P2, the engine uses P1 as the top. |
+| P3 | Its function changes with the variant (refer to the table below). |
+| P4 | Its function changes with the variant (refer to the table below). |
+
+| Variant | P3 | P4 | What occurs |
+|---|---|---|---|
+| Fold | folds | scatter | The engine folds the band onto itself, from 1 to 8 times. A sound that goes up through the band goes up and down in the output, once for each fold. |
+| Invert | amount | scatter | The engine turns the band upside down. A low sound in the band becomes high. At half of the range, all of the band goes to its center. |
+| Shuffle | amount | rate | The engine divides the band into small blocks and changes their order at random. P3 sets the quantity of blocks that move. P4 sets how frequently the order changes, from 0.1 to 20 times each second. |
+| Exaggerate | amount | width | The engine makes the peaks of the band louder and the low points quieter. P4 sets the width of the area that the engine compares each peak with. The total level of the band does not change. |
+
+Scatter moves each part of the band by a small quantity. Each part moves in
+a different direction, and the movement changes slowly. At zero, there is
+no scatter.
+
+HOLD: the engine keeps the spectrum at the time of the push and plays it
+again and again while hold is on.
+
+Note: in Fold, with P3 and P4 at zero, the output is the input. In Invert,
+with P3 and P4 at zero, the output is the input.
 
 ## Sources
 
@@ -120,3 +190,5 @@ This is the sound of a file that skips.
   `shuffle`.
 - Header: after SoundHack by Tom Erbe. The codecs are written from ITU-T
   G.711 and the IMA ADPCM tables.
+- Accumulate: after `focus accu` and `superaccu` in CDP.
+- Fold: after `specfold`, `strange invert` and `focus exag` in CDP.
