@@ -258,6 +258,12 @@ smoke_spira: ../src/spira/spira.hpp ../src/imber/imber_worker.hpp ../src/positio
 smoke_venefica: ../src/venefica/venefica.hpp ../src/venefica/glass.hpp
 smoke_adest: ../src/adest/adest.hpp ../src/imber/imber_worker.hpp
 
+# adest against the Paradox firmware it ports, sample for sample over all 16
+# snapshots. Needs a checkout of github.com/awonak/paradox (MIT, not vendored)
+# and is not in `all`: make adest_probe PARADOX_DIR=/path/to/paradox
+adest_probe: adest_probe.cpp ../src/adest/adest.hpp paradox_stub/daisy_seed.h
+	@test -n "$(PARADOX_DIR)" || { echo "set PARADOX_DIR to a paradox checkout"; exit 1; }
+	$(CXX) -O2 -std=c++17 -Iparadox_stub -I$(PARADOX_DIR)/src $< $(PARADOX_DIR)/src/paradox_dsp.cpp -o $@
 
 # Run every smoke test, printing one CSV header for the lot.
 # Fails if any binary does.
@@ -298,6 +304,6 @@ clean:
 	      caligo_probe raucus_probe tundo_probe cartilago_probe \
 	      textor_probe scrupea_probe viginti_probe aether_probe nodi_probe \
 	      rubigo_probe spira_probe venefica_probe medulla_probe \
-	      lusor_probe locus_probe $(SMOKE_BINS) $(CROSS_BINS)
+	      lusor_probe locus_probe adest_probe $(SMOKE_BINS) $(CROSS_BINS)
 
 .PHONY: all check clean
