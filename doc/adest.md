@@ -14,7 +14,10 @@ questions: **who is**, **it? he is**, **here?**. The module is a port of
 recreates the ensemble. The DSP is the firmware's arithmetic, operation for
 operation: `test/adest_probe` builds the firmware's own DSP file beside this
 engine and finds no difference, to the bit, over every factory snapshot (see
-[Tests](#tests)). Manuel Odendahl's
+[Tests](#tests)). The plugin itself is built with Rack's fast floating-point
+flags, which may add a sum in another order; in a patch that feeds back on
+itself that is enough to drift from the firmware's exact samples, never from
+its sound. Manuel Odendahl's
 [notes on the reverb](https://wesen.github.io/articles/he-is-here/) describe
 the **here?** stage from the original patch.
 
