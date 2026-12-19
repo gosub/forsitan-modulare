@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -43,6 +44,19 @@ static void check(const char* what, bool ok, double value) {
 }
 
 static const float SR = 48000.f;
+
+// An engine's place on the ENGINE knob, by its name, so the order can change.
+static int engineNamed(const char* name) {
+    static Core* c = new Core;
+    for (int e = 0; e < kEngineCount; e++)
+        if (!strcmp(c->engines[e]->name(), name)) return e;
+    fprintf(stderr, "no engine %s\n", name);
+    exit(2);
+}
+static const int kWavesets = engineNamed("Wavesets"), kHeader = engineNamed("Header");
+static const int kAccumulate = engineNamed("Accumulate"), kFold = engineNamed("Fold");
+static const int kReform = engineNamed("Reform"), kFractal = engineNamed("Fractal");
+static const int kSplinter = engineNamed("Splinter"), kHover = engineNamed("Hover");
 
 enum Signal { SINE, NOISE, CLICKS, SILENCE, SQUARE, SIGNALS };
 static const char* kSignalNames[SIGNALS] = {"sine", "noise", "clicks", "silence", "square"};
@@ -159,7 +173,7 @@ static void checkSeed(int e, int v) {
 
 // Wavesets with nothing to do: the wet signal is the input, delayed.
 static void checkWavesetsIdentity(int v, bool linked) {
-    Run run(0, v, linked);
+    Run run(kWavesets, v, linked);
     run.knobs[1] = 0.f; // no repeats, nothing omitted, reversed or swapped
     run.knobs[2] = 0.f;
     Source src(SINE);
@@ -197,7 +211,7 @@ static double rmsOf(Run& run, Signal s, float seconds) {
 }
 
 static void checkWavesetsReverse() {
-    Run run(0, Wavesets::REVERSE);
+    Run run(kWavesets, Wavesets::REVERSE);
     run.knobs[1] = 1.f;
     double r = rmsOf(run, SINE, 1.f);
     check("Wavesets/Reverse at full keeps a sine's level (V RMS, 3.54 in)", std::fabs(r - 3.54) < 0.35, r);
@@ -205,7 +219,7 @@ static void checkWavesetsReverse() {
 
 // Header's correct decode, at the full rate: the codec's own noise only.
 static void checkHeaderRight(int v) {
-    Run run(1, v);
+    Run run(kHeader, v);
     run.knobs[0] = 1.f;  // full rate
     run.knobs[1] = 0.f;  // the correct decode
     run.knobs[2] = 0.f;  // no errors
@@ -237,15 +251,15 @@ static void checkHeaderRight(int v) {
 // Switching engine under a sine: the largest sample-to-sample step stays
 // near the sine's own (5 V at 220 Hz steps at most 0.144 V).
 static void checkSwitch() {
-    Run run(0, 0);
+    Run run(kWavesets, 0);
     run.knobs[1] = 0.f;
     run.knobs[2] = 0.f;
     Source src(SINE);
     float prev = 0.f;
     double worst = 0.0;
     for (long i = 0; i < (long)(SR * 1.5f); i++) {
-        if (i == (long)(SR * 0.5f)) run.core.select(1, 0);
-        if (i == (long)(SR * 1.0f)) run.core.select(0, 1);
+        if (i == (long)(SR * 0.5f)) run.core.select(kHeader, 0);
+        if (i == (long)(SR * 1.0f)) run.core.select(kWavesets, 1);
         float l, r, ol, orr;
         src.next(l, r);
         run.tick(l, r, ol, orr);
@@ -256,8 +270,6 @@ static void checkSwitch() {
 }
 
 // --- the spectral engines ---
-
-static const int kAccumulate = 2, kFold = 3;
 
 // The loudest frequency in x, scanned in 1 Hz steps by Goertzel.
 static double peakHz(const std::vector<float>& x, double lo, double hi) {
@@ -379,6 +391,176 @@ static void checkAccumulate() {
     }
 }
 
+// --- the wavecycle engines of phase 2 ---
+
+// Settings that change nothing: the wet signal is the input, delayed.
+static void checkIdentity(int e, int v, float p1, float p2, float p3, float p4, const char* what) {
+    Run run(e, v);
+    run.knobs[0] = p1; run.knobs[1] = p2; run.knobs[2] = p3; run.knobs[3] = p4;
+    Source src(NOISE);
+    int d = run.core.totalLatency();
+    std::vector<float> inL, inR;
+    double worst = 0.0;
+    for (long i = 0; i < (long)(SR * 0.5f); i++) {
+        float l, r, ol, orr;
+        src.next(l, r);
+        // noise through a gentle lowpass, so it has cycles to cut
+        static float yl = 0.f, yr = 0.f;
+        yl += 0.1f * (l - yl);
+        yr += 0.1f * (r - yr);
+        inL.push_back(yl);
+        inR.push_back(yr);
+        run.tick(yl, yr, ol, orr);
+        if (i >= d + 4800) {
+            worst = std::max(worst, (double)std::fabs(ol - inL[i - d]));
+            worst = std::max(worst, (double)std::fabs(orr - inR[i - d]));
+        }
+    }
+    char name[128];
+    snprintf(name, sizeof name, "%s/%s %s: the input, worst V", run.core.engine()->name(),
+             run.core.engine()->variantName(v), what);
+    check(name, worst < 1e-4, worst);
+}
+
+// power at one frequency, by Goertzel
+static double powerAt(const std::vector<float>& x, double f) {
+    double w = 2.0 * M_PI * f / SR, c = 2.0 * std::cos(w), s1 = 0.0, s2 = 0.0;
+    for (float v : x) {
+        double s0 = v + c * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return (s1 * s1 + s2 * s2 - c * s1 * s2) / ((double)x.size() * x.size());
+}
+
+static void checkReformFractal() {
+    checkIdentity(kReform, Reform::PITCH, 0.5f, 0.5f, 0.f, 1.f, "transpose 0");
+    checkIdentity(kReform, Reform::SHIFT, 0.5f, 0.f, 0.f, 1.f, "shift 0");
+    checkIdentity(kReform, Reform::POWER, 0.5f, 0.5f, 0.f, 1.f, "power 1");
+    checkIdentity(kReform, Reform::SHAPE, 0.5f, 0.5f, 0.f, 0.f, "share 0");
+    checkIdentity(kFractal, Fractal::FRACTAL, 0.5f, 0.5f, 0.f, 1.f, "level 0");
+    checkIdentity(kFractal, Fractal::AVERAGE, 0.5f, 0.f, 0.f, 1.f, "blend 0");
+    {
+        Run run(kReform, Reform::POWER);
+        run.knobs[1] = 1.f; // power 4
+        run.knobs[2] = 0.f;
+        run.knobs[3] = 1.f;
+        std::vector<float> y = runSine(run, 220.0, 1.0, 0.0, 0.5);
+        double peak = 0.0;
+        for (float v : y) peak = std::max(peak, (double)std::fabs(v));
+        // sin^4 has RMS sqrt(35 / 128) = 0.523 of its peak
+        check("Reform/Power at 4 thins a sine: RMS over peak (sine 0.71, sin^4 0.52)",
+              std::fabs(rms(y) / peak - 0.523) < 0.03, rms(y) / peak);
+    }
+    {
+        Run run(kFractal, Fractal::HARMONIC);
+        run.knobs[0] = 0.f;  // one cycle a unit
+        run.knobs[1] = 0.f;  // one harmonic added: the second
+        run.knobs[2] = 1.f;  // at full level
+        run.knobs[3] = 1.f;
+        std::vector<float> y = runSine(run, 220.0, 1.0, 0.0, 0.5);
+        double db = 10.0 * std::log10(powerAt(y, 440.0) / powerAt(y, 220.0));
+        check("Fractal/Harmonic adds the second harmonic at its level, dB", std::fabs(db) < 3.0, db);
+    }
+}
+
+// A 10 ms burst of noise at 0.1 s, then silence: where the echoes start.
+static std::vector<double> splinterOnsets(int v, float gapKnob, bool press) {
+    Run run(kSplinter, v);
+    run.knobs[0] = 0.1f;  // 5 passes
+    run.knobs[1] = gapKnob;
+    run.knobs[2] = 0.4f;  // each pass 0.8 of the last
+    run.knobs[3] = 1.f;   // no fall in level
+    Rng rng;
+    rng.seed(4);
+    std::vector<double> on;
+    bool loud = false;
+    long quiet = 0;
+    for (long i = 0; i < (long)(SR * 3.f); i++) {
+        bool burst = i >= SR * 0.1f && i < SR * 0.11f;
+        float x = burst ? 4.f * rng.bi() : 0.f;
+        run.hold = press && i >= SR * 0.111f && i < SR * 0.112f;
+        float ol, orr;
+        run.tick(x, x, ol, orr);
+        // the echo is what the output has beyond the input
+        double t = (i - run.core.totalLatency()) / SR;
+        if (std::fabs(ol) > 0.05f) {
+            if (!loud && t > 0.115) on.push_back(t);
+            loud = true;
+            quiet = 0;
+        } else if (++quiet > 96) {
+            loud = false;
+        }
+    }
+    return on;
+}
+
+static void checkSplinter() {
+    // Attacks: the piece is the burst; the first echo comes GAP after it
+    float knob = 0.5f; // GAP = sqrt(0.02) = 0.141 s
+    double gap = expmap(knob, 0.02f, 1.f);
+    std::vector<double> on = splinterOnsets(Splinter::ATTACKS, knob, false);
+    double want[3] = {0.1 + gap, 0.1 + gap * 1.8, 0.1 + gap * (1.8 + 0.64)};
+    double worst = on.size() >= 3 ? 0.0 : 1.0;
+    if (getenv("FARRAGO_DEBUG")) for (double t : on) printf("  onset %.4f\n", t);
+    for (int k = 0; k < 3 && k < (int)on.size(); k++) worst = std::max(worst, std::fabs(on[k] - want[k]));
+    check("Splinter/Attacks: echoes at GAP, then 0.8 GAP, 0.64 GAP (worst s)", worst < 0.004 && on.size() == 5,
+          worst);
+    // Bounce, by the button: the piece is the last GAP, which holds the burst
+    on = splinterOnsets(Splinter::BOUNCE, knob, true);
+    check("Splinter/Bounce by HOLD: passes heard (5 set)", on.size() >= 1 && on.size() <= 5, (double)on.size());
+    {
+        // Splinter: the fourth pass is the piece squeezed into 0.8^3 of its length
+        Run run(kSplinter, Splinter::SPLINTER);
+        run.knobs[0] = 0.1f;
+        run.knobs[1] = 0.5f;
+        run.knobs[2] = 0.4f;
+        run.knobs[3] = 1.f;
+        std::vector<float> wet;
+        double ph = 0.0;
+        double pressAt = 0.5;
+        for (long i = 0; i < (long)(SR * 2.f); i++) {
+            float x = i < SR * pressAt ? 2.f * (float)std::sin(ph) : 0.f;
+            ph += 2.0 * M_PI * 300.0 / SR;
+            run.hold = i >= SR * pressAt && i < SR * pressAt + 64;
+            float ol, orr;
+            run.tick(x, x, ol, orr);
+            wet.push_back(ol);
+        }
+        // passes start at 0, 1, 1.8, 2.44 GAP after the press; take the middle of the fourth
+        double t0 = pressAt + gap * 2.44 + gap * 0.512 * 0.25 + run.core.totalLatency() / SR;
+        long a = (long)(t0 * SR), n = (long)(gap * 0.512 * 0.5 * SR);
+        std::vector<float> seg(wet.begin() + a, wet.begin() + a + n);
+        double f = peakHz(seg, 300.0, 900.0);
+        check("Splinter/Splinter: the fourth pass is 300 Hz / 0.8^3 = 586 Hz", std::fabs(f - 586.0) < 12.0, f);
+    }
+}
+
+static void checkHover() {
+    // frozen on noise, with nothing at random, every cycle reads the same
+    // place: a steady pitch at FREQ
+    for (int v = 0; v < Hover::VARIANTS; v++) {
+        Run run(kHover, v);
+        run.knobs[0] = (float)(std::log2(440.0 / 32.703) / 8.0);
+        run.knobs[1] = 0.1f;
+        run.knobs[2] = 0.f;
+        run.knobs[3] = 0.f;
+        Source src(NOISE);
+        std::vector<float> y;
+        for (long i = 0; i < (long)(SR * 1.5f); i++) {
+            float l, r, ol, orr;
+            src.next(l, r);
+            run.hold = i > SR * 0.5f;
+            run.tick(l, r, ol, orr);
+            if (i > SR * 0.7f) y.push_back(ol);
+        }
+        double f = peakHz(y, 300.0, 600.0);
+        char name[128];
+        snprintf(name, sizeof name, "Hover/%s frozen on noise plays FREQ, 440 Hz", Hover::VARIANTS ? run.core.engine()->variantName(v) : "");
+        check(name, std::fabs(f - 440.0) < 2.0, f);
+    }
+}
+
 // FFT size changes under a sine, with MIX half way: dry and wet both move.
 static void checkFftSwitch() {
     Run run(kFold, Fold::INVERT);
@@ -455,6 +637,9 @@ static int measure() {
     checkFftSwitch();
     checkFoldInvert();
     checkAccumulate();
+    checkReformFractal();
+    checkSplinter();
+    checkHover();
     checkLevels();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
@@ -555,7 +740,7 @@ static int one(int argc, char** argv) {
     int rate = 48000;
     if (!readWav(argv[2], l, r, rate)) { fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
     Core core;
-    core.select(atoi(argv[4]), atoi(argv[5]));
+    core.select(isdigit((unsigned char)argv[4][0]) ? atoi(argv[4]) : engineNamed(argv[4]), atoi(argv[5]));
     core.cur = core.want;
     core.ctx.linked = argc > 11 && atoi(argv[11]);
     if (argc > 13) core.setFftSize(atoi(argv[13]));
