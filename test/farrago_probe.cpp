@@ -60,6 +60,8 @@ static const int kSplinter = engineNamed("Splinter"), kHover = engineNamed("Hove
 static const int kArpeggiate = engineNamed("Arpeggiate"), kDejaVu = engineNamed("Deja vu");
 static const int kImprint = engineNamed("Imprint"), kSieve = engineNamed("Sieve");
 static const int kBlur = engineNamed("Blur"), kWaver = engineNamed("Waver"), kRinging = engineNamed("Ringing");
+static const int kBubbler = engineNamed("Bubbler"), kPlane = engineNamed("Plane");
+static const int kSelfFm = engineNamed("Self FM"), kLoopHunter = engineNamed("Loop hunter");
 
 enum Signal { SINE, NOISE, CLICKS, SILENCE, SQUARE, SIGNALS };
 static const char* kSignalNames[SIGNALS] = {"sine", "noise", "clicks", "silence", "square"};
@@ -735,6 +737,86 @@ static void checkDejaVu() {
     check("Deja vu: the quiet repeat (-12 dB) comes back louder, dB over its input", db > 6.0, db);
 }
 
+// --- the time engines of phase 4 ---
+
+static void checkBubbler() {
+    // Fifths, no spread, ROOT in the middle: a 220 Hz sine comes out at
+    // 220, 330 and 495 Hz and nowhere else much
+    Run run(kBubbler, Bubbler::FIFTHS);
+    run.knobs[0] = 0.5f;
+    run.knobs[1] = 0.f;  // no feedback
+    run.knobs[3] = 0.f;  // no octaves, no reversal
+    std::vector<float> y = feed(run, 2.0, 1.0, [](long i, float& l, float& r) {
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 220.0 * i / SR);
+    });
+    double chord = powerAt(y, 220.0) + powerAt(y, 330.0) + powerAt(y, 495.0);
+    double other = powerAt(y, 277.0) + powerAt(y, 415.0) + powerAt(y, 440.0);
+    double db = 10.0 * std::log10(chord / std::max(1e-20, other));
+    check("Bubbler/Fifths: 220, 330, 495 Hz over 277, 415, 440 Hz, dB", db > 20.0, db);
+    // HOLD keeps the second held
+    Run h(kBubbler, Bubbler::MAJOR);
+    std::vector<float> z = feed(h, 2.0, 1.5, [&](long i, float& l, float& r) {
+        l = r = i < SR * 1.f ? 3.f * (float)std::sin(2.0 * M_PI * 220.0 * i / SR) : 0.f;
+        h.hold = i > SR * 0.9f;
+    });
+    check("Bubbler: HOLD reads on after the input stops (V RMS)", rms(z) > 0.3, rms(z));
+}
+
+static void checkPlane() {
+    checkIdentity(kPlane, Plane::ROTATE, 0.5f, 0.f, 0.f, 1.f, "still, no sides, no fold");
+    // a mono sine is a circle; turning it 100 times a second shifts it 100 Hz
+    Run run(kPlane, Plane::ROTATE);
+    float a = (float)(std::log(100.0 / 0.01) / std::log(1e5));
+    run.knobs[0] = 0.5f + 0.5f * (0.04f + 0.96f * a);
+    run.knobs[1] = 0.f;
+    run.knobs[2] = 0.f;
+    run.knobs[3] = 1.f;
+    std::vector<float> y = feed(run, 1.0, 0.3, [](long i, float& l, float& r) {
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 1000.0 * i / SR);
+    });
+    double up = powerAt(y, 1100.0), down = powerAt(y, 900.0), at = powerAt(y, 1000.0);
+    double db = 10.0 * std::log10(std::max(up, down) / (std::min(up, down) + at + 1e-20));
+    check("Plane/Rotate at 100 Hz shifts a mono sine by 100 Hz, one side over the rest, dB", db > 25.0, db);
+}
+
+static void checkSelfFm() {
+    checkIdentity(kSelfFm, SelfFm::INPUT, 0.f, 0.5f, 1.f, 0.5f, "depth 0");
+    Run run(kSelfFm, SelfFm::INPUT);
+    run.knobs[0] = 1.f;
+    run.knobs[2] = 1.f;
+    std::vector<float> y = feed(run, 1.0, 0.3, [](long i, float& l, float& r) {
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 220.0 * i / SR);
+    });
+    double share = powerAt(y, 220.0) / (0.5 * rms(y) * rms(y));
+    check("Self FM at full depth spreads a sine: share left at 220 Hz", share < 0.7, share);
+}
+
+static void checkLoopHunter() {
+    // a pattern that repeats every 0.5 s: the loop found is 0.5 s long, and
+    // goes on when the input stops
+    Run run(kLoopHunter, 0);
+    run.knobs[0] = 0.5f; // search 0.7 s
+    run.knobs[1] = (float)(std::log(0.3 / 0.05) / std::log(20.0));  // min 0.3 s
+    run.knobs[2] = (float)(std::log(0.8 / 0.2) / std::log(15.0));   // max 0.8 s
+    run.knobs[3] = 0.f;
+    Rng rng;
+    rng.seed(21);
+    std::vector<float> pattern(24000);
+    for (int i = 0; i < 24000; i++) {
+        double t = i / SR;
+        float env = (float)std::exp(-t * 12.0);
+        pattern[i] = env * (2.f * rng.bi() + 2.f * (float)std::sin(2.0 * M_PI * (110.0 + 220.0 * (i > 12000)) * t));
+    }
+    std::vector<float> y = feed(run, 6.0, 5.0, [&](long i, float& l, float& r) {
+        l = r = i < SR * 4.5f ? pattern[i % 24000] : 0.f;
+    });
+    LoopHunter& lh = *(LoopHunter*)run.core.engine();
+    char name[128];
+    snprintf(name, sizeof name, "Loop hunter finds the 0.5 s repeat (samples, 24000)");
+    check(name, lh.playing && std::abs(lh.loopLen - 24000) < 64, lh.loopLen);
+    check("Loop hunter plays the loop on after the input stops (V RMS)", rms(y) > 0.3, rms(y));
+}
+
 // FFT size changes under a sine, with MIX half way: dry and wet both move.
 static void checkFftSwitch() {
     Run run(kFold, Fold::INVERT);
@@ -821,6 +903,10 @@ static int measure() {
     checkWaver();
     checkImprint();
     checkDejaVu();
+    checkBubbler();
+    checkPlane();
+    checkSelfFm();
+    checkLoopHunter();
     checkLevels();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
