@@ -447,6 +447,8 @@ lift. Every one of them is a paragraph of algorithm, which is why they are here.
 
 ### SC1. waveset distortion
 
+**2026-12-19: into farrago** as Wavesets, Reform and Fractal; see `doc/design/farrago.md`.
+
 Wishart's waveset technique: cut the incoming signal at every second
 zero crossing, and treat those variable-length fragments as the unit of
 playback. Then repeat each waveset N times, omit them at some probability,
@@ -1321,6 +1323,8 @@ start from.
 
 ### E1. transmutatio - spectral mutation
 
+**2026-12-19: moved to commixtio** (below), the two-input module.
+
 The audio form of Polansky's morphological mutation functions, as SoundHack
 implements them in `Processing/Mutate.c`. Two inputs, source and target. Each
 bin's mutant is not recomputed per frame: it integrates frame-to-frame
@@ -1339,6 +1343,8 @@ bin's mutant is not recomputed per frame: it integrates frame-to-frame
 
 ### E2. impressio - learned spectral filter
 
+**2026-12-19: into farrago** as Imprint; see `doc/design/farrago.md`.
+
 From `+morphfilter~.c`. Hold LEARN A or LEARN B and the module averages the
 input's spectrum into a 513-bin curve, normalized to +/-24 dB. The signal is
 then filtered by a morph between the two imprints.
@@ -1354,6 +1360,8 @@ then filtered by a morph between the two imprints.
 
 ### E3. concursus - live cross-convolution
 
+**2026-12-19: moved to commixtio** (below), the two-input module.
+
 From crossconvolution (JUCE) and `Processing/Convolve.c`. Short-time spectral
 product of two live inputs: only what the two sounds share survives, a timbral
 intersection.
@@ -1366,6 +1374,8 @@ intersection.
   they sound very different.
 
 ### E4. ebullio - chord grains in feedback
+
+**2026-12-19: into farrago** as Bubbler; see `doc/design/farrago.md`.
 
 From `+bubbler~.c`. Eight grains read from a delay line; each grain takes its
 pitch from a random note of the held set (MIDI in Pd, a poly V/OCT input
@@ -1380,6 +1390,8 @@ the transpositions stack on every pass.
   loop; make that the panel's centre or it reads as another grain delay.
 
 ### E5. perperam - the wrong header
+
+**2026-12-19: into farrago** as Header; see `doc/design/farrago.md`.
 
 SoundHack's best-known trick was opening a file in the wrong format. The
 codecs are in `SoundFile/`: mu-law, A-law, IMA/DVI ADPCM, byte swap. Encode in
@@ -1427,6 +1439,8 @@ time domain.
 
 ### C1. congeries - spectral accumulator
 
+**2026-12-19: into farrago** as Accumulate; see `doc/design/farrago.md`.
+
 From `focus accu` and `superaccu`. Each spectral band is sustained until
 louder data appears in that same band. Not a freeze: the spectrum fills up
 with the sound's peaks and only renews where the input pushes harder.
@@ -1442,6 +1456,8 @@ with the sound's peaks and only renews where the input pushes harder.
   the max-hold-and-reattack rule is the difference, keep it audible.
 
 ### C2. percursio - spectral arpeggiator
+
+**2026-12-19: into farrago** as Arpeggiate; see `doc/design/farrago.md`.
 
 From `hilite arpeg`, `glisten` and `hilite pluck`. A narrow band sweeps the
 spectrum with a waveform (down ramp, sine, saw, up ramp) at a rate, clock
@@ -1459,6 +1475,8 @@ syncable; the partials it touches are played and sustained for a few windows.
 
 ### C3. commercium - two-input wavecycles
 
+**2026-12-19: moved to commixtio** (below), the two-input module.
+
 From `distort interact`. Mode 1 interleaves wavecycles of A and B; mode 2
 imposes A's wavecycle *lengths* on B's wavecycle *shapes*. Cross-synthesis in
 the time domain, zero latency, no FFT.
@@ -1475,6 +1493,8 @@ the time domain, zero latency, no FFT.
 
 ### C4. recordatio - spectral deja vu
 
+**2026-12-19: into farrago** as Deja vu; see `doc/design/farrago.md`.
+
 From `selfsim`. Offline, each window is replaced by the most similar louder
 window in the whole file. Live: replace the current frame with the most
 similar louder frame from the last N seconds. The sound dissolves into its
@@ -1486,6 +1506,8 @@ own strongest moments, a self-mosaic.
   per hop, fine.
 
 ### C5. saltus - bounce and splinter
+
+**2026-12-19: into farrago** as Splinter; see `doc/design/farrago.md`.
 
 From `bounce`, `shrink` and `splinter`. A trigger captures a segment, which
 then repeats accelerating, decaying and shortening on each pass (COUNT,
@@ -1499,6 +1521,8 @@ before or after merging back into the source.
 
 ### C6. volitatio - zigzag oscillator
 
+**2026-12-19: into farrago** as Hover; see `doc/design/farrago.md`.
+
 From `hover2`. Over a live buffer, read forward and back from a zero crossing
 around a location, then output the same read inverted, so every read becomes
 a symmetrical, zero-centred waveform.
@@ -1510,6 +1534,8 @@ a symmetrical, zero-centred waveform.
 
 ### C7. vacillatio - packet phasing
 
+**2026-12-19: into farrago** as the later crooked bank (Packets); see `doc/design/farrago.md`.
+
 From `phasor`. Two to eight copies of the signal, offset in time (up to
 500 ms), each one shifting pitch up to 12 semitones and back inside every
 packet at PHASFRQ. Wishart's own note: not to be compared with a standard
@@ -1520,10 +1546,14 @@ phaser.
 
 ### C8. waver - harmonic to inharmonic and back (extends S5)
 
+**2026-12-19: into farrago** as Waver; see `doc/design/farrago.md`.
+
 `strange waver`: the spectrum oscillates between its harmonic state and a
 stretched, inharmonic one at VIBFRQ, above BOTFRQ. S5 with an LFO built in.
 
 ### C9. tunevary - spectrum onto a pitch template (extends S4)
+
+**2026-12-19: into farrago** as considered, not taken (see the design doc); see `doc/design/farrago.md`.
 
 `tunevary` and `spectune`: spectral frequencies replaced by harmonics of the
 given pitch(es), with focus, clarity and trace controls; spectune also snaps
@@ -1532,11 +1562,15 @@ harmonics. A poly V/OCT input makes S4 a chord-driven spectral tuner.
 
 ### C10. caltrain, drunk, weave - time blurs (extends S6)
 
+**2026-12-19: into farrago** as Blur; see `doc/design/farrago.md`.
+
 `caltrain` time-blurs only the partials above a frequency, leaving the bass
 sharp. `blur drunk` takes a drunken walk among recent analysis windows,
 `blur weave` steps through them by a repeating pattern. Modes for S6.
 
 ### C11. speculate - change ringing on spectral channels (extends 1. campanae)
+
+**2026-12-19: into farrago** as Ringing; see `doc/design/farrago.md`.
 
 `speculate` permutes spectral channel data step by step with the Plain Bob
 sequence from English change ringing. The same permutation engine as
@@ -1544,12 +1578,16 @@ campanae, applied to a spectrum instead of a sequence.
 
 ### C12. specsphinx, spectwin, specenv, combine - cross-synthesis (E1, E3)
 
+**2026-12-19: moved to commixtio** (below), the two-input module.
+
 `specsphinx` (amplitudes of B on frequencies of A, with balances),
 `spectwin` (frequency and envelope dominance of B), `specenv` (spectral
 envelope transfer), `combine max / mean / diff`. Erbe sweep E1 and E3
 territory; take modes from here rather than a further module.
 
 ### C13. a spectral toolbox (S0 modes)
+
+**2026-12-19: into farrago** as Fold and Sieve; see `doc/design/farrago.md`.
 
 `specfold` (fold, invert or randomize part of the spectrum), `strange invert`,
 `focus exag` (widen troughs or peaks), `blur scatter` (keep N random blocks),
@@ -1566,6 +1604,37 @@ as modes on whichever spectral module ships first, not as modules.
   corners of the library.
 - **texture**: driven by note lists.
 - **ceracu**: polyrhythmic loops, tabes and olim territory.
+
+## farrago and commixtio (2026-12-19)
+
+Most of the Erbe and CDP sweeps, and SC1, went into **farrago**, one strange
+multi-effect with many engines and four knobs whose meaning follows the
+engine (`doc/design/farrago.md`). Each entry taken is marked in place. The
+processes that need a second audio source stay out of it, for this module:
+
+### X1. commixtio - two-source process mixer
+
+Two stereo inputs, A and B, and an engine knob, as farrago has, but every
+engine is a way of making one sound out of two. Built on farrago's spectral
+core and its wavecycle cutter, so it comes after farrago.
+
+- **Interact** (C3, CDP `distort interact`): wavecycles of A and B
+  interleaved, or A's cycle lengths imposed on B's cycle shapes. Zero
+  latency.
+- **Mutate** (E1, SoundHack `Mutate.c`): Polansky's morphological mutation,
+  a mutant that integrates frame-to-frame deltas, with the USIM / UUIM /
+  ISIM / IUIM / LCM modes, OMEGA and DELTA EMPHASIS.
+- **Intersect** (E3, `Convolve.c` and crossconvolution): the short-time
+  spectral product, with BRIGHTEN, MOVING and a HOLD that freezes B.
+- **Sphinx, Twin, Envelope, Combine** (C12, CDP `specsphinx`, `spectwin`,
+  `specenv`, `combine max / mean / diff`): amplitudes of one on the
+  frequencies of the other, envelope transfer, max, mean and difference.
+- The MIX knob is a crossfade A to result to B rather than dry/wet, and the
+  structure salvaged from the Chase Bliss entry (two channels aware of each
+  other) is worth trying here.
+- **Library check: not done for the module as a whole.** The Erbe and CDP
+  sweeps found no live two-input convolver and no mutation; re-check before
+  starting.
 
 ## Considered and dropped
 
