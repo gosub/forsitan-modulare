@@ -73,7 +73,7 @@ PLATES = {
         threshold=50,                    # % grey: the ink, not the paper
         turd=20,                         # potrace: specks under this many pixels go
         least=0.08,                      # mm^2: traced shapes smaller than this go
-        top=11.0, bottom=127.0,          # mm: between the title and the panel's foot
+        top=11.0, bottom=118.0,          # mm: the trunk's foot just above the logo
     ),
 
     # The figures of adest's panel, each traced alone into a box of its own
