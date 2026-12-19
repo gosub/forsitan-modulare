@@ -123,7 +123,7 @@ struct Header : Engine {
         int loopW = 0, loopR = 0;
         bool looping = false;
         DcBlock dc; // the wrong decodes can sit off centre
-        float powRight = 0.f, powWrong = 0.f;
+        float powRight = 0.f, powWrong = 0.f, powMix = 0.f;
         OnePole tone;
         void reset() {
             phase = 1.f;
@@ -135,7 +135,7 @@ struct Header : Engine {
             loopW = loopR = 0;
             looping = false;
             dc.reset();
-            powRight = powWrong = 0.f;
+            powRight = powWrong = powMix = 0.f;
             tone.reset();
         }
     };
@@ -269,6 +269,10 @@ struct Header : Engine {
                 c.powWrong += follow * (wrong * wrong - c.powWrong);
                 wrong *= std::min(4.f, std::sqrt((c.powRight + 1e-9f) / (c.powWrong + 1e-9f)));
                 float y = right + (wrong - right) * blend;
+                // a wrong decode can be the right one turned over, and
+                // half of each then cancels: the blend is matched as well
+                c.powMix += follow * (y * y - c.powMix);
+                y *= std::min(4.f, std::sqrt((c.powRight + 1e-9f) / (c.powMix + 1e-9f)));
                 out[k][i] = c.tone.lp(y);
             }
         }
