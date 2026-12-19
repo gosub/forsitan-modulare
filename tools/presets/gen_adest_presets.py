@@ -8,6 +8,10 @@ src/adest/adest.hpp so they are written down once. A preset is every knob plus
 the twelve seeds: the seeds are what make a snapshot sound as it does, and
 they go in the preset's data, where loading it draws no new ones. MIX is left
 at 0 (the voices into the reverb), as the firmware leaves it alone on a load.
+
+The firmware numbers its snapshots; here each is named after an alchemist,
+in the Latin form they wrote under or are cited by, matched loosely to the
+sound (see NAMES).
 """
 import json
 import os
@@ -22,6 +26,26 @@ OUT = os.path.join(ROOT, 'presets', 'adest')
 VAR0, RND0 = 0, 6
 SIZE, ASYM, DECAY, MIX, HP, LP = 12, 13, 14, 15, 16, 17
 
+# In the firmware's order; the first is the module's default.
+NAMES = [
+    'basilius',     # Basilius Valentinus, whose Azoth the panel is after
+    'hermes',       # Hermes Trismegistus
+    'paracelsus',
+    'morienus',     # Morienus, the hermit who taught Khalid ibn Yazid
+    'geber',        # Jabir ibn Hayyan
+    'cleopatra',    # of the Chrysopoea, whose ouroboros is on the panel
+    'zosimus',      # Zosimos of Panopolis
+    'kelley',       # Edward Kelley
+    'philalethes',  # Eirenaeus Philalethes
+    'lullus',       # Ramon Llull, or the alchemist who wrote as him
+    'flamel',       # Nicolas Flamel
+    'khunrath',     # Heinrich Khunrath
+    'sendivogius',  # Michael Sendivogius
+    'rhazes',       # Abu Bakr al-Razi
+    'maier',        # Michael Maier, Atalanta fugiens: alchemy set as fugues
+    'fulcanelli',
+]
+
 
 def snapshots():
     text = open(HEADER).read()
@@ -35,7 +59,7 @@ def snapshots():
         nums = [float(x.strip().rstrip('f')) for x in rest.split(',') if x.strip()]
         assert len(ch) == 6 and len(nums) == 5, (chans, rest)
         out.append((ch, nums))
-    assert len(out) == 16, len(out)
+    assert len(out) == 16 == len(NAMES), len(out)
     return out
 
 
@@ -58,7 +82,7 @@ def main():
             'params': [{'value': float(values[k]), 'id': k} for k in sorted(values)],
             'data': {'seeds': [[bs1, bs2] for (_, _, bs1, bs2) in ch]},
         }
-        path = os.path.join(OUT, 'snapshot_%02d.vcvm' % (i + 1))
+        path = os.path.join(OUT, '%02d_%s.vcvm' % (i + 1, NAMES[i]))
         with open(path, 'w') as f:
             json.dump(preset, f, indent=2)
             f.write('\n')

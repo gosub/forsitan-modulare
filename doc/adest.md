@@ -129,9 +129,21 @@ and scaled so +-5 V is the firmware's full scale.
 
 ## Presets
 
-The sixteen snapshots the firmware ships, as `snapshot_01` to
-`snapshot_16` in the preset menu, seeds included. Each sets **mix** to 0.
-The module's defaults are snapshot 1.
+The sixteen snapshots the firmware ships, in its order, seeds included.
+The firmware numbers them; here each is named after an alchemist:
+
+| # | preset | # | preset |
+|---|---|---|---|
+| 1 | basilius | 9 | philalethes |
+| 2 | hermes | 10 | lullus |
+| 3 | paracelsus | 11 | flamel |
+| 4 | morienus | 12 | khunrath |
+| 5 | geber | 13 | sendivogius |
+| 6 | cleopatra | 14 | rhazes |
+| 7 | zosimus | 15 | maier |
+| 8 | kelley | 16 | fulcanelli |
+
+Each sets **mix** to 0. The module's defaults are the first, basilius.
 
 ## Differences from the hardware
 
