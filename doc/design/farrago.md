@@ -477,3 +477,35 @@ round twenty:
   Alternate. Two Hann packets a stream overlapping by half, the streams
   staggered by 1/8 of a packet each; summed over the square root of the
   stream count. Mono output (no poly into pavo, as the idea had it).
+
+Phase 5, 2026-12-19: the manual completed, the audition, the panel art.
+
+- **Panel**: `tools/panels/trace_plate.py` is `gen_locus_plate.py` made
+  general, a table of plates (Commons file, crop, a mask painted white over
+  what is not the picture, threshold, potrace speck size, and a least area
+  below which traced shapes are dropped). Loudon's figure 1045 is traced at
+  1200 px wide with the figure number masked; 322 of 918 shapes are under
+  0.08 mm² and go, which thins the hanging twigs without losing the tree.
+  It fits the panel's width, so the crown starts under the display and the
+  trunk stands behind the jacks. `gen_farrago_panel.py` slips it in above
+  the background at `#303030`. When locus is rebased, its plate moves into
+  the same table and `gen_locus_plate.py` goes.
+- **Audition**: 28 items, one an engine plus the module; ENGINE's labels are
+  built from the engines at run time, so `modspec.py` learned to read a
+  `configSwitch` whose labels are a variable, and the range is written out
+  (`static_assert` against `kEngineCount`).
+- **Manual**: procedures added (start an engine, HOLD, pitch CV, teaching
+  Imprint, Waver from an envelope), and the panel's credit.
+
+What STE cost and gave, for the decision on other manuals: it gave a manual
+that is even (every engine the same shape: what it does, a knob table, a
+variant table, HOLD last) and short sentences that read quickly on a
+second visit; procedures as numbered imperatives are clearer than the
+plugin's usual prose. It cost words where the sound has to be named: no
+"-ing" forms and the approved senses push out the ordinary way to say
+"smear", "wash" or "swirl", so the manual says what the engine does and
+seldom what it sounds like, which the audition and the readme then carry.
+No STE dictionary checker was run: the rules were kept by hand (sentence
+lengths checked by script in the procedures), so it is STE in spirit, not
+certified. A reasonable split: STE for procedures and control tables in
+every manual, ordinary prose for the descriptions of sound.

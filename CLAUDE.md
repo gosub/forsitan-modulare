@@ -497,7 +497,12 @@ global pip install):
   Goetia seals fetched from Wikimedia Commons and traced with potrace (pass
   `--potrace "nix shell --extra-experimental-features 'nix-command flakes'
   nixpkgs#potrace --command potrace"`; it checks every seal is public
-  domain), and
+  domain),
+  `gen_farrago_panel.py`, the standard panel over a traced botanical plate
+  (same `svg=` hook), and `trace_plate.py <plate>`, which fetches a
+  public-domain plate from Commons (licence checked), masks, thresholds,
+  potraces and thins it into `tools/panels/<plate>_plate.svg` (pass
+  `--potrace` as for the symbols above), and
   `gen_pellicula_panel.py`, generates `res/pellicula.svg`
   (background art for the matrix panel; widgets are placed in code).
 - `tools/release/` - `sync_version.py`, repoints every `manualUrl` /
