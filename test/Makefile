@@ -11,7 +11,7 @@ SMOKE_MODULES = draen rete ululo tabes lustro bulla perge vorax textor imber syl
                 guttur vespae quadrare vestigia antrum caligo raucus tundo \
                 cartilago scrupea viginti gradus materiae aether vates artifex \
                 radix olim nodi rubigo spira venefica libella \
-                cumuli medulla fides lusor
+                cumuli medulla fides lusor farrago
 SMOKE_BINS = $(addprefix smoke_,$(SMOKE_MODULES))
 
 # Cross-module harnesses, run by `check` alongside the per-module ones.
@@ -27,7 +27,7 @@ all: draen_sweep perge_render guttur_probe vespae_probe antrum_probe \
      scrupea_probe viginti_probe materiae_probe materiae_presets materiae_random \
      aether_probe vates_probe artifex_probe radix_probe olim_probe nodi_probe \
      rubigo_probe spira_probe venefica_probe medulla_probe fides_probe \
-     lusor_probe $(SMOKE_BINS) $(CROSS_BINS)
+     lusor_probe farrago_probe $(SMOKE_BINS) $(CROSS_BINS)
 
 # Every one of the 150 programs at the defaults: level, DC, centroid, CV OUT
 # and the nearest other program, flagging silent and duplicate ones. It drives
@@ -71,6 +71,16 @@ medulla_probe: medulla_probe.cpp $(wildcard ../src/medulla/*.hpp)
 # the same notes from the same seed, CPU). Drives the headers alone;
 # `measure` exits nonzero on a failed check.
 lusor_probe: lusor_probe.cpp $(wildcard ../src/lusor/*.hpp)
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+# The strange multi-effect's engines: `measure` checks every engine and
+# variant (MIX at zero is the input, delayed by the reported latency; finite
+# and under 12 V on five signals at the knobs' corners, HOLD on and off; the
+# same seed giving the same samples), Wavesets with nothing to do passing the
+# input through, Header's correct decode, and an engine switch without a
+# jump; `cpu` per engine; `one ...` renders a file to listen. Drives the
+# headers alone; `measure` exits nonzero on a failed check.
+farrago_probe: farrago_probe.cpp $(wildcard ../src/farrago/*.hpp)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 # One circle's laps (each SPIRAL times the last, the converging one ending at
@@ -206,6 +216,7 @@ smoke_medulla: $(wildcard ../src/medulla/*.hpp)
 smoke_fides: $(wildcard ../src/fides/*.hpp)
 
 smoke_lusor: $(wildcard ../src/lusor/*.hpp)
+smoke_farrago: $(wildcard ../src/farrago/*.hpp)
 
 # Not one module's harness: it exercises both users of src/imber/.
 smoke_oom: smoke_oom.cpp smoke_harness.hpp ../src/imber.cpp ../src/sylla.cpp \

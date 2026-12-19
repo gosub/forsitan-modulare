@@ -1,0 +1,397 @@
+// farrago_probe - measurements of the farrago engines, driving the core
+// headers alone (no Rack).
+//
+//   farrago_probe measure          every check below; exits nonzero on a failure
+//   farrago_probe cpu              CPU per engine and variant, 48 kHz stereo
+//   farrago_probe one <in.wav> <out.wav> <engine> <variant> <mix> <p1> <p2> <p3> <p4> [linked] [hold]
+//                                  one setting over a file, to listen
+//
+// measure, for every engine and variant:
+//   - MIX at zero is the input, delayed by the latency the core reports
+//   - finite, and under 12 V, on a sine, noise, clicks, silence and a
+//     full-scale square, with the knobs at both ends, the default and at
+//     random, HOLD on and off
+//   - the same seed and input give the same samples
+// and for the engines themselves:
+//   - Wavesets with nothing to do (no repeats, nothing omitted, reversed or
+//     swapped) is the input delayed by its latency, per channel and linked
+//   - Wavesets Reverse at full keeps the level of a sine
+//   - Header's correct decode at full rate follows the input (SNR)
+//   - switching engines fades: no jump larger than the signal's own steps
+
+#include "../src/farrago/core.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace farrago;
+
+static int failures = 0;
+static void check(const char* what, bool ok, double value) {
+    printf("%-60s %12.6g  %s\n", what, value, ok ? "ok" : "FAIL");
+    if (!ok) failures++;
+}
+
+static const float SR = 48000.f;
+
+enum Signal { SINE, NOISE, CLICKS, SILENCE, SQUARE, SIGNALS };
+static const char* kSignalNames[SIGNALS] = {"sine", "noise", "clicks", "silence", "square"};
+
+struct Source {
+    Signal kind;
+    Rng rng;
+    double ph = 0.0;
+    long n = 0;
+    explicit Source(Signal k, uint64_t seed = 7) : kind(k) { rng.seed(seed); }
+    void next(float& l, float& r) {
+        switch (kind) {
+            case SINE:
+                l = 5.f * (float)std::sin(ph);
+                r = 5.f * (float)std::sin(ph * 1.5);
+                ph += 2.0 * M_PI * 220.0 / SR;
+                break;
+            case NOISE: l = 5.f * rng.bi(); r = 5.f * rng.bi(); break;
+            case CLICKS: l = r = (n % 4801 == 0) ? 10.f : 0.f; break;
+            case SILENCE: l = r = 0.f; break;
+            default: l = r = ((n / 109) & 1) ? 10.f : -10.f; break;
+        }
+        n++;
+    }
+};
+
+struct Run {
+    Core core;
+    float knobs[5] = {0.5f, 0.5f, 0.5f, 0.5f, 1.f};
+    bool hold = false;
+    Run(int engine, int variant, bool linked = false, uint64_t seed = 1) {
+        core.select(engine, variant);
+        core.cur = core.want;
+        core.ctx.linked = linked;
+        core.setSampleRate(SR);
+        core.reseed(seed);
+    }
+    void tick(float l, float r, float& ol, float& orr) { core.tick(l, r, knobs, hold, ol, orr); }
+};
+
+// MIX at zero: the output is the input `delay` samples later.
+static void checkDry(int e, int v) {
+    Run run(e, v);
+    run.knobs[4] = 0.f;
+    Source src(NOISE);
+    int d = run.core.totalLatency();
+    std::vector<float> inL, inR;
+    double worst = 0.0;
+    for (long i = 0; i < (long)(SR * 0.5f); i++) {
+        float l, r, ol, orr;
+        src.next(l, r);
+        inL.push_back(l);
+        inR.push_back(r);
+        run.tick(l, r, ol, orr);
+        if (i >= d) {
+            worst = std::max(worst, (double)std::fabs(ol - inL[i - d]));
+            worst = std::max(worst, (double)std::fabs(orr - inR[i - d]));
+        }
+    }
+    char name[128];
+    snprintf(name, sizeof name, "%s/%s mix 0 is the input, %d late", run.core.engine()->name(),
+             run.core.engine()->variantName(v), d);
+    check(name, worst < 1e-5, worst);
+}
+
+static void checkSafe(int e, int v) {
+    double peak = 0.0;
+    long bad = 0;
+    Rng pick;
+    pick.seed(99);
+    for (int setting = 0; setting < 6; setting++) {
+        for (int s = 0; s < SIGNALS; s++) {
+            Run run(e, v, setting & 1);
+            for (int k = 0; k < 4; k++)
+                run.knobs[k] = setting == 0 ? 0.f : setting == 1 ? 1.f : setting == 2 ? 0.5f : pick.uni();
+            Source src((Signal)s);
+            for (long i = 0; i < (long)(SR * 0.6f); i++) {
+                run.hold = setting >= 3 && i > SR * 0.3f;
+                float l, r, ol, orr;
+                src.next(l, r);
+                run.tick(l, r, ol, orr);
+                if (!std::isfinite(ol) || !std::isfinite(orr)) bad++;
+                else peak = std::max(peak, (double)std::max(std::fabs(ol), std::fabs(orr)));
+            }
+        }
+    }
+    Run run(e, v);
+    char name[128];
+    snprintf(name, sizeof name, "%s/%s finite, peak V", run.core.engine()->name(), run.core.engine()->variantName(v));
+    check(name, bad == 0 && peak < 12.0, peak);
+}
+
+static void checkSeed(int e, int v) {
+    std::vector<float> a, b;
+    for (int pass = 0; pass < 2; pass++) {
+        Run run(e, v, false, 1234);
+        run.knobs[2] = 0.8f;
+        Source src(NOISE, 5);
+        std::vector<float>& out = pass ? b : a;
+        for (long i = 0; i < (long)(SR * 0.5f); i++) {
+            float l, r, ol, orr;
+            src.next(l, r);
+            run.tick(l, r, ol, orr);
+            out.push_back(ol);
+            out.push_back(orr);
+        }
+    }
+    Run run(e, v);
+    char name[128];
+    snprintf(name, sizeof name, "%s/%s same seed, same samples", run.core.engine()->name(), run.core.engine()->variantName(v));
+    check(name, a == b, a == b ? 0 : 1);
+}
+
+// Wavesets with nothing to do: the wet signal is the input, delayed.
+static void checkWavesetsIdentity(int v, bool linked) {
+    Run run(0, v, linked);
+    run.knobs[1] = 0.f; // no repeats, nothing omitted, reversed or swapped
+    run.knobs[2] = 0.f;
+    Source src(SINE);
+    int d = run.core.totalLatency();
+    std::vector<float> inL, inR;
+    double worst = 0.0;
+    for (long i = 0; i < (long)(SR * 1.f); i++) {
+        float l, r, ol, orr;
+        src.next(l, r);
+        inL.push_back(l);
+        inR.push_back(r);
+        run.tick(l, r, ol, orr);
+        if (i > SR * 0.2f) {
+            worst = std::max(worst, (double)std::fabs(ol - inL[i - d]));
+            worst = std::max(worst, (double)std::fabs(orr - inR[i - d]));
+        }
+    }
+    char name[128];
+    snprintf(name, sizeof name, "Wavesets/%s at zero is the input (%s), worst V", run.core.engine()->variantName(v),
+             linked ? "linked" : "per channel");
+    check(name, worst < 0.02, worst);
+}
+
+static double rmsOf(Run& run, Signal s, float seconds) {
+    Source src(s);
+    double sum = 0.0;
+    long n = 0;
+    for (long i = 0; i < (long)(SR * seconds); i++) {
+        float l, r, ol, orr;
+        src.next(l, r);
+        run.tick(l, r, ol, orr);
+        if (i > SR * 0.2f) { sum += ol * ol; n++; }
+    }
+    return std::sqrt(sum / std::max(1L, n));
+}
+
+static void checkWavesetsReverse() {
+    Run run(0, Wavesets::REVERSE);
+    run.knobs[1] = 1.f;
+    double r = rmsOf(run, SINE, 1.f);
+    check("Wavesets/Reverse at full keeps a sine's level (V RMS, 3.54 in)", std::fabs(r - 3.54) < 0.35, r);
+}
+
+// Header's correct decode, at the full rate: the codec's own noise only.
+static void checkHeaderRight(int v) {
+    Run run(1, v);
+    run.knobs[0] = 1.f;  // full rate
+    run.knobs[1] = 0.f;  // the correct decode
+    run.knobs[2] = 0.f;  // no errors
+    run.knobs[3] = 1.f;  // tone open
+    Source src(SINE);
+    int d = run.core.totalLatency();
+    std::vector<float> in;
+    double sig = 0.0, err = 0.0;
+    for (long i = 0; i < (long)(SR * 1.f); i++) {
+        float l, r, ol, orr;
+        src.next(l, r);
+        in.push_back(l);
+        run.tick(l, r, ol, orr);
+        if (i > SR * 0.3f) {
+            // the tone filter at 20 kHz lags a sample at most: compare to the best of two
+            float e0 = ol - in[i - d], e1 = ol - in[i - d - 1];
+            float e = std::fabs(e0) < std::fabs(e1) ? e0 : e1;
+            sig += in[i - d] * in[i - d];
+            err += e * e;
+        }
+    }
+    double snr = 10.0 * std::log10(sig / std::max(1e-12, err));
+    char name[128];
+    snprintf(name, sizeof name, "Header/%s correct decode SNR dB", run.core.engine()->variantName(v));
+    // ADPCM tracks a 220 Hz sine closely, signed 8-bit is 8 bits, the G.711 codecs ~35 dB
+    check(name, snr > 25.0, snr);
+}
+
+// Switching engine under a sine: the largest sample-to-sample step stays
+// near the sine's own (5 V at 220 Hz steps at most 0.144 V).
+static void checkSwitch() {
+    Run run(0, 0);
+    run.knobs[1] = 0.f;
+    run.knobs[2] = 0.f;
+    Source src(SINE);
+    float prev = 0.f;
+    double worst = 0.0;
+    for (long i = 0; i < (long)(SR * 1.5f); i++) {
+        if (i == (long)(SR * 0.5f)) run.core.select(1, 0);
+        if (i == (long)(SR * 1.0f)) run.core.select(0, 1);
+        float l, r, ol, orr;
+        src.next(l, r);
+        run.tick(l, r, ol, orr);
+        if (i > SR * 0.2f) worst = std::max(worst, (double)std::fabs(ol - prev));
+        prev = ol;
+    }
+    check("engine switch: largest step, V", worst < 1.0, worst);
+}
+
+static int measure() {
+    Core probe;
+    for (int e = 0; e < kEngineCount; e++) {
+        int nv = std::max(1, probe.engines[e]->variantCount());
+        for (int v = 0; v < nv; v++) {
+            checkDry(e, v);
+            checkSafe(e, v);
+            checkSeed(e, v);
+        }
+    }
+    for (int v = 0; v < Wavesets::VARIANTS; v++) {
+        checkWavesetsIdentity(v, false);
+        checkWavesetsIdentity(v, true);
+    }
+    checkWavesetsReverse();
+    for (int v = 0; v < Header::VARIANTS; v++) checkHeaderRight(v);
+    checkSwitch();
+    printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}
+
+static int cpu() {
+    Core probe;
+    for (int e = 0; e < kEngineCount; e++) {
+        int nv = std::max(1, probe.engines[e]->variantCount());
+        for (int v = 0; v < nv; v++) {
+            Run run(e, v);
+            Source src(NOISE);
+            const long n = (long)(SR * 10.f);
+            std::vector<float> in(2 * n);
+            for (long i = 0; i < n; i++) src.next(in[2 * i], in[2 * i + 1]);
+            float sink = 0.f;
+            auto t0 = std::chrono::steady_clock::now();
+            for (long i = 0; i < n; i++) {
+                float ol, orr;
+                run.tick(in[2 * i], in[2 * i + 1], ol, orr);
+                sink += ol;
+            }
+            double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            printf("%-10s %-20s %6.2f%% of one core%s\n", run.core.engine()->name(), run.core.engine()->variantName(v),
+                   100.0 * s / 10.0, sink == 1.234f ? " " : "");
+        }
+    }
+    return 0;
+}
+
+// --- WAV in and out, enough for listening ---
+
+static bool readWav(const char* path, std::vector<float>& l, std::vector<float>& r, int& rate) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    std::vector<unsigned char> d;
+    unsigned char buf[65536];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, f)) > 0) d.insert(d.end(), buf, buf + got);
+    fclose(f);
+    if (d.size() < 44 || memcmp(d.data(), "RIFF", 4) || memcmp(d.data() + 8, "WAVE", 4)) return false;
+    int fmt = 0, ch = 0, bits = 0;
+    size_t p = 12;
+    while (p + 8 <= d.size()) {
+        uint32_t len;
+        memcpy(&len, d.data() + p + 4, 4);
+        const unsigned char* c = d.data() + p + 8;
+        if (!memcmp(d.data() + p, "fmt ", 4)) {
+            uint16_t f16;
+            memcpy(&f16, c, 2); fmt = f16;
+            memcpy(&f16, c + 2, 2); ch = f16;
+            uint32_t sr32;
+            memcpy(&sr32, c + 4, 4); rate = (int)sr32;
+            memcpy(&f16, c + 14, 2); bits = f16;
+            if (fmt == 0xfffe) { memcpy(&f16, c + 24, 2); fmt = f16; }
+        } else if (!memcmp(d.data() + p, "data", 4)) {
+            int bytes = bits / 8;
+            size_t frames = std::min((size_t)len, d.size() - p - 8) / (bytes * ch);
+            for (size_t i = 0; i < frames; i++) {
+                float s[2] = {0.f, 0.f};
+                for (int k = 0; k < std::min(ch, 2); k++) {
+                    const unsigned char* x = c + (i * ch + k) * bytes;
+                    if (fmt == 3 && bits == 32) memcpy(&s[k], x, 4);
+                    else if (bits == 16) { int16_t v; memcpy(&v, x, 2); s[k] = v / 32768.f; }
+                    else if (bits == 24) { int v = (x[0] << 8) | (x[1] << 16) | (x[2] << 24); s[k] = (v >> 8) / 8388608.f; }
+                    else if (bits == 32) { int32_t v; memcpy(&v, x, 4); s[k] = v / 2147483648.f; }
+                }
+                if (ch == 1) s[1] = s[0];
+                l.push_back(s[0]);
+                r.push_back(s[1]);
+            }
+            return true;
+        }
+        p += 8 + len + (len & 1);
+    }
+    return false;
+}
+
+static void writeWav(const char* path, const std::vector<float>& l, const std::vector<float>& r, int rate) {
+    FILE* f = fopen(path, "wb");
+    if (!f) return;
+    uint32_t n = (uint32_t)l.size(), data = n * 2 * 4, riff = 36 + data, fmtLen = 16, sr = rate, br = rate * 8;
+    uint16_t fmt = 3, ch = 2, align = 8, bits = 32;
+    fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVE", 1, 4, f);
+    fwrite("fmt ", 1, 4, f); fwrite(&fmtLen, 4, 1, f); fwrite(&fmt, 2, 1, f); fwrite(&ch, 2, 1, f);
+    fwrite(&sr, 4, 1, f); fwrite(&br, 4, 1, f); fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f);
+    fwrite("data", 1, 4, f); fwrite(&data, 4, 1, f);
+    for (uint32_t i = 0; i < n; i++) { fwrite(&l[i], 4, 1, f); fwrite(&r[i], 4, 1, f); }
+    fclose(f);
+}
+
+static int one(int argc, char** argv) {
+    if (argc < 11) {
+        fprintf(stderr, "one <in.wav> <out.wav> <engine> <variant> <mix> <p1> <p2> <p3> <p4> [linked] [hold]\n");
+        return 2;
+    }
+    std::vector<float> l, r;
+    int rate = 48000;
+    if (!readWav(argv[2], l, r, rate)) { fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
+    Core core;
+    core.select(atoi(argv[4]), atoi(argv[5]));
+    core.cur = core.want;
+    core.ctx.linked = argc > 11 && atoi(argv[11]);
+    core.setSampleRate((float)rate);
+    core.reseed(1);
+    float k[5] = {(float)atof(argv[7]), (float)atof(argv[8]), (float)atof(argv[9]), (float)atof(argv[10]),
+                  (float)atof(argv[6])};
+    bool hold = argc > 12 && atoi(argv[12]);
+    std::vector<float> ol, orr;
+    // input at 5 V for full scale, output back to full scale; a tail to let it ring out
+    size_t tail = (size_t)(core.totalLatency() + rate);
+    for (size_t i = 0; i < l.size() + tail; i++) {
+        float a = i < l.size() ? l[i] * 5.f : 0.f, b = i < l.size() ? r[i] * 5.f : 0.f;
+        float x, y;
+        core.tick(a, b, k, hold, x, y);
+        ol.push_back(x / 5.f);
+        orr.push_back(y / 5.f);
+    }
+    writeWav(argv[3], ol, orr, rate);
+    printf("%s / %s -> %s\n", core.engine()->name(), core.engine()->variantName(core.engine()->variant), argv[3]);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    std::string cmd = argc > 1 ? argv[1] : "measure";
+    if (cmd == "measure") return measure();
+    if (cmd == "cpu") return cpu();
+    if (cmd == "one") return one(argc, argv);
+    fprintf(stderr, "farrago_probe measure | cpu | one ...\n");
+    return 2;
+}
