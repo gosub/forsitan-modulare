@@ -543,6 +543,20 @@
         "Noise",
         "Random",
         "Physical modeling"
+
+      ]
+    },
+    {
+      "slug": "adest",
+      "name": "adest",
+      "description": "Eight sine voices coupled through one FM/RM bus into an eight-line crossfed reverb (Paradox port).",
+      "manualUrl": "https://github.com/gosub/forsitan-modulare/blob/v2.17.4/doc/adest.md",
+      "tags": [
+        "Synth voice",
+        "Oscillator",
+        "Reverb",
+        "Effect",
+        "Random"
       ]
     }
   ]
