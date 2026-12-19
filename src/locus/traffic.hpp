@@ -27,7 +27,8 @@
 // The horn and the air brakes of the earlier version are gone: no patch.
 // For Scenes, emergency() sends one vehicle by with a two-tone siren (two
 // notes a fourth apart, 435 and 580 Hz, 0.6 s each, a square through a horn
-// band), faster than the traffic, from about 900 m off: the siren is far
+// band), faster than the traffic, from about 450 m off and gone within
+// 220 m: the siren is far
 // louder than a car, so it is placed with a larger reference distance and
 // the air takes more of its top, and a send of it goes into a street echo
 // (four facade reflections and a short feedback delay network, about 1.5 s,
@@ -66,7 +67,7 @@ struct Traffic : Engine {
         bool on = false;
         Mover mv;
         int type = CAR, mode = CRUISE, gear = 0;
-        float dir = 1.f, end = 80.f, v = 10.f, vK = 1.f, rpmK = 1.f, age = 0.f;
+        float dir = 1.f, end = 80.f, endOut = 80.f, v = 10.f, vK = 1.f, rpmK = 1.f, age = 0.f;
         // the engine (engine003.pd)
         MvCarEngine eng;
         float rpm = 2000.f, rpmLo = 1500.f, rpmHi = 3000.f, load = 0.5f;
@@ -149,11 +150,9 @@ struct Traffic : Engine {
     float platoonDir = 1.f;
     int platoonLane = 0;
 
-    // Scenes can move the road away across the fields, metres
-    float roadOffset = 0.f;
     // where the near kerb is, how far along the road vehicles are heard
-    float kerb() const { static const float k[3] = {2.5f, 14.f, 2.f}; return k[variant] + roadOffset; }
-    float reach() const { static const float r[3] = {70.f, 170.f, 320.f}; return r[variant] + 1.5f * roadOffset; }
+    float kerb() const { static const float k[3] = {2.5f, 14.f, 2.f}; return k[variant]; }
+    float reach() const { static const float r[3] = {70.f, 170.f, 320.f}; return r[variant]; }
     int laneCount() const {
         int n = 1 + (int)(lanes * 3.99f);
         return variant == RING ? 2 * n : n;
@@ -240,7 +239,7 @@ struct Traffic : Engine {
     void emergency(Context& ctx) {
         Rng& rng = *ctx.rng;
         float dir = rng.chance(0.5f) ? 1.f : -1.f;
-        spawn(ctx, 0, dir, 900.f, true);
+        spawn(ctx, 0, dir, 450.f, true);
     }
 
     void spawn(Context& ctx, int lane, float dir, float startDist, bool siren = false) {
@@ -254,6 +253,8 @@ struct Traffic : Engine {
         q.age = 0.f;
         q.dir = dir;
         q.end = siren ? startDist : reach();
+        // where it is gone: the siren is let go sooner than it came
+        q.endOut = siren ? 0.5f * startDist : q.end;
         q.siren = siren;
         // what it is
         float pt = 0.4f * std::pow(mix, 1.7f), pb = 0.3f * std::pow(mix, 1.9f);
@@ -369,7 +370,7 @@ struct Traffic : Engine {
             if (!q.siren) q.v += (1.f - std::exp(-dtB / 1.5f)) * (baseSpeed() * q.vK - q.v);
             q.mv.vx = q.dir * q.v;
             q.mv.x += q.mv.vx * dtB;
-            if (q.mv.x * q.dir > q.end) { q.on = false; continue; }
+            if (q.mv.x * q.dir > q.endOut) { q.on = false; continue; }
 
             // revs and load
             if (q.mode == PULL) {
@@ -397,7 +398,8 @@ struct Traffic : Engine {
             q.wetG = wetness * std::pow(vRel, 1.3f) * (q.type == BIKE ? 0.4f : 1.f) * 1.4f;
 
             // fade in from the far end, out at the other
-            float edge = clampf((q.end - std::fabs(q.mv.x)) / (0.25f * q.end), 0.f, 1.f);
+            float side = q.mv.x * q.dir > 0.f ? q.endOut : q.end;
+            float edge = clampf((side - std::fabs(q.mv.x)) / (0.25f * side), 0.f, 1.f);
             float fade = edge * std::min(1.f, q.age / 0.3f);
             // the siren carries far: the vehicle is placed by its level, the
             // car's own sound scaled back to what it would be

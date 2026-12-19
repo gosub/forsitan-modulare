@@ -595,7 +595,7 @@ full engine of its own at its own variant and settings, mixed at the
 scene's levels. Two things no engine has are added where a scene needs
 them: an emergency vehicle going by and a woodpecker. The emergency vehicle
 is one of Traffic's cars, engine and tyres, under a two-tone siren, faster
-than the traffic: it starts some 900 m off, muffled by the air and heard
+than the traffic: it starts some 450 m off, muffled by the air and heard
 mostly through the echo of the street, the facades and a short reverberant
 tail, and comes out of it as it nears, then drops in pitch as it passes.
 
