@@ -410,3 +410,31 @@ from the above:
   cycle forward then inverted, a step at each half, brighter). FREQ spans
   8 octaves from C1 at 1 V/oct. Every read is measured from the sample at
   its crossing, so a cycle starts at zero even where no crossing was found.
+
+Phase 3, 2026-12-19: Arpeggiate, Deja vu, Imprint, Sieve, Blur, Waver,
+Ringing. Where it departs from the above:
+
+- **State that outlives a reload** is an Engine method set (stateSize,
+  saveState, loadState, clearState), saved in the module JSON by engine
+  name. Only Imprint uses it. Its curves are 64 log bands from 20 Hz to
+  20 kHz, so they hold across FFT sizes and sample rates.
+- **Arpeggiate's variants** are Up, Down, Up-down, Random (8 jumps a sweep:
+  one a sweep left it on silence for seconds) and Glisten; CDP's eight
+  arpeg modes became the four sweep shapes. A touched partial is the input
+  while the band is on it, then held and decaying. Trim x2.8: only what
+  the band touches sounds.
+- **Sieve's** keep or drop became four variants with DEPTH as the fourth
+  knob: a bipolar KEEP / DROP knob did nothing at its default.
+- **Blur** keeps up to 2 s of frames (magnitudes and frequencies, about
+  3 MB at 48 kHz); the weave patterns go forward one frame on average, so
+  the walk weaves round the present.
+- **Waver's STRETCH** runs 0.5 to 4 (1 at a third of the knob), so the
+  default stretches.
+- **Ringing** rings BELLS bands spread over WIDTH octaves from 100 Hz;
+  each band is transposed whole (by ratio, so its harmonics stay) to the
+  place of its bell. Plain Bob and Grandsire come round after 60 changes
+  on 6 and 30 on 5, measured.
+- **Deja vu** keeps 20 s of audio (8 MB at 48 kHz) and a description per
+  frame (loudness, 24 band shape); a frame taken is analysed again from
+  the audio. Frames under -70 dB are neither stored nor replaced.
+- **CPU**: about 1% of a core for each spectral engine.

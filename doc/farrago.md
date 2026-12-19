@@ -5,8 +5,13 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. Eight engines of nineteen are available: Wavesets,
-Reform, Fractal, Splinter, Hover, Header, Accumulate and Fold.
+Status: in development. All the engines of version 1 are available, fifteen
+in three groups:
+
+- Wavecycle: Wavesets, Reform, Fractal, Splinter, Hover.
+- Time: Header.
+- Spectral: Accumulate, Arpeggiate, Deja vu, Imprint, Fold, Sieve, Blur,
+  Waver, Ringing.
 
 ![farrago](../img/farrago.png)
 
@@ -33,7 +38,7 @@ MIX. There is also a delay of 32 samples in all engines.
 |---|---|
 | Wavesets, Reform, Fractal | 50 ms |
 | Splinter, Hover, Header | 32 samples |
-| Accumulate, Fold | the FFT size in samples (refer to the context menu): 21 ms, 43 ms or 85 ms at 48 kHz |
+| All spectral engines | the FFT size in samples (refer to the context menu): 21 ms, 43 ms or 85 ms at 48 kHz |
 
 When you change the engine, the wet signal goes down to zero in 10 ms. Then
 the new engine starts. After the delay of the new engine, the wet signal
@@ -60,6 +65,12 @@ comes up in 10 ms. A change of the FFT size has the same effect.
   - **Gate**: hold is on while the button is pushed or the input is high.
   - **Trigger**: each push of the button, or each rising edge at the input,
     changes hold from off to on, or from on to off.
+
+## What the module saves
+
+The patch keeps the engine, the variant, the knobs and the context menu
+settings. It also keeps the two curves that Imprint learns. When you change
+the engine, Imprint keeps its curves. Initialize clears them.
 
 ## Engines
 
@@ -242,6 +253,84 @@ sound.
 
 Note: with a long decay, the output can be louder than the input.
 
+### Arpeggiate (Spectral)
+
+A narrow band moves across the spectrum. The engine plays the parts of the
+sound that the band touches. After the band goes away, these parts continue
+and decay.
+
+| Knob | Function |
+|---|---|
+| P1 rate | The number of sweeps each second, from 0.05 to 20. |
+| P2 width | The width of the band, from a semitone to 2 octaves. In Glisten: the number of sets, from 2 to 32. |
+| P3 sustain | The decay time of a part after the band goes away, from 0.05 s to 10 s. |
+| P4 range | The range of the sweep, from 1 octave to 9 octaves. The center of the range is 1 kHz. |
+
+| Variant | What occurs |
+|---|---|
+| Up | The band moves from the bottom of the range to the top. |
+| Down | The band moves from the top of the range to the bottom. |
+| Up-down | The band moves up and then down. |
+| Random | The band goes to a random point, 8 times in each sweep. |
+| Glisten | The engine divides the parts of the range into sets at random. It plays the sets one after the other. |
+
+HOLD: a push, or a rising edge at the input, starts the sweep again from
+its start. Connect a clock to the HOLD input to keep the sweep in time with
+the clock.
+
+Note: the engine plays only the parts that the band touches. Thus the output
+can have gaps.
+
+### Deja vu (Spectral)
+
+The engine keeps the last seconds of the input in a memory. For each frame
+of the input, it finds a louder frame in the memory with a similar
+spectrum. Then it plays that frame in place of the input. The sound
+changes into its loudest moments.
+
+| Knob | Function |
+|---|---|
+| P1 memory | The length of the memory, from 0.5 s to 20 s. |
+| P2 similarity | How different a frame can be, from 1 dB to 20 dB in each band. Increase this value to replace more frames. |
+| P3 reuse | How many times the engine can use one frame of the memory, from 1 to 32. At the maximum, there is no limit. |
+| P4 loudness | How much louder a frame of the memory must be, from -6 dB to 12 dB. |
+
+The engine does not replace silence. After it uses a frame of the memory,
+it tries the next frame of the memory first. Thus a memory continues to
+play for some time.
+
+HOLD: the memory stops while hold is on. It does not take new frames, and
+its frames do not become older.
+
+Note: the output is usually louder than the input.
+
+### Imprint (Spectral)
+
+The engine learns spectra from the input and applies them to the input.
+
+To learn a spectrum, push HOLD (or set the HOLD input high) while the input
+plays the sound to learn. Release HOLD to stop. If MORPH is below the
+center, the engine learns curve A. If MORPH is above the center, it learns
+curve B.
+
+| Knob | Function |
+|---|---|
+| P1 morph | Selects a mix of curve A (minimum) and curve B (maximum). |
+| P2 depth | At the center, there is no change. Turn clockwise to apply the curve. Turn counterclockwise to apply the opposite of the curve. |
+| P3 | Filter: tilt, a slope from -6 dB to +6 dB for each octave, around 1 kHz. Gate: threshold, from -12 dB to +24 dB above the curve. |
+| P4 smooth | Filter: makes the curve smoother. Gate: makes the gate slower. |
+
+| Variant | What occurs |
+|---|---|
+| Filter | The input gets the shape of the curve. At the minimum of DEPTH, the engine removes the shape of the curve from the input. |
+| Gate | The curve is a floor. With DEPTH clockwise, the engine decreases the parts of the input that are below the floor. With DEPTH counterclockwise, it decreases the parts that are above the floor. |
+
+Use Gate to remove a constant noise: learn the noise alone, then turn DEPTH
+clockwise.
+
+Note: before the engine learns a curve, Filter does not change the input,
+and Gate uses a floor at -100 dB.
+
 ### Fold (Spectral)
 
 The engine moves the parts of the spectrum in a band. It does not change
@@ -272,6 +361,87 @@ again and again while hold is on.
 Note: in Fold, with P3 and P4 at zero, the output is the input. In Invert,
 with P3 and P4 at zero, the output is the input.
 
+### Sieve (Spectral)
+
+The engine selects some parts of the spectrum. It decreases the selected
+parts or the parts that are not selected.
+
+| Knob | Function |
+|---|---|
+| P1 count | The number of parts: 1 to 64 peaks, or 1 to 32 blocks. |
+| P2 rate | How frequently the engine selects again, from 0.25 to 50 times each second. At the maximum, it selects again for each frame. |
+| P3 width | The width of each part. |
+| P4 depth | How much the engine decreases the parts. At zero, there is no change. At the maximum, the parts become silent. |
+
+| Variant | What occurs |
+|---|---|
+| Keep loudest | The engine selects the loudest peaks and decreases all other parts. |
+| Drop loudest | The engine decreases the loudest peaks. |
+| Keep blocks | The engine selects blocks at random and decreases all other parts. |
+| Drop blocks | The engine decreases blocks that it selects at random. |
+
+### Blur (Spectral)
+
+The engine keeps the recent frames of the input. Above SPLIT, it plays one
+of these frames in place of the current frame. Below SPLIT, the output is
+the input.
+
+| Knob | Function |
+|---|---|
+| P1 range | How far back the engine can go, from 0.05 s to 2 s. |
+| P2 step | The size of the movements between frames. |
+| P3 split | The frequency above which the engine changes the sound, from 20 Hz to 10 kHz. |
+| P4 | Drunk: stay, the probability that the engine stays on the same frame. Weave: pattern, one of four patterns. |
+
+| Variant | What occurs |
+|---|---|
+| Drunk | The engine moves back or forward at random. |
+| Weave | The engine moves in a fixed pattern of steps forward and back. |
+
+HOLD: the engine stops taking new frames while hold is on. It continues to
+move among the frames that it has.
+
+### Waver (Spectral)
+
+The engine moves the frequencies above FLOOR. The movement changes slowly,
+at RATE.
+
+| Knob | Function |
+|---|---|
+| P1 | Waver: stretch, from 0.5 to 4. At one third of the range, it is 1 and there is no change. Warp: bend, from 0.33 to 3. |
+| P2 rate | The rate of the movement, from 0.02 Hz to 10 Hz. |
+| P3 floor | The engine does not change the frequencies below this frequency, from 20 Hz to 2 kHz. |
+| P4 | Waver: shape, from a smooth movement (minimum) to a movement in steps (maximum). Warp: depth of the movement. |
+
+| Variant | What occurs |
+|---|---|
+| Waver | The spectrum moves between its usual shape and a stretched shape. A stretched spectrum is not harmonic: the sound becomes like a bell. Below 1, the spectrum becomes narrower. |
+| Warp | The engine bends the frequency axis. The partials move to the bottom or to the top. |
+
+### Ringing (Spectral)
+
+The engine divides a part of the spectrum into bands, the bells. Then it
+changes the order of the bells, as bell ringers change the order of church
+bells. Each bell keeps its sound, but the engine moves the sound to the
+position of the bell.
+
+| Knob | Function |
+|---|---|
+| P1 rate | The number of changes each second, from 0.25 to 16. |
+| P2 bells | The number of bells, from 3 to 12. |
+| P3 width | The part of the spectrum, from 1 to 8 octaves above 100 Hz. |
+| P4 blend | At the maximum, the output is the changed spectrum. At zero, it is the input. |
+
+| Variant | What occurs |
+|---|---|
+| Plain Hunt | Each bell moves one position at each change. It goes to the last position and back to the first. |
+| Plain Bob | As Plain Hunt, with a different change at the end of each lead. The bells come back to their first order after more changes. |
+| Grandsire | A different method for an odd number of bells. With an even number, the last bell does not move. |
+
+HOLD: a push, or a rising edge at the input, puts the bells back into their
+first order and starts the changes again. Connect a clock to the HOLD input
+to keep the changes in time with the clock.
+
 ## Sources
 
 - Wavesets: after the waveset processes of Trevor Wishart, as the Composers
@@ -287,3 +457,11 @@ with P3 and P4 at zero, the output is the input.
   G.711 and the IMA ADPCM tables.
 - Accumulate: after `focus accu` and `superaccu` in CDP.
 - Fold: after `specfold`, `strange invert` and `focus exag` in CDP.
+- Arpeggiate: after `hilite arpeg` and `glisten` in CDP.
+- Deja vu: after `selfsim` in CDP.
+- Imprint: after `+morphfilter~` and `+spectralgate~` by Tom Erbe.
+- Sieve: after `hilite trace`, `blur suppress` and `blur scatter` in CDP.
+- Blur: after `blur drunk` and `blur weave` in CDP.
+- Waver: after `strange waver` in CDP.
+- Ringing: after `speculate` in CDP. The methods are from their place
+  notation.
