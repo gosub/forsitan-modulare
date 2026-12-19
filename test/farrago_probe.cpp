@@ -62,6 +62,7 @@ static const int kImprint = engineNamed("Imprint"), kSieve = engineNamed("Sieve"
 static const int kBlur = engineNamed("Blur"), kWaver = engineNamed("Waver"), kRinging = engineNamed("Ringing");
 static const int kBubbler = engineNamed("Bubbler"), kPlane = engineNamed("Plane");
 static const int kSelfFm = engineNamed("Self FM"), kLoopHunter = engineNamed("Loop hunter");
+static const int kPackets = engineNamed("Packets");
 
 enum Signal { SINE, NOISE, CLICKS, SILENCE, SQUARE, SIGNALS };
 static const char* kSignalNames[SIGNALS] = {"sine", "noise", "clicks", "silence", "square"};
@@ -687,6 +688,42 @@ static void checkWaver() {
     check(name, std::fabs(got - want) < 4.0, got);
 }
 
+// The CV variants: SWING at 0 is the input; Warp CV at full swing is Warp
+// at its full bend, still.
+static void checkWaverCv() {
+    checkIdentity(kWaver, Waver::WAVER_CV, 1.f, 0.f, 0.3f, 0.f, "swing 0");
+    checkIdentity(kWaver, Waver::WARP_CV, 1.f, 0.f, 0.3f, 0.f, "swing 0");
+    Run run(kWaver, Waver::WARP_CV);
+    run.knobs[0] = 1.f;  // bend 3
+    run.knobs[1] = 1.f;  // all the way
+    run.knobs[2] = (float)(std::log(100.0 / 20.0) / std::log(100.0));
+    run.knobs[3] = 0.f;  // no glide
+    std::vector<float> y = feed(run, 1.0, 0.5, [](long i, float& l, float& r) {
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 1600.0 * i / SR);
+    });
+    double top = std::min(20000.0, 0.45 * SR);
+    double x = std::log(16.0) / std::log(top / 100.0);
+    double want = 100.0 * std::pow(top / 100.0, x * x * x);
+    double got = peakHz(y, 50.0, 1000.0);
+    check("Waver/Warp CV at full swing is Warp at full bend (Hz)", std::fabs(got - want) < 4.0, got);
+}
+
+static void checkPackets() {
+    // Arch of 12 semitones, one stream's worth of packets at 2 a second on
+    // a sine: the pitch reaches an octave up in the middle of a packet
+    Run run(kPackets, Packets::ARCH);
+    run.knobs[0] = 0.f;  // two streams
+    run.knobs[1] = (float)(std::log(2.0 / 0.5) / std::log(100.0));
+    run.knobs[2] = 1.f;  // 12 semitones
+    run.knobs[3] = 0.f;  // no offset
+    std::vector<float> y = feed(run, 3.0, 1.0, [](long i, float& l, float& r) {
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 300.0 * i / SR);
+    });
+    double up = powerAt(y, 600.0), base = powerAt(y, 300.0), mid = powerAt(y, 424.0);
+    check("Packets/Arch of 12: the slide reaches the octave (600 Hz over 300 Hz, dB)",
+          up > 0.05 * base && mid > 0.05 * base, 10.0 * std::log10(up / base));
+}
+
 static void checkImprint() {
     // learn a low noise into A, then filter white noise through it: the
     // lows gain on the highs
@@ -902,6 +939,8 @@ static int measure() {
     checkBlur();
     checkWaver();
     checkImprint();
+    checkWaverCv();
+    checkPackets();
     checkDejaVu();
     checkBubbler();
     checkPlane();
