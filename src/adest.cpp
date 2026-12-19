@@ -325,7 +325,7 @@ struct AdestWidget : ModuleWidget {
         setModule(module);
         setPanel(createPanel(asset::plugin(pluginInstance, "res/adest.svg")));
 
-// @layout:begin adest 101.6 128.5
+// @layout:begin adest 101.6 128.5 svg=tools/panels/gen_adest_panel.py
 // @elem SCREW_TL ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_TR ScrewSilver 3.5 screw "" 0.0
 // @elem SCREW_BL ScrewSilver 3.5 screw "" 0.0
@@ -336,12 +336,12 @@ struct AdestWidget : ModuleWidget {
 // @elem FM_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem M_PARAM RoundBlackKnob 4.8 param "" 0.0
 // @elem DEL_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem A_RND_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem P_RND_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem RM_RND_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem FM_RND_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem M_RND_PARAM RoundBlackKnob 4.8 param "" 0.0
-// @elem DEL_RND_PARAM RoundBlackKnob 4.8 param "" 0.0
+// @elem A_RND_PARAM Trimpot 3.03 param "" 0.0
+// @elem P_RND_PARAM Trimpot 3.03 param "" 0.0
+// @elem RM_RND_PARAM Trimpot 3.03 param "" 0.0
+// @elem FM_RND_PARAM Trimpot 3.03 param "" 0.0
+// @elem M_RND_PARAM Trimpot 3.03 param "" 0.0
+// @elem DEL_RND_PARAM Trimpot 3.03 param "" 0.0
 // @elem A_CV_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem P_CV_INPUT PJ301MPort 4.01 input "" 0.0
 // @elem RM_CV_INPUT PJ301MPort 4.01 input "" 0.0
@@ -361,73 +361,73 @@ struct AdestWidget : ModuleWidget {
 // @elem BUS_LIGHT SmallLight 1.0 light "" 0.0
 // @elem LEVEL_L_LIGHT SmallLight 1.0 light "" 0.0
 // @elem LEVEL_R_LIGHT SmallLight 1.0 light "" 0.0
-// @elem LABEL_A label 0.0 label "a" 0.0 12.05 26.50
-// @elem LABEL_P label 0.0 label "p" 0.0 27.55 26.50
-// @elem LABEL_RM label 0.0 label ">rm" 0.0 43.05 26.50
-// @elem LABEL_FM label 0.0 label ">fm" 0.0 58.55 26.50
-// @elem LABEL_M label 0.0 label "m>" 0.0 74.05 26.50
-// @elem LABEL_DEL label 0.0 label "del" 0.0 89.55 26.50
-// @elem LABEL_A_RND label 0.0 label "rnd" 0.0 12.05 43.50
-// @elem LABEL_P_RND label 0.0 label "rnd" 0.0 27.55 43.50
-// @elem LABEL_RM_RND label 0.0 label "rnd" 0.0 43.05 43.50
-// @elem LABEL_FM_RND label 0.0 label "rnd" 0.0 58.55 43.50
-// @elem LABEL_M_RND label 0.0 label "rnd" 0.0 74.05 43.50
-// @elem LABEL_DEL_RND label 0.0 label "rnd" 0.0 89.55 43.50
-// @elem LABEL_A_CV label 0.0 label "cv" 0.0 12.05 61.50
-// @elem LABEL_P_CV label 0.0 label "cv" 0.0 27.55 61.50
-// @elem LABEL_RM_CV label 0.0 label "cv" 0.0 43.05 61.50
-// @elem LABEL_FM_CV label 0.0 label "cv" 0.0 58.55 61.50
-// @elem LABEL_M_CV label 0.0 label "cv" 0.0 74.05 61.50
-// @elem LABEL_DEL_CV label 0.0 label "cv" 0.0 89.55 61.50
-// @elem LABEL_SIZE label 0.0 label "size" 0.0 12.05 83.50
-// @elem LABEL_ASYM label 0.0 label "asym" 0.0 27.55 83.50
-// @elem LABEL_DECAY label 0.0 label "decay" 0.0 43.05 83.50
-// @elem LABEL_MIX label 0.0 label "mix" 0.0 58.55 83.50
-// @elem LABEL_HP label 0.0 label "hp" 0.0 74.05 83.50
-// @elem LABEL_LP label 0.0 label "lp" 0.0 89.55 83.50
-// @elem LABEL_IN_L label 0.0 label "in L" 0.0 12.05 108.50
-// @elem LABEL_IN_R label 0.0 label "in R" 0.0 27.55 108.50
-// @elem LABEL_OUT_L label 0.0 label "L" 0.0 74.05 108.50
-// @elem LABEL_OUT_R label 0.0 label "R" 0.0 89.55 108.50
-// @elem BOX_OUT_L panel_box 7.0 box "" 0.0 74.05 103.00
-// @elem BOX_OUT_R panel_box 7.0 box "" 0.0 89.55 103.00
+// @elem LABEL_A label 0.0 label "a" 0.0 77.00 20.50
+// @elem LABEL_P label 0.0 label "p" 0.0 86.00 55.50
+// @elem LABEL_RM label 0.0 label ">rm" 0.0 87.00 75.50
+// @elem LABEL_FM label 0.0 label ">fm" 0.0 17.00 42.50
+// @elem LABEL_M label 0.0 label "m>" 0.0 27.00 22.00
+// @elem LABEL_DEL label 0.0 label "del" 0.0 15.00 63.50
+// @elem LABEL_A_RND label 0.0 label "rnd" 0.0 59.00 31.50
+// @elem LABEL_P_RND label 0.0 label "rnd" 0.0 61.00 48.50
+// @elem LABEL_RM_RND label 0.0 label "rnd" 0.0 62.00 65.50
+// @elem LABEL_FM_RND label 0.0 label "rnd" 0.0 41.00 50.50
+// @elem LABEL_M_RND label 0.0 label "rnd" 0.0 45.50 36.00
+// @elem LABEL_DEL_RND label 0.0 label "rnd" 0.0 40.00 68.50
+// @elem LABEL_A_CV label 0.0 label "cv" 0.0 67.00 28.50
+// @elem LABEL_P_CV label 0.0 label "cv" 0.0 72.00 46.50
+// @elem LABEL_RM_CV label 0.0 label "cv" 0.0 74.00 64.50
+// @elem LABEL_FM_CV label 0.0 label "cv" 0.0 31.00 46.50
+// @elem LABEL_M_CV label 0.0 label "cv" 0.0 39.50 26.50
+// @elem LABEL_DEL_CV label 0.0 label "cv" 0.0 29.00 65.50
+// @elem LABEL_SIZE label 0.0 label "size" 0.0 50.80 104.50
+// @elem LABEL_ASYM label 0.0 label "asym" 0.0 29.50 121.00
+// @elem LABEL_DECAY label 0.0 label "decay" 0.0 72.00 121.00
+// @elem LABEL_MIX label 0.0 label "mix" 0.0 50.80 80.50
+// @elem LABEL_HP label 0.0 label "hp" 0.0 29.50 105.50
+// @elem LABEL_LP label 0.0 label "lp" 0.0 72.00 105.50
+// @elem LABEL_IN_L label 0.0 label "in L" 0.0 11.00 85.50
+// @elem LABEL_IN_R label 0.0 label "in R" 0.0 11.00 100.50
+// @elem LABEL_OUT_L label 0.0 label "L" 0.0 90.50 99.50
+// @elem LABEL_OUT_R label 0.0 label "R" 0.0 90.50 116.50
+// @elem BOX_OUT_L panel_box 7.0 box "" 0.0 90.50 94.00
+// @elem BOX_OUT_R panel_box 7.0 box "" 0.0 90.50 111.00
 // @elem LOGO forsitan_logo 0.0 logo "" 0.0 50.80 122.50
 
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 0.00f)))); // SCREW_TL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(93.98f, 0.00f)))); // SCREW_TR
         addChild(createWidget<ScrewSilver>(mm2px(Vec(2.54f, 123.42f)))); // SCREW_BL
         addChild(createWidget<ScrewSilver>(mm2px(Vec(93.98f, 123.42f)))); // SCREW_BR
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(12.05f, 18.00f)), module, Adest::A_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(27.55f, 18.00f)), module, Adest::P_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(43.05f, 18.00f)), module, Adest::RM_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(58.55f, 18.00f)), module, Adest::FM_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(74.05f, 18.00f)), module, Adest::M_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(89.55f, 18.00f)), module, Adest::DEL_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(12.05f, 35.00f)), module, Adest::A_RND_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(27.55f, 35.00f)), module, Adest::P_RND_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(43.05f, 35.00f)), module, Adest::RM_RND_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(58.55f, 35.00f)), module, Adest::FM_RND_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(74.05f, 35.00f)), module, Adest::M_RND_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(89.55f, 35.00f)), module, Adest::DEL_RND_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(12.05f, 54.00f)), module, Adest::A_CV_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(27.55f, 54.00f)), module, Adest::P_CV_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(43.05f, 54.00f)), module, Adest::RM_CV_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(58.55f, 54.00f)), module, Adest::FM_CV_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(74.05f, 54.00f)), module, Adest::M_CV_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(89.55f, 54.00f)), module, Adest::DEL_CV_INPUT));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(12.05f, 75.00f)), module, Adest::SIZE_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(27.55f, 75.00f)), module, Adest::ASYM_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(43.05f, 75.00f)), module, Adest::DECAY_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(58.55f, 75.00f)), module, Adest::MIX_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(74.05f, 75.00f)), module, Adest::HP_PARAM));
-        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(89.55f, 75.00f)), module, Adest::LP_PARAM));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(12.05f, 101.00f)), module, Adest::IN_L_INPUT));
-        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(27.55f, 101.00f)), module, Adest::IN_R_INPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(74.05f, 101.00f)), module, Adest::OUT_L_OUTPUT));
-        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(89.55f, 101.00f)), module, Adest::OUT_R_OUTPUT));
-        addChild(createLightCentered<SmallLight<WhiteLight>>(mm2px(Vec(78.65f, 13.40f)), module, Adest::BUS_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(79.05f, 98.00f)), module, Adest::LEVEL_L_LIGHT));
-        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(94.55f, 98.00f)), module, Adest::LEVEL_R_LIGHT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(77.00f, 12.00f)), module, Adest::A_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(86.00f, 47.00f)), module, Adest::P_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(87.00f, 67.00f)), module, Adest::RM_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(17.00f, 34.00f)), module, Adest::FM_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(27.00f, 13.50f)), module, Adest::M_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(15.00f, 55.00f)), module, Adest::DEL_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(59.00f, 25.00f)), module, Adest::A_RND_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(61.00f, 42.00f)), module, Adest::P_RND_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(62.00f, 59.00f)), module, Adest::RM_RND_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(41.00f, 44.00f)), module, Adest::FM_RND_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(45.50f, 29.50f)), module, Adest::M_RND_PARAM));
+        addParam(createParamCentered<Trimpot>(mm2px(Vec(40.00f, 62.00f)), module, Adest::DEL_RND_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(67.00f, 21.00f)), module, Adest::A_CV_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(72.00f, 39.00f)), module, Adest::P_CV_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(74.00f, 57.00f)), module, Adest::RM_CV_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(31.00f, 39.00f)), module, Adest::FM_CV_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(39.50f, 19.00f)), module, Adest::M_CV_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(29.00f, 58.00f)), module, Adest::DEL_CV_INPUT));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(50.80f, 96.00f)), module, Adest::SIZE_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.50f, 112.50f)), module, Adest::ASYM_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(72.00f, 112.50f)), module, Adest::DECAY_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(50.80f, 72.00f)), module, Adest::MIX_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(29.50f, 97.00f)), module, Adest::HP_PARAM));
+        addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(72.00f, 97.00f)), module, Adest::LP_PARAM));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.00f, 78.00f)), module, Adest::IN_L_INPUT));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(11.00f, 93.00f)), module, Adest::IN_R_INPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(90.50f, 92.00f)), module, Adest::OUT_L_OUTPUT));
+        addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(90.50f, 109.00f)), module, Adest::OUT_R_OUTPUT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(31.60f, 8.90f)), module, Adest::BUS_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(95.50f, 89.00f)), module, Adest::LEVEL_L_LIGHT));
+        addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(95.50f, 106.00f)), module, Adest::LEVEL_R_LIGHT));
         // @layout:end
     }
 
