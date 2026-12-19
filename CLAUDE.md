@@ -509,7 +509,8 @@ global pip install):
   figures placed on it (same `svg=` hook; it only reads
   `tools/panels/adest_{sun,moon,ouroboros}.svg` and the planets' signs in
   `res/venefica/heavens.svgs`), and `trace_plate.py <plate>`, which fetches a
-  public-domain plate from Commons (licence checked), masks, thresholds,
+  public-domain plate from Commons (licence checked), masks (rectangles
+  painted out, or an ellipse kept), thresholds,
   potraces and thins it into `tools/panels/<plate>_plate.svg` (pass
   `--potrace` as for the symbols above; a plate with `upscale` is enlarged
   before the threshold, and adest's figures are each traced into a box of

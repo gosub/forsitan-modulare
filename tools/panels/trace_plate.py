@@ -91,7 +91,8 @@ PLATES = {
         width=22.0, height=22.0,
         scan_px=548,
         crop=(0.0, 0.412, 0.219, 0.559),
-        mask=[(0.177, 0.412, 0.22, 0.43), (0.170, 0.455, 0.22, 0.50), (0.0, 0.50, 0.02, 0.56), (0.195, 0.50, 0.22, 0.56)],
+        mask=[],
+        keep=(0.0985, 0.4906, 0.0967, 0.0682),  # the rays' own circle: no branch, no star
         threshold=55,
         turd=30,
         least=0.02,
@@ -107,10 +108,11 @@ PLATES = {
         width=20.0, height=20.0,
         scan_px=548,
         crop=(0.7208, 0.4294, 0.9215, 0.5647),
-        mask=[(0.72, 0.480, 0.745, 0.500), (0.72, 0.525, 0.745, 0.566), (0.738, 0.532, 0.813, 0.566)],
+        mask=[(0.738, 0.535, 0.813, 0.566)],  # the hat under the moon
+        keep=(0.8212, 0.4971, 0.0849, 0.0524),  # the rays' outline: no branch
         threshold=55,
         turd=30,
-        least=0.06,
+        least=0.25,                      # specks of the hat left at the ellipse's edge
         upscale=4,
         top=0.0, bottom=20.0,
     ),
@@ -230,6 +232,14 @@ def main():
     draw = []
     for mx0, my0, mx1, my1 in P['mask']:
         draw += ['-draw', f'rectangle {int(mx0 * w)},{int(my0 * h)} {int(mx1 * w)},{int(my1 * h)}']
+    if P.get('keep'):
+        # only what is inside the ellipse is kept: a figure joined to its
+        # neighbours (a branch into the sun's rays) is cut where its own
+        # outline ends, not along a rectangle through it
+        cx, cy, rx, ry = P['keep']
+        draw += ['(', '+clone', '-fill', 'white', '-colorize', '100', '-fill', 'black', '-draw',
+                 f'ellipse {cx * w:.1f},{cy * h:.1f} {rx * w:.1f},{ry * h:.1f} 0,360', ')',
+                 '-compose', 'lighten', '-composite']
     x0, y0, x1, y1 = P['crop']
     geo = f'{int((x1 - x0) * w)}x{int((y1 - y0) * h)}+{int(x0 * w)}+{int(y0 * h)}'
     subprocess.run(['magick', scan, '-fill', 'white'] + draw +
