@@ -25,20 +25,29 @@ place of the voices.
 
 ## The panel
 
-| row | left to right |
-|---|---|
-| 1 | **a**, **p**, **>rm**, **>fm**, **m>**, **del**: the six VaR knobs of **who is**, with the bus light on **m>** |
-| 2 | **rnd** under each: how far apart the eight voices are on that control |
-| 3 | **cv** under each: +-5 V moves the VaR knob above it by half its travel |
-| 4 | **size**, **asym**, **decay**, **mix**, **hp**, **lp**: **here?** |
-| 5 | **in L**, **in R**; **L**, **R** out, each with a level light |
+The panel is a plate after the title page of Basil Valentine's *Azoth*
+(1659): a tree of the planets between the sun and the moon. It grows out of
+an ouroboros, the serpent that eats its own tail.
 
-The Alchemy Lab has six knobs and three pages (VaR, RnD, here?). Here the
-three pages are the three rows of knobs.
+- **The six branches are who is.** Each is one control of the Alchemy Lab,
+  with its planet: **a** the Moon, **p** Mercury, **>rm** Venus, **>fm**
+  Mars, **m>** Jupiter, **del** Saturn. The VaR knob sits on the star at the
+  tip. Along the branch hang the **rnd** trimpot (how far apart the eight
+  voices are on that control) and the **cv** jack (+-5 V moves the VaR knob
+  by half its travel). The bus light is on **m>**'s star.
+- **The trunk is the bus** the eight voices share. **mix** is on it, just
+  above the serpent: the roots that come in from **in L** and **in R** reach
+  the trunk there.
+- **The ouroboros is here?**, the reverb that feeds on itself. **size** is
+  inside it; **hp**, **asym**, **lp** and **decay** stand around it.
+- **L** and **R** out are on the right, each with a level light.
+
+The Alchemy Lab has six knobs and three pages (VaR, RnD, here?). Here every
+page is on the panel at once.
 
 ## who is: one value, eight voices
 
-Each of the six controls has two knobs, both 0 to 127.
+Each of the six controls has a knob and a trimpot, both 0 to 127.
 
 - **VaR** sets where the voices sit. The value used is a fold: it rises from
   0 to its peak with VaR at 64 and falls back as VaR goes on to 127.
@@ -65,13 +74,13 @@ The six values set, per voice:
 | **m>** | the voice's send to the bus | `x / 2` to the FM bus, `x / 128` to the RM bus |
 | **del** | the delay in the voice's send | `expf(1.8x - 128)` ms, up to 3 s |
 
-**Turning an RnD knob to a new whole number draws two new seeds for its
-row.** The knob moves in whole numbers for that reason: every click is a new
+**Turning an RnD trimpot to a new whole number draws two new seeds for
+its control.** The trimpot moves in whole numbers for that reason: every click is a new
 arrangement of the eight voices. Setting it back does not bring the old one
 back. RnD at 0 draws nothing. Loading a patch or a preset never draws: the
 seeds are saved with the patch and come back with it. **Reroll every seed**
-in the context menu draws new ones for all six rows at once. Undoing an RnD
-move puts the knob back but draws again, so the voices do not come back
+in the context menu draws new ones for all six controls at once. Undoing an
+RnD move puts the trimpot back but draws again, so the voices do not come back
 either.
 
 ## it? he is: the bus
@@ -150,7 +159,7 @@ eight table sines and sixteen delay lines with two one-poles each.
 ## Tests
 
 - `test/smoke_adest` (in `make check`): sound and bounds at the defaults and
-  from every snapshot; a new whole number on RnD draws seeds for its row
+  from every snapshot; a new whole number on RnD draws seeds for its control
   only, a fraction or 0 draws none; seeds survive a patch round trip and
   render identically; the CV law; **mix** passing the inputs; a sample rate
   change; a fuzz over every knob.
@@ -173,3 +182,8 @@ eight table sines and sixteen delay lines with two one-poles each.
   its DSP and snapshots.
 - Manuel Odendahl, ["He is here"](https://wesen.github.io/articles/he-is-here/),
   on the reverb.
+- The panel's sun and moon are traced from the title page woodcut of Basil
+  Valentine, *Azoth* (Paris, 1659), and the ouroboros from the *Chrysopoea
+  of Cleopatra* (Codex Marcianus graecus 299), both public domain, via
+  Wikimedia Commons. The planets' signs are Noto Sans Symbols outlines
+  (SIL Open Font License 1.1).
