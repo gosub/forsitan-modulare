@@ -208,11 +208,23 @@ static void testJson() {
     a->linked = true;
     a->holdTrigger = true;
     a->fftSize = 4096;
+    // a learned curve, as Imprint keeps it
+    farrago::Engine* imA = nullptr;
+    for (int e = 0; e < farrago::kEngineCount; e++)
+        if (a->core.engines[e]->stateSize() > 0) imA = a->core.engines[e];
+    std::vector<float> learned(imA ? imA->stateSize() : 0);
+    // both curves marked learned (their first value), the rest a slope in dB
+    for (size_t k = 0; k < learned.size(); k++) learned[k] = k % (learned.size() / 2) == 0 ? 1.f : -30.f + 0.25f * k;
+    if (imA) imA->loadState(learned.data(), (int)learned.size());
     json_t* saved = a->dataToJson();
     Farrago* b = fresh(fr);
     b->dataFromJson(saved);
     report("farrago", "json_restores_menu", b->linked + 2 * b->holdTrigger + (b->fftSize == 4096 ? 4 : 0),
            b->linked && b->holdTrigger && b->fftSize == 4096);
+    std::vector<float> back(learned.size());
+    for (int e = 0; e < farrago::kEngineCount; e++)
+        if (b->core.engines[e]->stateSize() > 0) b->core.engines[e]->saveState(back.data());
+    report("farrago", "json_restores_learned", (double)learned.size(), imA && back == learned);
     json_decref(saved);
     delete a;
     delete b;

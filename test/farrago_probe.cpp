@@ -57,6 +57,9 @@ static const int kWavesets = engineNamed("Wavesets"), kHeader = engineNamed("Hea
 static const int kAccumulate = engineNamed("Accumulate"), kFold = engineNamed("Fold");
 static const int kReform = engineNamed("Reform"), kFractal = engineNamed("Fractal");
 static const int kSplinter = engineNamed("Splinter"), kHover = engineNamed("Hover");
+static const int kArpeggiate = engineNamed("Arpeggiate"), kDejaVu = engineNamed("Deja vu");
+static const int kImprint = engineNamed("Imprint"), kSieve = engineNamed("Sieve");
+static const int kBlur = engineNamed("Blur"), kWaver = engineNamed("Waver"), kRinging = engineNamed("Ringing");
 
 enum Signal { SINE, NOISE, CLICKS, SILENCE, SQUARE, SIGNALS };
 static const char* kSignalNames[SIGNALS] = {"sine", "noise", "clicks", "silence", "square"};
@@ -561,6 +564,177 @@ static void checkHover() {
     }
 }
 
+// --- the spectral engines of phase 3 ---
+
+// Feed a run with a generator g(i, l, r) for `secs`; the left output from
+// `from` seconds on, measured from the input (the latency taken off).
+template <class G>
+static std::vector<float> feed(Run& run, double secs, double from, G g) {
+    std::vector<float> out;
+    long d = run.core.totalLatency();
+    for (long i = 0; i < (long)(SR * secs) + d; i++) {
+        float l = 0.f, r = 0.f;
+        g(i, l, r);
+        float ol, orr;
+        run.tick(l, r, ol, orr);
+        if (i - d >= SR * from) out.push_back(ol);
+    }
+    return out;
+}
+
+static void checkRingingMethods() {
+    // a method's plain course comes back to rounds after this many changes
+    struct Case { int variant, bells; int course; const char* what; };
+    Case cases[3] = {{Ringing::PLAIN_HUNT, 4, 8, "Plain Hunt on 4: rounds after 8 changes"},
+                     {Ringing::PLAIN_BOB, 6, 60, "Plain Bob Minor: rounds after 60 changes"},
+                     {Ringing::GRANDSIRE, 5, 30, "Grandsire Doubles: rounds after 30 changes"}};
+    for (const Case& c : cases) {
+        Ringing r;
+        r.variant = c.variant;
+        r.bells = c.bells;
+        r.rounds();
+        int back = 0;
+        bool distinct = true;
+        std::vector<std::vector<int>> seen;
+        for (int i = 1; i <= 200 && !back; i++) {
+            r.ring();
+            std::vector<int> row(r.row, r.row + c.bells);
+            for (const auto& s : seen) if (s == row) distinct = false;
+            seen.push_back(row);
+            bool rounds = true;
+            for (int p = 0; p < c.bells; p++) rounds = rounds && r.row[p] == p;
+            if (rounds) back = i;
+        }
+        check(c.what, back == c.course && distinct, back);
+    }
+}
+
+static void checkArpeggiate() {
+    // three sines, swept Up once in 2 s from a press: the low one is
+    // touched first, the high one last
+    Run run(kArpeggiate, Arpeggiate::UP);
+    run.knobs[0] = (float)(std::log(0.5 / 0.05) / std::log(20.0 / 0.05)); // 0.5 sweeps a second
+    run.knobs[1] = 0.2f;  // narrow
+    run.knobs[2] = 0.f;   // no sustain to speak of
+    run.knobs[3] = 0.5f;  // 177 Hz to 5.7 kHz
+    const double hz[3] = {300.0, 1000.0, 3000.0};
+    std::vector<float> y = feed(run, 2.5, 0.0, [&](long i, float& l, float& r) {
+        double t = i / SR;
+        l = 0.f;
+        for (double f : hz) l += 1.5f * (float)std::sin(2.0 * M_PI * f * t);
+        r = l;
+        run.hold = i < 64;
+    });
+    double when[3];
+    for (int k = 0; k < 3; k++) {
+        double best = -1.0;
+        for (long a = 0; a + 2400 < (long)y.size() && a < (long)(2.0 * SR); a += 1200) {
+            std::vector<float> w(y.begin() + a, y.begin() + a + 2400);
+            double p = powerAt(w, hz[k]);
+            if (p > best) { best = p; when[k] = a / SR; }
+        }
+    }
+    // an octave in log2(5657 / 177) = 5 is 0.4 s at 0.5 sweeps a second
+    check("Arpeggiate/Up: 300 Hz, 1 kHz, 3 kHz touched in that order (s)", when[0] < when[1] && when[1] < when[2],
+          when[2] - when[0]);
+}
+
+static void checkSieve() {
+    // Keep loudest, one peak, full depth: 440 Hz stays, 1 kHz goes
+    Run run(kSieve, Sieve::KEEP_LOUDEST);
+    run.knobs[0] = 0.f;  // one
+    run.knobs[1] = 1.f;  // every frame
+    run.knobs[2] = 0.f;  // the peak bin and no more
+    run.knobs[3] = 1.f;  // the rest to silence
+    std::vector<float> y = feed(run, 1.0, 0.5, [](long i, float& l, float& r) {
+        double t = i / SR;
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 440.0 * t) + 0.75f * (float)std::sin(2.0 * M_PI * 1000.0 * t);
+    });
+    double db = 10.0 * std::log10(powerAt(y, 1000.0) / powerAt(y, 440.0));
+    check("Sieve/Keep loudest: the quieter of two sines (-12 dB in), dB", db < -40.0, db);
+}
+
+static void checkBlur() {
+    // HOLD keeps the pool: the sound goes on after the input stops
+    Run run(kBlur, Blur::DRUNK);
+    run.knobs[2] = 0.f; // split at 20 Hz: all of it blurs
+    std::vector<float> y = feed(run, 2.0, 1.5, [&](long i, float& l, float& r) {
+        l = r = i < SR * 1.f ? 3.f * (float)std::sin(2.0 * M_PI * 330.0 * i / SR) : 0.f;
+        run.hold = i > SR * 0.8f;
+    });
+    check("Blur: HOLD plays the pool on after the input stops (V RMS)", rms(y) > 1.0, rms(y));
+}
+
+static void checkWaver() {
+    // Warp, still: 1.6 kHz over a 100 Hz floor, bent by 3, lands at
+    // 100 * 200^(x^3), x = ln 16 / ln 200
+    Run run(kWaver, Waver::WARP);
+    run.knobs[0] = 1.f;  // bend 3
+    run.knobs[1] = 0.f;
+    run.knobs[2] = (float)(std::log(100.0 / 20.0) / std::log(100.0)); // floor 100 Hz
+    run.knobs[3] = 0.f;  // no wobble
+    std::vector<float> y = feed(run, 1.0, 0.5, [](long i, float& l, float& r) {
+        l = r = 3.f * (float)std::sin(2.0 * M_PI * 1600.0 * i / SR);
+    });
+    double top = std::min(20000.0, 0.45 * SR);
+    double x = std::log(16.0) / std::log(top / 100.0);
+    double want = 100.0 * std::pow(top / 100.0, x * x * x);
+    double got = peakHz(y, 50.0, 1000.0);
+    char name[128];
+    snprintf(name, sizeof name, "Waver/Warp moves 1.6 kHz to %.0f Hz", want);
+    check(name, std::fabs(got - want) < 4.0, got);
+}
+
+static void checkImprint() {
+    // learn a low noise into A, then filter white noise through it: the
+    // lows gain on the highs
+    Run run(kImprint, Imprint::FILTER);
+    run.knobs[0] = 0.f;  // A
+    run.knobs[1] = 1.f;  // depth +1
+    run.knobs[2] = 0.5f; // no tilt
+    run.knobs[3] = 0.f;  // no smoothing
+    Rng rng;
+    rng.seed(11);
+    float lp = 0.f;
+    std::vector<float> y = feed(run, 3.0, 2.0, [&](long i, float& l, float& r) {
+        float w = 3.f * rng.bi();
+        lp += 0.02f * (w - lp);
+        l = r = i < SR * 1.f ? 4.f * lp : w;
+        run.hold = i < SR * 1.f;
+    });
+    double ratio = 10.0 * std::log10(powerAt(y, 200.0) / powerAt(y, 8000.0));
+    check("Imprint/Filter: white noise after a low one was learned, 200 Hz over 8 kHz, dB", ratio > 20.0, ratio);
+    // the curves survive a save
+    Imprint& im = *(Imprint*)run.core.engines[kImprint];
+    std::vector<float> st(im.stateSize());
+    im.saveState(st.data());
+    Imprint other;
+    other.loadState(st.data(), (int)st.size());
+    std::vector<float> st2(other.stateSize());
+    other.saveState(st2.data());
+    check("Imprint: the learned curves survive saveState / loadState", st == st2 && st[0] == 1.f, st[0]);
+}
+
+static void checkDejaVu() {
+    // a loud passage, then the same passage quieter: the quiet one is
+    // heard as the loud one was
+    Run run(kDejaVu, 0);
+    run.knobs[0] = 0.3f; // a few seconds of memory
+    run.knobs[1] = 0.6f;
+    run.knobs[2] = 1.f;  // reuse without limit
+    run.knobs[3] = 0.5f; // 3 dB louder at least
+    auto tone = [](long i) {
+        double t = std::fmod(i / SR, 1.0);
+        double f = 220.0 * std::pow(2.0, std::floor(t * 4.0) / 12.0);
+        return (float)std::sin(2.0 * M_PI * f * t);
+    };
+    std::vector<float> y = feed(run, 2.0, 1.2, [&](long i, float& l, float& r) {
+        l = r = (i < SR * 1.f ? 4.f : 1.f) * tone(i);
+    });
+    double db = 20.0 * std::log10(rms(y) / (1.0 / std::sqrt(2.0)));
+    check("Deja vu: the quiet repeat (-12 dB) comes back louder, dB over its input", db > 6.0, db);
+}
+
 // FFT size changes under a sine, with MIX half way: dry and wet both move.
 static void checkFftSwitch() {
     Run run(kFold, Fold::INVERT);
@@ -640,6 +814,13 @@ static int measure() {
     checkReformFractal();
     checkSplinter();
     checkHover();
+    checkRingingMethods();
+    checkArpeggiate();
+    checkSieve();
+    checkBlur();
+    checkWaver();
+    checkImprint();
+    checkDejaVu();
     checkLevels();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
