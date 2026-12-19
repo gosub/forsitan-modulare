@@ -5,8 +5,8 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. All the engines of version 1 are available, fifteen
-in three groups:
+Status: in development. Fifteen engines of nineteen are available, in three
+groups:
 
 - Wavecycle: Wavesets, Reform, Fractal, Splinter, Hover.
 - Time: Header.
