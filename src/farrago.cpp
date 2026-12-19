@@ -352,8 +352,8 @@ struct FarragoWidget : ModuleWidget {
 // @elem L_LIGHT SmallLight 1.0 light "" 0.0
 // @elem R_LIGHT SmallLight 1.0 light "" 0.0
 // @elem LABEL_ENGINE label 0.0 label "engine" 0.0 16.50 28.50
-// @elem LABEL_INL label 0.0 label "in l" 0.0 7.50 116.50
-// @elem LABEL_INR label 0.0 label "in r" 0.0 18.50 116.50
+// @elem LABEL_INL label 0.0 label "in L" 0.0 7.50 116.50
+// @elem LABEL_INR label 0.0 label "in R" 0.0 18.50 116.50
 // @elem LABEL_HOLD label 0.0 label "hold" 0.0 35.25 116.50
 // @elem BOX_L panel_box 7.0 box "" 0.0 54.50 111.00
 // @elem BOX_R panel_box 7.0 box "" 0.0 70.00 111.00
