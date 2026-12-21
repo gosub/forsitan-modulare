@@ -176,15 +176,15 @@ def plain(s):
 
 
 def note_text(slug, item, items):
-    """What the Notes module beside the rack says: the item, and where you are.
+    """What the Notes module beside the rack says: the item, and where you
+    are in the whole audition (item 7 of 16, not of its section).
 
     The text is the markdown paragraph with its emphasis stripped, since Rack
     renders none of it. The footer is there because the thing you want the
     moment an item is done is the next one's number, and the alternative is
     going back to the file to find it."""
-    kin = [i for i in items if i.section == item.section]
-    at = kin.index(item) + 1 if item in kin else 0
-    out = ['%s  %s   (%d of %d)' % (slug, item.ident, at, len(kin)), '']
+    at = items.index(item) + 1 if item in items else 0
+    out = ['%s  %s   (%d of %d)' % (slug, item.ident, at, len(items)), '']
     if item.section:
         out += [plain(item.section), '']
     out += [wrap(plain(item.text))]
