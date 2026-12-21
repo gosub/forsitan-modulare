@@ -99,6 +99,11 @@ it, and the split between them is the whole discipline.
   section putting a scope on **out L**, and two items that say "watch the
   scope" then had none. A comment is not a substitute: it explains, it does
   not build.
+- **Every item stands on its own.** The runner shows one item's text in
+  Rack, without the file, and items are run on different days. So no item
+  says "as 1.2", "from 1.5" or "see the note above": an item that needs a
+  previous item's settings, actions or note repeats them in its own text
+  (its code already rebuilds the bench).
 - Two kinds of item: plain ones, which are tests, and **Decide -** ones, open
   questions of taste resting on numbers the harness prints.
 - `- [ ] N.N.N.` with 6-space continuation, wrapped at 80 columns. **Tick
