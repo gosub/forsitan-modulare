@@ -87,6 +87,25 @@
       }
     ]
   },
+  "Core/MIDIToCVInterface": {
+    "hp": 8,
+    "inputs": [],
+    "outputs": [
+      "1V/octave pitch",
+      "Gate",
+      "Velocity",
+      "Aftertouch",
+      "Pitch wheel",
+      "Mod wheel",
+      "Retrigger",
+      "Clock",
+      "Clock divider",
+      "Start trigger",
+      "Stop trigger",
+      "Continue trigger"
+    ],
+    "params": []
+  },
   "Core/Notes": {
     "hp": 16,
     "inputs": [],
