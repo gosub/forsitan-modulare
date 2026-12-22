@@ -48,7 +48,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
 |---|---|
 | **bright** | Hardness of the hammers' felt, from a tenth to ten times the fitted one. It is not a filter: a softer felt stays on the string longer and feeds the upper partials less, a harder one more, and the effect grows with how hard the key is struck. The low partials do not move. |
 | **dynamics** | How much the VEL input matters. At 100% the 0 to 10 V range is the whole range of the hammer; at 0% every strike is the same mezzo-forte; above 100% the range is stretched. A harder strike is not only louder: the felt stiffens and the tone brightens. |
-| **noise** | Level of what a strike sounds like apart from its strings: the knock of the action under the note and the short hiss between its partials. |
+| **noise** | Level of what a strike sounds like apart from its strings: the knock of the action under the note and the short hiss between its partials. 100%, at noon, is the level fitted to the recordings, and subtle; above noon it rises to 500% (+14 dB) to exaggerate it. |
 | **damp** | Strength of the dampers, from a quarter to four times the fitted one. Low values let released notes ring on; high values stop them dead. |
 | **resonance** | How much the strings that are free (pedal down, or keys held) answer the ones that are struck. 100% is the coupling the bridge itself gives. |
 | **level** | Output level. At 100% played music peaks around 4 V. |

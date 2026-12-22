@@ -20,6 +20,28 @@
 
 #include "fides/piano.hpp"
 
+namespace {
+
+// NOISE: linear up to the fitted level at noon (100%), then exponential to
+// five times it (+14 dB) at the top. The fitted knock sits some 30 dB under
+// the note in most of the range, so a linear 0 to 200% was barely heard; the
+// upper half is there to exaggerate it. Five, not more: the top key struck as
+// hard as it goes peaks at 8.3 V there (smoke_fides noise_top_bounded), and
+// eight times reached the 12 V clamp.
+const float kNoiseTop = 5.f;
+float noiseGain(float v) { return v <= 1.f ? v : std::pow(kNoiseTop, v - 1.f); }
+float noiseKnob(float g) {
+    if (g <= 1.f) return std::max(0.f, g);
+    return std::min(2.f, 1.f + std::log(g) / std::log(kNoiseTop));
+}
+
+struct NoiseQuantity : ParamQuantity {
+    float getDisplayValue() override { return std::round(noiseGain(getValue()) * 1000.f) / 10.f; }
+    void setDisplayValue(float pct) override { setValue(noiseKnob(pct / 100.f)); }
+};
+
+} // namespace
+
 struct Fides : Module {
     enum ParamId {
         DYNAMICS_PARAM,
@@ -88,7 +110,7 @@ struct Fides : Module {
     Fides() {
         config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
         configParam(DYNAMICS_PARAM, 0.f, 2.f, 1.f, "Dynamics", "%", 0.f, 100.f);
-        configParam(NOISE_PARAM, 0.f, 2.f, 1.f, "Strike noise", "%", 0.f, 100.f);
+        configParam<NoiseQuantity>(NOISE_PARAM, 0.f, 2.f, 1.f, "Strike noise", "%");
         configParam(RELEASE_PARAM, -2.f, 2.f, 0.f, "Damper strength", "x", 2.f, 1.f);
         configParam(RESONANCE_PARAM, 0.f, 2.f, 1.f, "Sympathetic resonance", "%", 0.f, 100.f);
         configParam(LEVEL_PARAM, 0.f, 2.f, 1.f, "Level", "%", 0.f, 100.f);
@@ -224,7 +246,7 @@ struct Fides : Module {
             }
             pedalButton = params[PEDAL_PARAM].getValue() > 0.5f;
             lights[PEDAL_LIGHT].setBrightness(pedalAmount);
-            p.noiseGain = params[NOISE_PARAM].getValue();
+            p.noiseGain = noiseGain(params[NOISE_PARAM].getValue());
             p.damperScale = std::pow(2.0, (double)params[RELEASE_PARAM].getValue());
             p.sympathy = params[RESONANCE_PARAM].getValue();
             levelGain = params[LEVEL_PARAM].getValue() * kVoltsPerUnit;

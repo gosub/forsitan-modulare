@@ -234,6 +234,24 @@ static void testAll() {
         run(m, fr, 3.0);
     }
 
+    // NOISE at the top (eight times the fitted knock) on the top key, struck
+    // as hard as it goes: louder than at noon, and still inside the rails
+    {
+        Lvl at[2];
+        for (int k = 0; k < 2; k++) {
+            m.params[Fides::NOISE_PARAM].setValue(k ? 2.f : 1.f);
+            run(m, fr, 0.05);
+            gate(m, 0, 10.f, 4.f, 10.f);               // C8
+            at[k] = run(m, fr, 0.3);
+            gate(m, 0, 0.f, 4.f, 10.f);
+            run(m, fr, 2.0);
+        }
+        m.params[Fides::NOISE_PARAM].setValue(1.f);
+        report(MOD, "noise_top_db", db(at[1].rms) - db(at[0].rms), db(at[1].rms) - db(at[0].rms) > 3);
+        report(MOD, "noise_noon_peak", at[0].peak, true);
+        report(MOD, "noise_top_bounded", at[1].peak, at[1].peak < 10.0 && at[1].nans == 0);
+    }
+
     // out of range pitches clamp to the keyboard and do not crash
     gate(m, 0, 10.f, 9.f); run(m, fr, 0.05); gate(m, 0, 0.f, 9.f); run(m, fr, 0.05);
     gate(m, 0, 10.f, -9.f); Lvl low = run(m, fr, 0.2); gate(m, 0, 0.f, -9.f);
