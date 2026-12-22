@@ -205,8 +205,10 @@ struct Insects : Engine {
         bool retune = std::fabs(pm - pitchMulT) > 1e-5f;
         pitchMulT = pm;
         pitch = newPitch;
-        // coupling strength, past the critical value at the top
-        kuramoto = sync * sync * 4.f;
+        // coupling strength. The animals' rates spread by +-10%, so a big
+        // field locks at about 0.13: the middle stays under it, with
+        // neighbours falling in and out, and the lock comes near 0.6
+        kuramoto = 1.2f * sync * sync * sync * sync;
         Space& sp = *ctx.space;
         float dt = kBlock / ctx.sr;
         Rng& rng = *ctx.rng;
