@@ -211,23 +211,27 @@ struct Machinery : Engine {
     // A struck part: up to six damped phasors. strike() adds to what rings.
     struct Modes {
         enum { kN = 6 };
-        float zr[kN], zi[kN], rr[kN], ri[kN], g[kN], wt[kN];
+        float zr[kN], zi[kN], rr[kN], ri[kN], g[kN], wt[kN], t60[kN];
         int n = 0;
         float level = 0.f;   // a rough magnitude, for skipping silence
-        void tune(float sr, float f0, const float* ratio, int nm, float t60, float tilt, Rng& rng) {
+        void tune(float sr, float f0, const float* ratio, int nm, float decay, float tilt, Rng& rng) {
             n = 0;
             for (int k = 0; k < nm && k < kN; k++) {
                 float f = f0 * ratio[k] * (1.f + 0.012f * rng.bi());
                 if (f > 0.42f * sr) break;
                 float w = kTwoPi * f / sr;
                 rr[k] = std::cos(w); ri[k] = std::sin(w);
-                float t = t60 / (1.f + tilt * k);
-                g[k] = std::exp(-6.9f / (std::max(0.01f, t) * sr));
+                t60[k] = decay / (1.f + tilt * k);
                 wt[k] = 1.f / std::pow(1.f + k, 0.7f);
                 zr[k] = zi[k] = 0.f;
                 n++;
             }
             level = 0.f;
+            ring(sr, 1.f);
+        }
+        // how long it rings, times its own decay
+        void ring(float sr, float mul) {
+            for (int k = 0; k < n; k++) g[k] = std::exp(-6.9f / (std::max(0.01f, t60[k] * mul) * sr));
         }
         // bright: 0 dull (the low modes only) .. 1 every mode at its weight
         void strike(float amp, float bright, Rng& rng) {
@@ -297,6 +301,7 @@ struct Machinery : Engine {
     float driveHz = 100.f, rateMul = 1.f, dscale = 1.f, hard = 0.5f;
     float brushLv = 0.333f, tubeRes = 0.127f, motorLevel = 0.2f, driveLo = 60.f, driveHi = 400.f;
     int active = 3;
+    float ringNow = -1.f; // the ring the steel is set to; -1 after a reset
     bool fired = false;   // a blow landed this block: the event jack
     float srNow = 48000.f;
 
@@ -344,15 +349,14 @@ struct Machinery : Engine {
     void tuneMachine(Machine& m, float sr, Rng& rng) {
         static const float beam[6] = {1.f, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f};
         static const float plate[3] = {1.f, 1.6f, 2.3f};
-        float ring = expmap(impact, 0.5f, 2.f);
         switch (m.kind) {
         case STAMP:
-            m.steel.tune(sr, rng.range(180.f, 320.f), beam, 6, 1.4f * ring, 1.2f, rng);
+            m.steel.tune(sr, rng.range(180.f, 320.f), beam, 6, 1.4f, 1.2f, rng);
             m.low.tune(sr, rng.range(48.f, 66.f), plate, 3, 0.35f, 0.8f, rng);
             m.rate = rng.range(0.5f, 0.9f);
             break;
         case PRESSRAM:
-            m.steel.tune(sr, rng.range(110.f, 190.f), beam, 6, 2.2f * ring, 1.f, rng);
+            m.steel.tune(sr, rng.range(110.f, 190.f), beam, 6, 2.2f, 1.f, rng);
             m.low.tune(sr, rng.range(40.f, 55.f), plate, 3, 0.5f, 0.7f, rng);
             m.rate = rng.range(0.15f, 0.25f);
             m.wHz = rng.range(180.f, 260.f);
@@ -360,27 +364,27 @@ struct Machinery : Engine {
             m.wAmpT = 0.12f;  // the pump idles between strokes
             break;
         case BIN:
-            m.steel.tune(sr, rng.range(300.f, 700.f), beam, 6, 0.9f * ring, 1.4f, rng);
+            m.steel.tune(sr, rng.range(300.f, 700.f), beam, 6, 0.9f, 1.4f, rng);
             m.low.tune(sr, rng.range(90.f, 140.f), plate, 3, 0.25f, 0.8f, rng);
             m.rate = rng.range(0.15f, 0.35f);
             break;
         case HAMMER:
-            m.steel.tune(sr, rng.range(420.f, 900.f), beam, 6, 1.1f * ring, 1.3f, rng);
+            m.steel.tune(sr, rng.range(420.f, 900.f), beam, 6, 1.1f, 1.3f, rng);
             m.low.tune(sr, rng.range(110.f, 160.f), plate, 3, 0.12f, 0.8f, rng);
             m.rate = rng.range(0.12f, 0.25f);
             break;
         case PIPES:
-            m.steel.tune(sr, rng.range(260.f, 520.f), beam, 6, 0.8f * ring, 1.5f, rng);
+            m.steel.tune(sr, rng.range(260.f, 520.f), beam, 6, 0.8f, 1.5f, rng);
             m.low.tune(sr, rng.range(70.f, 100.f), plate, 3, 0.2f, 0.8f, rng);
             m.rate = rng.range(0.08f, 0.2f);
             break;
         case PISTON:
-            m.steel.tune(sr, rng.range(700.f, 1100.f), beam, 4, 0.15f * ring, 1.5f, rng);
+            m.steel.tune(sr, rng.range(700.f, 1100.f), beam, 4, 0.15f, 1.5f, rng);
             m.low.tune(sr, rng.range(45.f, 60.f), plate, 3, 0.22f, 0.8f, rng);
             m.rate = rng.range(0.8f, 1.3f);
             break;
         case CONVEYOR:
-            m.steel.tune(sr, rng.range(900.f, 1500.f), beam, 4, 0.12f * ring, 1.5f, rng);
+            m.steel.tune(sr, rng.range(900.f, 1500.f), beam, 4, 0.12f, 1.5f, rng);
             m.low.tune(sr, rng.range(80.f, 120.f), plate, 3, 0.1f, 0.8f, rng);
             m.rate = rng.range(5.f, 8.f);
             break;
@@ -409,6 +413,8 @@ struct Machinery : Engine {
         float sr = ctx.sr;
         srNow = sr;
         Rng& rng = *ctx.rng;
+        ringNow = -1.f;
+        fired = false;
         noiseHp.reset();
         noiseHp.set(sr, 200.f);
         room.reset();
@@ -516,6 +522,12 @@ struct Machinery : Engine {
         brushLv = 0.333f * expmap(load, 0.35f, 2.8f) / 0.99f;
         tubeRes = 0.127f * expmap(load, 0.4f, 2.5f);
         active = 1 + (int)(poly * (kMachines - 1) + 0.5f);
+        // harder struck, the steel rings longer
+        float ring = expmap(impact, 0.5f, 2.f);
+        if (std::fabs(ring - ringNow) > 1e-4f) {
+            ringNow = ring;
+            for (Machine& m : mach) m.steel.ring(sr, ring);
+        }
         for (int i = 0; i < kMachines; i++) {
             Machine& m = mach[i];
             m.level = i == 0 ? 1.f : clampf(poly * (kMachines - 1) + 1.f - i, 0.f, 1.f);
