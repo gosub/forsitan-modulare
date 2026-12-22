@@ -75,12 +75,15 @@ inline double warpBeat(const TimeMap& m, double t) {
 // how far the tempo may move, and by how far a long phrase may be displaced
 // from the clock (a fifth of a beat for the arch, a quarter for the ritard),
 // since a deviation that averages to nothing still adds up over many beats.
+// The bounds are met at the middle of the knob by the styles that bend the
+// most; past it they widen, by half at the top, so the knob goes on acting.
 // The anchors do not depend on RUBATO, so it can be set again while the
 // phrase plays: the module does, and the knob is heard at once.
 inline void setRubato(TimeMap& m, float rubato) {
     double rub = 2.0 * clamp01(rubato);
-    m.arch = std::min(m.archFull * rub, m.archCap);
-    m.ritard = std::min(m.ritFull * rub, m.ritCap);
+    double wide = rub > 1.0 ? 0.5 + 0.5 * rub : 1.0;
+    m.arch = std::min(m.archFull * rub, m.archCap * wide);
+    m.ritard = std::min(m.ritFull * rub, m.ritCap * wide);
     m.tail = m.closing ? std::min(0.6, m.tailFull * rub) : 0.5 * m.ritard;
 }
 

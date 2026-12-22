@@ -94,7 +94,7 @@ how often a note ignores the set, up to all twelve notes alike.
 | **vary** | How far the choices stray from the likely one. Low is plain, high is restless. |
 | **reg** | Where on the keyboard: both hands up or down, an octave each way. |
 | **bal** | Left hand against right. In the middle both play; fully left or right, one hand rests. |
-| **rubato** | How much the tempo bends inside a phrase. At zero every note is on the beat grid. |
+| **rubato** | How much the tempo bends inside a phrase. At zero every note is on the beat grid. At full a note can be more than half a beat off the clock inside a long phrase; the phrase still ends on it. |
 | **artic** | Short and detached at zero, as written in the middle, overlapping at full. |
 | **chrom** | How much comes from outside the scale. Does nothing while **key** is strict. |
 | **phrase** | Phrase length: two-bar phrases at zero, eight-bar ones at full. *Blues* is always in phrases of four bars, *song* of four or eight. |

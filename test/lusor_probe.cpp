@@ -538,6 +538,24 @@ static void measureRubato() {
         }
     }
     check(mono, "the time map's deviation is zero at RUBATO 0 and never falls as RUBATO rises");
+    // the bounds must not leave the knob's upper half dead
+    double least = 1e9;
+    for (int pi = 0; pi < kPerformerCount; ++pi) {
+        if (kPerformers[pi].archTime <= 0.f) continue;
+        Stats at[2];
+        for (int d = 0; d < 2; ++d) {
+            Params p;
+            p.rubato = d ? 1.f : 0.5f;
+            p.performer = pi;
+            std::vector<Phrase> ph = render(p, 1, kBars);
+            for (size_t i = 0; i < ph.size(); ++i)
+                for (size_t k = 0; k < ph[i].played.size(); ++k)
+                    at[d].add(std::fabs(warpBeat(ph[i].map, ph[i].played[k].nominal) - ph[i].played[k].nominal));
+        }
+        least = std::min(least, at[1].mean() / at[0].mean());
+    }
+    printf("  RUBATO 1 against 0.5, the performance style that gains least: x%.2f\n", least);
+    check(least > 1.3, "the upper half of RUBATO bends the time further in every style that bends it");
     {
         Params p;
         p.performer = performerByName("rigid");
