@@ -24,6 +24,10 @@
 // env~ window by sr / 48 kHz, so the crackle rate and the flutter are the
 // patch's at 48 kHz whatever the rate.
 //
+// Not the patch's: its crackles all start at full level. Here their energies
+// follow a power law, as wood gives way (exponent 1.4, over 30 dB): most are
+// small ticks, one in ten a crack 3 dB or more over the patch's.
+//
 // Knobs: SIZE the number of generators; CRACKLE, HISS and ROAR the three
 // mix levels (0.2, 0.3, 0.6 at the middle, 0 to double); DENSITY the width
 // of the env~ window that fires a crackle (1 dB at the middle, 0.25 to 4).
@@ -85,7 +89,7 @@ struct Fire : Engine {
         int pos = 0;
         // crackle
         PdBp crack;
-        float line = 0.f, dec = 0.f;
+        float line = 0.f, dec = 0.f, amp = 1.f;
         // hissing
         Hip hissHp;
         // lapping
@@ -107,6 +111,13 @@ struct Fire : Engine {
     float count = 4.f, gCrack = 0.2f, gHiss = 0.3f, gLap = 0.6f, winDb = 1.f;
     float fadeK = 0.f;
     bool quartic = false;
+
+    // a crackle's amplitude for u in 0..1: energies between 0.01 and 9 with
+    // density E^-1.4
+    static float crackleAmp(float u) {
+        const float a = 6.3096f, b = 0.4152f; // 0.01^-0.4, 9^-0.4
+        return std::pow(a + u * (b - a), -1.25f);
+    }
 
     void reset(Context& ctx, int v) override {
         variant = v;
@@ -183,17 +194,22 @@ struct Fire : Engine {
                     float db = ms > 0.0 ? 100.f + 10.f * (float)std::log10(ms) : 0.f;
                     if (db >= 50.f && db < 50.f + winDb) {
                         int r = rng.below(30);
-                        g.crack.set(sr, 1500.f + 500.f * r, 1.f);
-                        g.line = r > 0 ? 1.f : 0.f;
-                        g.dec = r > 0 ? 1000.f / (r * sr) : 0.f;
-                        if (r >= 28 && g.level > 0.5f) bus.event[n] = 1;
+                        float a = crackleAmp(rng.uni());
+                        // a small one does not cut off a big one still going
+                        if (r > 0 && a > g.amp * g.line * g.line) {
+                            g.crack.set(sr, 1500.f + 500.f * r, 1.f);
+                            g.line = 1.f;
+                            g.amp = a;
+                            g.dec = 1000.f / (r * sr);
+                            if (a > 1.4f && g.level > 0.5f) bus.event[n] = 1;
+                        }
                     }
                 }
                 float yc = 0.f;
                 if (g.line > 0.f) {
                     float e = g.line * g.line;
                     if (quartic) e *= e;
-                    yc = g.crack.step(w) * e;
+                    yc = g.crack.step(w) * e * g.amp;
                     g.line -= g.dec;
                 } else {
                     g.crack.step(w);
