@@ -5,8 +5,10 @@
 //                                audible, inside the jacks' swing; the same
 //                                seed renders the same samples; an engine
 //                                switch and a variant switch do not click;
-//                                exits nonzero on a failure
-//   locus_probe loudness         the A-weighted level of every engine and
+//                                exits nonzero on a failure. `measure 0/4`
+//                                does every fourth engine from the first, so
+//                                parts can run side by side
+//   locus_probe loudness [engine]  the A-weighted level of every engine and
 //                                variant at its defaults (loudness.hpp)
 //   locus_probe cpu              real-time share per engine and quality
 //   locus_probe wav <dir> [s] [engine]  every engine (or one) and variant, defaults, to WAV
@@ -84,11 +86,11 @@ static void start(Core& core, int engine, int variant, uint64_t seed = 7) {
     core.reseed(seed);
 }
 
-static int measure() {
+static int measure(int part, int parts) {
     Core core;
     core.setSampleRate(SR);
     char what[160];
-    for (int e = 0; e < kEngineCount; e++) {
+    for (int e = part; e < kEngineCount; e += parts) {
         Engine* en = core.engines[e];
         int nv = std::max(1, en->variantCount());
         for (int v = 0; v < nv; v++) {
@@ -115,7 +117,7 @@ static int measure() {
 
     // the same seed, the same samples: every engine and variant, each time
     // after a second of a different engine, so state a reset forgets shows
-    for (int e = 0; e < kEngineCount; e++) {
+    for (int e = part; e < kEngineCount; e += parts) {
         int nv = std::max(1, core.engines[e]->variantCount());
         for (int v = 0; v < nv; v++) {
             std::vector<float> first;
@@ -150,7 +152,7 @@ static int measure() {
     // the limiter is for the odd peak, not a part of any sound: at the
     // defaults, with the level turned down 40 dB so it never acts, how many
     // half seconds would have gone over its 10 V
-    for (int e = 0; e < kEngineCount; e++)
+    for (int e = part; e < kEngineCount; e += parts)
         for (int v = 0; v < std::max(1, core.engines[e]->variantCount()); v++) {
             int over = 0, all = 0;
             double top = 0.;
@@ -172,7 +174,7 @@ static int measure() {
         }
 
     // GUSTS moves the leaves: how far the level goes in one second, 90 s
-    for (int e = 0; e < kEngineCount; e++) {
+    for (int e = part; e < kEngineCount; e += parts) {
         if (strcmp(core.engines[e]->name(), "Foliage")) continue;
         for (int v = 0; v < core.engines[e]->variantCount(); v++) {
             double move[2], low[2];
@@ -196,7 +198,7 @@ static int measure() {
     }
 
     // the tunnel's push of air is a part of the train, not a flood of lows
-    for (int e = 0; e < kEngineCount; e++) {
+    for (int e = part; e < kEngineCount; e += parts) {
         if (strcmp(core.engines[e]->name(), "Train")) continue;
         for (int v : {0, 2}) {
             double level[2];
@@ -215,7 +217,7 @@ static int measure() {
     // switches: the largest sample-to-sample step during the dip of an
     // engine change against the largest inside steady playing of both
     // engines (after the dip the new engine's own clicks are its sound)
-    for (int e = 0; e < kEngineCount; e++) {
+    for (int e = part; e < kEngineCount; e += parts) {
         Controls c;
         int to = (e + 1) % kEngineCount;
         start(core, e, 0);
@@ -235,7 +237,7 @@ static int measure() {
 
     // variant switches, as the VARIANT knob or its CV makes them: each
     // variant into the next, the largest step against steady playing
-    for (int e = 0; e < kEngineCount; e++) {
+    for (int e = part; e < kEngineCount; e += parts) {
         int nv = core.engines[e]->variantCount();
         for (int v = 0; v + 1 < nv; v++) {
             Controls c;
@@ -273,11 +275,13 @@ struct AWeight {
     }
 };
 
-static int loudness() {
+static int findEngine(Core& core, const char* name);
+
+static int loudness(const char* only) {
     Core core;
     core.setSampleRate(SR);
     double lo = 1e9, hi = -1e9;
-    for (int e = 0; e < kEngineCount; e++)
+    for (int e = only ? findEngine(core, only) : 0; e < kEngineCount && (!only || e == findEngine(core, only)); e++)
         for (int v = 0; v < std::max(1, core.engines[e]->variantCount()); v++) {
             Controls c;
             start(core, e, v, 1);
@@ -318,8 +322,6 @@ static int cpu() {
     }
     return 0;
 }
-
-static int findEngine(Core& core, const char* name);
 
 static int wav(const char* dir, float seconds, const char* only) {
     Core core;
@@ -380,8 +382,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::string cmd = argv[1];
-    if (cmd == "measure") return measure();
-    if (cmd == "loudness") return loudness();
+    if (cmd == "measure") {
+        int part = 0, parts = 1;
+        if (argc > 2) sscanf(argv[2], "%d/%d", &part, &parts);
+        return measure(part, std::max(1, parts));
+    }
+    if (cmd == "loudness") return loudness(argc > 2 ? argv[2] : nullptr);
     if (cmd == "cpu") return cpu();
     if (cmd == "wav" && argc >= 3) return wav(argv[2], argc > 3 ? (float)atof(argv[3]) : 20.f, argc > 4 ? argv[4] : nullptr);
     if (cmd == "sweep" && argc >= 4) return sweep(argv[2], argv[3], argc > 4 ? (float)atof(argv[4]) : 30.f);
