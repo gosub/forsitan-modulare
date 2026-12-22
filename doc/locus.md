@@ -276,15 +276,17 @@ overlap, and each is placed somewhere across the field. One strike, as the
 patch plays it: the strike itself, a volley of noise bursts that grow
 lower, quieter and longer as it runs; the rumble, noise sampled at a
 wandering rate into a rolling roar that darkens over several seconds; a
-deep swell that rises a second later and falls over twenty; a rattling
+deep swell that rises a second later and falls over twelve; a rattling
 afterimage; the whole receding along the bolt, duller as it goes; then
-echoes off the land for up to 12 s, each from its own side. The first
+echoes off the land for up to 8 s, each from its own side. The tail is
+shorter and quieter than the patch's, whose rumble outgrows its strike, as
+recorded thunder does not do. The first
 strike after a reset comes within a second or two, and it is a strong one.
 
 - **rate**: from a strike every 45 s on average to one every 2 s; the gaps
   scatter.
 - **power**: a denser, brighter rumble.
-- **rumble**: stretches the whole strike, from half to twice its length.
+- **rumble**: stretches the whole strike, from 0.4 to 1.6 times its length.
 - **crack**: the level of the strike's volley, the patch's at the middle.
 - **echo**: how much the land answers; 0 switches the echoes off.
 
@@ -302,9 +304,12 @@ breakpoint lists; that is what a species is: its notes as pitch and
 loudness envelopes, its phrases, how it strings them into bouts and how
 long it rests. The house sparrow, the two owls, the gull and the crow come
 from the models in Bill Schottstaedt's `animals.scm` (the Snd package),
-taken from sonograms and converted by `tools/locus/gen_birds.py`; the
-robin, blackbird, cuckoo, collared dove, scops owl and tawny owl are
-written for locus from descriptions of their songs
+taken from sonograms and converted by `tools/locus/gen_birds.py`. The
+blackbird's phrases are traced from a public domain recording ("Turdus
+merula 2.ogg" on Wikimedia Commons), and its motifs also swap endings; the
+robin is written to the registers, lengths and rates measured on a
+recording (`tools/locus/write_songs.py`). The cuckoo, collared dove, scops
+owl and tawny owl are written from descriptions of their songs
 (`tools/locus/birds_eu.json`).
 
 - **count**: one bird up to twenty-four, of which only the species' usual
