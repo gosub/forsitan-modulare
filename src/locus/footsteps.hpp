@@ -82,7 +82,7 @@ struct Footsteps : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.38f, 1.5f};
+        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 1.45f, 0.22f, 1.5f};
         return t[variant];
     }
     enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND };
@@ -522,7 +522,9 @@ struct Footsteps : Engine {
     // ticks a tenth of a second later.
     void shoe(Context& ctx, Walker& a, float amt, bool) {
         Rng& rng = *ctx.rng;
-        static const float lvl[3] = {1.f, 0.85f, 0.7f};
+        // a hard heel's short pulse drives its modes far harder than a soft
+        // sole's: levelled so the three peak within a few dB of each other
+        static const float lvl[3] = {0.35f, 0.6f, 0.7f};
         static const float tk[3] = {1.f, 0.5f, 0.25f};
         float wk = weightMul * rng.range(0.8f, 1.15f) * (1.f + irregular * 0.3f * rng.bi()) * amt;
         strike(ctx.sr, rng, a, lvl[a.shoe] * wk, false);

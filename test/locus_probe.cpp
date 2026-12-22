@@ -147,6 +147,30 @@ static int measure() {
         check("another seed: samples identical (should be few)", same, same < (long)a.l.size() / 10);
     }
 
+    // the limiter is for the odd peak, not a part of any sound: at the
+    // defaults, with the level turned down 40 dB so it never acts, how many
+    // half seconds would have gone over its 10 V
+    for (int e = 0; e < kEngineCount; e++)
+        for (int v = 0; v < std::max(1, core.engines[e]->variantCount()); v++) {
+            int over = 0, all = 0;
+            double top = 0.;
+            for (int seed = 1; seed <= 3; seed++) {
+                Controls c;
+                core.level = 0.01f;
+                start(core, e, v, seed);
+                run(core, c, 2.f);
+                for (int i = 0; i < 40; i++, all++) {
+                    double p = 100. * run(core, c, 0.5f).peak;
+                    top = std::max(top, p);
+                    over += p > 10.;
+                }
+            }
+            core.level = 1.f;
+            snprintf(what, sizeof what, "%s/%s: %% of half seconds over 10 V unlimited (top %.1f V)", core.engines[e]->name(),
+                     core.engines[e]->variantCount() ? core.engines[e]->variantName(v) : "-", top);
+            check(what, 100. * over / all, over * 20 <= all);
+        }
+
     // GUSTS moves the leaves: how far the level goes in one second, 90 s
     for (int e = 0; e < kEngineCount; e++) {
         if (strcmp(core.engines[e]->name(), "Foliage")) continue;

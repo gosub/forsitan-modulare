@@ -131,7 +131,7 @@ struct Scenes : Engine {
         #define L(...) LayerDef{__VA_ARGS__}
         static const LayerDef urban[] = {
             L(TRAFFIC, "Urban street", 0.45f, {0.5f, 0.5f, 0.f, 0.5f}, 0.8f, FORE, 0.6f, 0.f),
-            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.2f, FORE, 0.6f, 1.6f),
+            L(FOOTSTEPS, "Pavement", 0.5f, {0.6f, 0.45f, 0.4f, 0.4f}, 0.35f, FORE, 0.6f, 1.6f),
             L(BIRDS, "House sparrow", 0.25f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.25f, BED, 0.f, 0.f),
             L(AIRCRAFT, "Jet", 0.15f, {0.8f, 0.5f, 0.5f, 0.5f}, 0.35f, EVENT, 0.3f, 0.f),
         };
