@@ -264,11 +264,15 @@ struct PhaseVocoder {
                 }
             }
         }
+        // Random phases spread each frame evenly over its length and leave the
+        // frames unrelated, so they add in power: 4 (3/8)^2 = 0.75^2 of it,
+        // against 1.5^2 when the phases are kept, 6 dB down.
+        const float makeup = phaseMode == PV_RANDOM && !fresh ? 2.f : 1.f;
         fresh = false;
 
         // back to time, windowed, into the accumulator. Hann analysis and
         // synthesis at hop N/4 overlap to 1.5; the inverse FFT is scaled by N.
-        const float g = 1.f / (1.5f * N);
+        const float g = makeup / (1.5f * N);
         for (int c = 0; c < 2; ++c) {
             int sc = c < chans ? c : 0;
             fft.inverse(out[sc].p, time.p);

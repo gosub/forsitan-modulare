@@ -497,7 +497,9 @@ static int cmdFreeze() {
         }
         // level per 20 ms block over the frozen part
         size_t a = (size_t)(1.0f * SR), blk = (size_t)(0.02f * SR);
-        double lo = 1e9, hi = 0.;
+        double lo = 1e9, hi = 0., all = 0.;
+        for (size_t i = a; i < len; ++i) all += (double)y[i] * y[i];
+        double off = db(all / (len - a) / 12.5);   // against the sine's own power
         for (size_t i = a; i + blk <= len; i += blk) {
             double e = 0.;
             for (size_t j = 0; j < blk; ++j) e += (double)y[i + j] * y[i + j];
@@ -508,10 +510,11 @@ static int cmdFreeze() {
         double jerk = worstJerk(y, a, len) / clean;
         double hz = zcFreq(y, a, len);
         char what[200];
-        snprintf(what, sizeof what, "%s: level %.2f..%.2f V rms (%.2f dB), worst jerk %.2fx a clean sine's, %.2f Hz",
+        snprintf(what, sizeof what, "%s: level %.2f..%.2f V rms (%.2f dB), mean %+.2f dB of the input, worst jerk %.2fx a clean sine's, %.2f Hz",
                  mode == PV_STANDARD ? "standard" : mode == PV_LOCKED ? "locked  " : "random  ",
-                 lo, hi, 20. * std::log10(hi / std::max(lo, 1e-9)), jerk, hz);
-        bool ok = jerk < 1.5;
+                 lo, hi, 20. * std::log10(hi / std::max(lo, 1e-9)), off, jerk, hz);
+        // random phases make the level wander, and the jerk with it
+        bool ok = jerk < 1.5 * (mode == PV_RANDOM ? hi / std::sqrt(12.5) : 1.) && std::fabs(off) < 1.5;
         if (mode != PV_RANDOM) ok = ok && 20. * std::log10(hi / lo) < 1.0 && std::fabs(hz - 440.) < 1.;
         check(ok, what);
     }
