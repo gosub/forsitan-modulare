@@ -488,7 +488,7 @@ def module(spec, hp=None, beside=None, **params):
 
 def hz(f, model='Fundamental/VCO'):
     """A frequency knob's value for a given pitch. The VCO's is in semitones
-    from C4, the LFO's in octaves from 2 Hz -- neither is a number to write by
+    from C4, the LFO's in octaves from 1 Hz -- neither is a number to write by
     hand into an audition."""
     import math
     if 'LFO' in model:
