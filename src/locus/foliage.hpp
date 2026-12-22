@@ -51,7 +51,7 @@ struct Foliage : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {28.f, 45.f, 38.f};
+        static const float t[3] = {28.f, 45.f, 30.f};
         return t[variant];
     }
 
