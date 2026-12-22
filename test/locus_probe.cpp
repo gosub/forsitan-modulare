@@ -246,7 +246,7 @@ static int measure(int part, int parts) {
             }
         }
         double db = 10. * std::log10(w[1] / w[0]);
-        check("Thunder: 6-8 s after the strike, over 150 Hz, dB", db, db < -8. && db > -20.);
+        check("Thunder: 6-8 s after the strike, over 150 Hz, dB", db, db < -15. && db > -40.);
     }
 
     // GUSTS moves the leaves: how far the level goes in one second, 90 s

@@ -276,17 +276,18 @@ overlap, and each is placed somewhere across the field. One strike, as the
 patch plays it: the strike itself, a volley of noise bursts that grow
 lower, quieter and longer as it runs; the rumble, noise sampled at a
 wandering rate into a rolling roar that darkens over several seconds; a
-deep swell that rises a second later and falls over twelve; a rattling
+deep swell that rises a second later and falls over nine; a rattling
 afterimage; the whole receding along the bolt, duller as it goes; then
-echoes off the land for up to 8 s, each from its own side. The tail is
+echoes off the land for up to 6 s, each from its own side. The tail is
 shorter and quieter than the patch's, whose rumble outgrows its strike, as
-recorded thunder does not do. The first
+recorded thunder does not do. One strike in three hits much harder than
+the others. The first
 strike after a reset comes within a second or two, and it is a strong one.
 
 - **rate**: from a strike every 45 s on average to one every 2 s; the gaps
   scatter.
 - **power**: a denser, brighter rumble.
-- **rumble**: stretches the whole strike, from 0.4 to 1.6 times its length.
+- **rumble**: stretches the whole strike, from 0.3 to 1.3 times its length.
 - **crack**: the level of the strike's volley, the patch's at the middle.
 - **echo**: how much the land answers; 0 switches the echoes off.
 

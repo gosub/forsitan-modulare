@@ -39,9 +39,10 @@
 //             when a strike comes to a quiet sky.
 // The tail is shorter than the patch's. There the rumble and the deep were
 // louder 3 to 11 s after the strike than the strike itself, by up to 9 dB,
-// where recorded thunder has fallen 7 to 18: so the deep is at 0.15 and falls
-// over 12 s, the rumble at 0.2, the box is 8 s long, and the whole strike a
-// fifth shorter.
+// where recorded thunder has fallen 7 to 18: so the deep is at 0.065 and falls
+// over 9 s, the rumble at 0.1, the box is 6 s long, and the whole strike some
+// two fifths shorter. BOOM is ours too: how hard a strike's volley and
+// afterimage hit over its tail, one strike in three far harder.
 //
 // The patch's cpan inverts the left channel's gain (cos of a negative
 // quarter turn); here both gains are positive, so the echoes do not cancel
@@ -55,7 +56,7 @@
 // Knobs: RATE is the mean wait between strikes (45 s .. 2 s). POWER scales
 // the density line's start (1000 .. 4000 Hz, the patch's 2000 at the
 // middle): a denser, brighter rumble. RUMBLE stretches every line of the
-// strike (x0.4 .. x1.6: the density, the rumble's fall, the deep, the
+// strike (x0.3 .. x1.3: the density, the rumble's fall, the deep, the
 // afterimage, the distance). CRACK is the strike sound's level (the
 // patch's 0.3 at the middle). ECHO is the box's level (0 is the box
 // switched off, the middle the patch with it on).
@@ -106,7 +107,7 @@ struct Thunder : Engine {
     struct Strike {
         bool on = false;
         float t = 0.f;       // seconds since the strike
-        float gain = 1.f, k = 1.f, dens0 = 2000.f;
+        float gain = 1.f, boom = 1.f, k = 1.f, dens0 = 2000.f;
         float az = 0.f, fac = 1.f;
         // strike-pattern
         bool pattern = false;
@@ -142,7 +143,7 @@ struct Thunder : Engine {
     float fsd = 16000.f, dacc = 0.f;
     OnePole preL1, preL2, upL1, upL2, upR1, upR2;
     float holdL = 0.f, holdR = 0.f;
-    static constexpr float kBox = 8.f; // s
+    static constexpr float kBox = 6.f; // s
     struct Tap { int d = 0; float g = 0.f, gl = 0.f, gr = 0.f; PdBp bp; };
     Tap taps[kTaps];
     Bed bedEcho;
@@ -213,9 +214,9 @@ struct Thunder : Engine {
             s.rl1.set(sr, dens); s.rl2.set(sr, dens); s.rl3.set(sr, dens); s.rl4.set(sr, dens);
             // rumble: vline 1 over 50 ms, then 0 over 8 s
             float eR = t < 0.05f ? t / 0.05f : std::max(0.f, 1.f - (t - 0.05f) / (8.f * k));
-            // deep: 1 s wait, 2 s up, 12 s down (the patch's 20), squared
+            // deep: 1 s wait, 2 s up, 9 s down (the patch's 20), squared
             float td = t - 1.f * k, eD = 0.f;
-            if (td > 0.f) eD = td < 2.f * k ? td / (2.f * k) : std::max(0.f, 1.f - (td - 2.f * k) / (12.f * k));
+            if (td > 0.f) eD = td < 2.f * k ? td / (2.f * k) : std::max(0.f, 1.f - (td - 2.f * k) / (9.f * k));
             eD *= eD;
             // afterimage: 200 ms late, the lop's line 1 -> 0 over 600 ms, the
             // level 1 -> 0 over 6 s
@@ -261,11 +262,13 @@ struct Thunder : Engine {
         s->t = 0.f;
         s->gain = opening ? rng.range(0.9f, 1.f) : rng.range(0.6f, 1.f);
         opening = false;
-        s->k = expmap(rumble, 0.4f, 1.6f) * rng.range(0.85f, 1.15f);
+        // one strike in three hits close: up to twice as hard, the tail the same
+        s->boom = rng.chance(0.33f) ? rng.range(1.7f, 2.4f) : rng.range(0.8f, 1.3f);
+        s->k = expmap(rumble, 0.3f, 1.3f) * rng.range(0.85f, 1.15f);
         s->dens0 = expmap(power, 1000.f, 4000.f) * rng.range(0.8f, 1.2f);
         s->az = rng.range(-0.8f, 0.8f);
         s->fac = rng.range(0.8f, 1.6f);
-        s->end = s->k * 15.5f + 0.5f;
+        s->end = s->k * 12.5f + 0.5f;
         // strike-pattern: the accumulator starts at 1, the first step 1 ms on
         s->pattern = true;
         s->acc = 1.f;
@@ -341,12 +344,12 @@ struct Thunder : Engine {
                 float m = s.al.step(rng.bi()) * 80.f;
                 float ya = s.aband.step(clampf(m * rng.bi(), -1.f, 1.f)) * eA * 0.9f;
                 // distance
-                float xin = yr * 0.2f + yd * 0.15f;
+                float xin = yr * 0.1f + yd * 0.065f;
                 float xd = s.xl3.step(s.xl2.step(s.xl1.step(xin)));
                 s.xr.push(xd);
                 float yx = xd + 0.5f * s.xr.read(s.dist);
 
-                float out = (ys * gStrike + ya + yx) * s.gain;
+                float out = ((ys * gStrike + ya) * s.boom + yx) * s.gain;
                 s.spot.put(out, bus, n);
                 distSum += yx * s.gain;
 
