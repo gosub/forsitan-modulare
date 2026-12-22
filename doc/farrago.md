@@ -496,7 +496,7 @@ curve B.
 
 | Variant | What occurs |
 |---|---|
-| Filter | The input gets the shape of the curve. At the minimum of DEPTH, the engine removes the shape of the curve from the input. |
+| Filter | The input gets the shape of the curve. At the minimum of DEPTH, the engine removes the shape of the curve from the input. If the output becomes louder than the input, the engine decreases it slowly to the level of the input. |
 | Gate | The curve is a floor. With DEPTH clockwise, the engine decreases the parts of the input that are below the floor. With DEPTH counterclockwise, it decreases the parts that are above the floor. |
 
 Use Gate to remove a constant noise: learn the noise alone, then turn DEPTH

@@ -743,6 +743,21 @@ static void checkImprint() {
     });
     double ratio = 10.0 * std::log10(powerAt(y, 200.0) / powerAt(y, 8000.0));
     check("Imprint/Filter: white noise after a low one was learned, 200 Hz over 8 kHz, dB", ratio > 20.0, ratio);
+    // a sound through its own curve, tilted either way: never louder
+    for (float tilt : {0.f, 0.5f, 1.f}) {
+        run.knobs[2] = tilt;
+        std::vector<float> in;
+        std::vector<float> o = feed(run, 3.0, 1.0, [&](long i, float& l, float& r) {
+            float w = 3.f * rng.bi();
+            lp += 0.02f * (w - lp);
+            l = r = 4.f * lp;
+            if (i >= SR * 1.f) in.push_back(l);
+        });
+        double db = 20.0 * std::log10(rms(o) / rms(in));
+        char name[128];
+        snprintf(name, sizeof name, "Imprint/Filter: a sound through its own curve, tilt %.1f, output over input dB", tilt);
+        check(name, db < 1.0 && db > -30.0, db);
+    }
     // the curves survive a save
     Imprint& im = *(Imprint*)run.core.engines[kImprint];
     std::vector<float> st(im.stateSize());

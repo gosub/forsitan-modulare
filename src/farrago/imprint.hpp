@@ -11,7 +11,10 @@
 //           A and B. DEPTH is bipolar: to the right the learned shape is
 //           imprinted, to the left its opposite is (what was learned is
 //           taken away); at the centre nothing changes. TILT adds a slope,
-//           SMOOTH evens the curve out over neighbouring bands
+//           SMOOTH evens the curve out over neighbouring bands. Where the
+//           curve falls on the sound's own peaks the output would come out
+//           far louder than the input: it is brought down to the input's
+//           level, slowly, and never up
 //   Gate    the learned curve is a floor: what is under it by THRESHOLD is
 //           turned down (DEPTH to the right) or is all that is kept (DEPTH
 //           to the left); SMOOTH slows each band's gate
@@ -38,6 +41,7 @@ struct Imprint : Spectral {
 
     LogBands bands;
     std::vector<float> gate;
+    double powIn = 0.0, powOut = 0.0; // Filter: running powers, for the level
     float mixed[kBands];
     float morph = 0.f, depth = 0.f, p3 = 0.5f, p4 = 0.5f;
     bool hold = false;
@@ -89,6 +93,7 @@ struct Imprint : Spectral {
     void resetSpectral(Context&) override {
         bands.setup(kBands, n / 2 + 1, sr / n);
         std::fill(gate.begin(), gate.end(), 1.f);
+        powIn = powOut = 0.0;
         learning = false;
     }
 
@@ -170,12 +175,28 @@ struct Imprint : Spectral {
             mean = c ? mean / c : 0.f;
             for (int b = 0; b < kBands; b++) mixed[b] = clampf(sm[b] - mean, -60.f, 24.f);
             float tilt = (p3 - 0.5f) * 12.f; // dB per octave about 1 kHz
+            double before = 0.0, after = 0.0;
             for (int k = 1; k < bins - 1; k++) {
                 float hz = std::max(20.f, k * fr.binHz);
                 float db = depth * bands.at(mixed, k) + tilt * std::log2(hz / 1000.f);
                 float g = dbToGain(clampf(db, -80.f, 24.f));
-                fr.oMag[0][k] *= g;
-                fr.oMag[1][k] *= g;
+                for (int c = 0; c < 2; c++) {
+                    before += (double)fr.oMag[c][k] * fr.oMag[c][k];
+                    fr.oMag[c][k] *= g;
+                    after += (double)fr.oMag[c][k] * fr.oMag[c][k];
+                }
+            }
+            // half a second of both powers: the balance of the bands and the
+            // sound's own dynamics are left alone
+            double keep = std::exp(-fr.hop / (0.5 * ctx.sr));
+            powIn = keep * powIn + before;
+            powOut = keep * powOut + after;
+            if (powOut > powIn && powOut > 1e-20) {
+                float g = (float)std::sqrt(powIn / powOut);
+                for (int k = 1; k < bins - 1; k++) {
+                    fr.oMag[0][k] *= g;
+                    fr.oMag[1][k] *= g;
+                }
             }
         } else {
             float thr = -12.f + 36.f * p3;
@@ -191,7 +212,6 @@ struct Imprint : Spectral {
                 fr.oMag[1][k] *= gate[k];
             }
         }
-        (void)ctx;
     }
 };
 
