@@ -5,6 +5,7 @@
 
 #include "engine.hpp"
 #include "engines.hpp"
+#include "loudness.hpp"
 
 namespace locus {
 
@@ -31,6 +32,8 @@ struct Core {
     int pos = kBlock;
 
     float sr = 48000.f;
+    int loudOf = -1, loudVariant = -1; // the engine and variant `loud` is for
+    float loud = 1.f;
     float level = 1.f;       // linear, set by the module
     float width = 1.f;       // 0..1
     int quality = 1;         // 0 Eco, 1 Normal, 2 High
@@ -106,7 +109,12 @@ struct Core {
         Engine* e = engines[cur];
         e->control(ctx, c);
         e->process(ctx, bus);
-        float t = e->trim();
+        if (loudOf != cur || loudVariant != curVariant) {
+            loudOf = cur;
+            loudVariant = curVariant;
+            loud = loudnessGain(e->name(), curVariant);
+        }
+        float t = e->trim() * loud;
 
         // ramp across the block from the gain the last block ended on
         float f0 = shown, f1 = fade;

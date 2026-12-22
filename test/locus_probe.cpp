@@ -6,6 +6,8 @@
 //                                seed renders the same samples; an engine
 //                                switch and a variant switch do not click;
 //                                exits nonzero on a failure
+//   locus_probe loudness         the A-weighted level of every engine and
+//                                variant at its defaults (loudness.hpp)
 //   locus_probe cpu              real-time share per engine and quality
 //   locus_probe wav <dir> [s] [engine]  every engine (or one) and variant, defaults, to WAV
 //   locus_probe sweep <dir> <engine> [s]
@@ -233,6 +235,46 @@ static int measure() {
     return failures ? 1 : 0;
 }
 
+// The A curve from one-pole sections, exact enough below 10 kHz.
+struct AWeight {
+    double lp[6] = {0, 0, 0, 0, 0, 0};
+    double step(double x) {
+        static const double hz[6] = {20.6, 20.6, 107.7, 737.9, 12194., 12194.};
+        for (int i = 0; i < 6; i++) {
+            double k = 1. - std::exp(-2. * M_PI * hz[i] / SR);
+            lp[i] += k * (x - lp[i]);
+            x = i < 4 ? x - lp[i] : lp[i];
+        }
+        return x * 1.2589;
+    }
+};
+
+static int loudness() {
+    Core core;
+    core.setSampleRate(SR);
+    double lo = 1e9, hi = -1e9;
+    for (int e = 0; e < kEngineCount; e++)
+        for (int v = 0; v < std::max(1, core.engines[e]->variantCount()); v++) {
+            Controls c;
+            start(core, e, v, 1);
+            run(core, c, 2.f);
+            Render r = run(core, c, 25.f, true);
+            AWeight a[2];
+            double s = 0.;
+            for (size_t i = 0; i < r.l.size(); i++) {
+                double x = a[0].step(r.l[i]), y = a[1].step(r.r[i]);
+                s += 0.5 * (x * x + y * y);
+            }
+            double db = 10. * std::log10(s / r.l.size() + 1e-12);
+            lo = std::min(lo, db);
+            hi = std::max(hi, db);
+            printf("%6.1f dBV(A)  peak %5.2f V  %s/%s\n", db, r.peak, core.engines[e]->name(),
+                   core.engines[e]->variantCount() ? core.engines[e]->variantName(v) : "-");
+        }
+    printf("from %.1f to %.1f dBV(A)\n", lo, hi);
+    return 0;
+}
+
 static int cpu() {
     Core core;
     core.setSampleRate(SR);
@@ -315,6 +357,7 @@ int main(int argc, char** argv) {
     }
     std::string cmd = argv[1];
     if (cmd == "measure") return measure();
+    if (cmd == "loudness") return loudness();
     if (cmd == "cpu") return cpu();
     if (cmd == "wav" && argc >= 3) return wav(argv[2], argc > 3 ? (float)atof(argv[3]) : 20.f, argc > 4 ? argv[4] : nullptr);
     if (cmd == "sweep" && argc >= 4) return sweep(argv[2], argv[3], argc > 4 ? (float)atof(argv[4]) : 30.f);

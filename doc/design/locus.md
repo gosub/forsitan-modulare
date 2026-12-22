@@ -453,6 +453,11 @@ species; Snd's licence is compatible.
   0.5 V RMS at the default knobs (`Engine::trim()`), measured with
   `locus_probe wav`. Rain's surfaces are peakier and sit lower, so their
   peaks stay under about 6 V.
+- **Loudness.** RMS is not loudness: low engines (fans, motors, fires)
+  came out some 25 dB under the insects and birds to the ear. On top of
+  the trims `loudness.hpp` takes back half of each engine's distance from
+  -10 dBV A-weighted, within what its peaks allow. Scenes uses the trims
+  alone.
 - **The engines are ports of Farnell's patches.** The first build
   followed the book's text and diagrams and drifted from what the book
   plays; on 2026-12-17 every engine was rebuilt from the signal flow of the
