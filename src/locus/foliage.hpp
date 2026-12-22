@@ -78,7 +78,7 @@ struct Foliage : Engine {
     };
 
     enum { kClumps = 4 };
-    static constexpr float kGustUp = 0.7f, kGustDown = 0.45f;
+    static constexpr float kGustUp = 0.9f, kGustDown = 0.5f;
     struct Clump {
         Hip hp; Lop lp;           // the leaves' band
         PdBp band; Hip bandHp;    // the needles' band (Pines)
@@ -139,7 +139,7 @@ struct Foliage : Engine {
     void control(Context&, const Controls& c) override {
         speedK = 2.f * c.amount;
         // a crown or two, not the whole field
-        crossing = 0.6f * GustLine::crossing(c.amount);
+        crossing = 0.35f * GustLine::crossing(c.amount);
         thresh = 0.8f * c.p[0];
         float fs = expmap(1.f - c.p[1], 0.5f, 2.f);
         if (fs != fscale) { fscale = fs; setBands(); }
