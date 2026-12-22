@@ -10,6 +10,12 @@
 // rho > 1 reads more source in the same time, higher and shorter. A reversed
 // grain reads the same span backwards (7.10).
 //
+// The jitter is there to hide the repeats of a stretch. Where consecutive
+// grains read the source end to end (1x and pitch 0, or a reversed grain on a
+// head going back at 1x) there are none to hide and it would only smear the
+// sound, so its range follows how far the head is from that, whole from a
+// tenth of a hop on: at 1x the output is the input.
+//
 // Latency N/2, like the phase vocoder's: the grain centred on p is written
 // starting at the current output sample.
 
@@ -17,6 +23,7 @@
 
 #include "pv.hpp"   // Source, Xorshift
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -34,6 +41,8 @@ struct GrainOla {
     int jitter = JITTER_LOW;
 
     int N = 0, hop = 0, counter = 0, readIdx = 0;
+    double lastPos = 0., slip = 0.;   // the last grain's centre; 0..1 of the jitter in use
+    bool started = false;
     Xorshift rng;
     float acc[2][kAccSize];
     float win256[256], win512[512], win1024[1024];
@@ -52,6 +61,8 @@ struct GrainOla {
         counter = 0;
         readIdx = 0;
         N = 0;
+        slip = 0.;
+        started = false;
     }
 
     int latency() const { return (N ? N : size) / 2; }
@@ -90,9 +101,19 @@ struct GrainOla {
 
     void grain(const Source& src, double pos, float rho, bool reverse) {
         const float* w = winFor(N);
+        if (started) {
+            double adv = pos - lastPos;
+            // a loop's seam or a retrigger is a jump, not a speed
+            if (std::fabs(adv) < 8. * hop) {
+                double off = std::fabs(adv - (reverse ? -rho : rho) * hop) / hop;
+                slip = off < 1e-3 ? 0. : std::min(1., 10. * off);
+            }
+        }
+        lastPos = pos;
+        started = true;
         double j = 0.;
-        if (jitter != JITTER_OFF) {
-            double range = jitter == JITTER_HIGH ? N : N / 4.0;
+        if (jitter != JITTER_OFF && slip > 0.) {
+            double range = slip * (jitter == JITTER_HIGH ? N : N / 4.0);
             j = std::round((2.0 * rng.uniform() - 1.0) * range);
         }
         double centre = pos + j;

@@ -441,12 +441,13 @@ static int cmdIdentity() {
     const char* modes[2] = { "standard", "locked" };
     for (int mode : { (int)PV_STANDARD, (int)PV_LOCKED })
     for (int size : { 2048, 4096, 8192 })
-    for (int linked = 0; linked <= 1; ++linked) {
+    for (int linked = 0; linked <= 1; ++linked)
+    for (int jitter : { (int)JITTER_OFF, (int)JITTER_LOW, (int)JITTER_HIGH }) {
         Run run(b);
         run.c.pvPhase = mode;
         run.c.pvSize = size;
         run.c.stereoLinked = linked;
-        run.c.olaJitter = JITTER_OFF;
+        run.c.olaJitter = jitter;
         size_t len = (size_t)(3.f * SR);
         std::vector<float> outL(len), outR(len);
         for (size_t i = 0; i < len; ++i) {
@@ -465,8 +466,8 @@ static int cmdIdentity() {
             }
         }
         char what[160];
-        snprintf(what, sizeof what, "%-8s N=%d %s: MIX - input %.1f dB", modes[mode == PV_LOCKED],
-                 size, linked ? "linked" : "indep ", db(eErr / eRef));
+        snprintf(what, sizeof what, "%-8s N=%d %s jitter %d: MIX - input %.1f dB", modes[mode == PV_LOCKED],
+                 size, linked ? "linked" : "indep ", jitter, db(eErr / eRef));
         check(db(eErr / eRef) < -30., what);
     }
     return failures ? 1 : 0;
@@ -829,10 +830,11 @@ static int cmdBeat() {
     printf("  %zu hits, tempo %.2f bpm, %d beats\n", b.hits.size(), b.hits.bpm, b.hits.beats);
 
     // 1x: the input itself, no latency
-    for (int tails : { (int)TAILS_BOTH, (int)TAILS_H, (int)TAILS_P }) {
+    for (int tails : { (int)TAILS_BOTH, (int)TAILS_H, (int)TAILS_P })
+    for (int jitter : { (int)JITTER_OFF, (int)JITTER_LOW }) {
         Controls c;
         c.tails = tails;
-        c.olaJitter = JITTER_OFF;
+        c.olaJitter = jitter;
         BeatRun r = runBeat(b, c, b.n - 2400);
         double e = 0., ref = 0.;
         for (size_t i = 0; i < r.mix.size(); ++i) {
@@ -841,7 +843,7 @@ static int cmdBeat() {
             ref += (double)b.src[0][i] * b.src[0][i];
         }
         const char* tn[3] = { "P", "H+P", "H" };
-        snprintf(what, sizeof what, "1x, tails %-3s: MIX - input (no delay) %.1f dB", tn[tails], db(e / ref));
+        snprintf(what, sizeof what, "1x, tails %-3s jitter %d: MIX - input (no delay) %.1f dB", tn[tails], jitter, db(e / ref));
         check(db(e / ref) < -40., what);
     }
 
