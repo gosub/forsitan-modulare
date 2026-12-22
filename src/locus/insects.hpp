@@ -8,12 +8,14 @@
 // them: lop~ and hip~ with Pd's coefficient laws (a lop~ above about 7.6 kHz
 // at 48 kHz passes everything, as in Pd), bp~ as PdBp, cos~/osc~ as a
 // 2048-point table read with interpolation.
-//   field cricket  cricket1.pd, the book's figure 50.7: one phasor at 1.43 Hz
-//                  is everything. min(p, 0.1714) * 5.84 wrapped, made into a
-//                  parabolic hump 1 - 4 (x - 0.5)^2 (the chirp, 0.12 s of
-//                  0.7); cos^2 of 40.6 p (the clicks); cos 3147 p plus 0.3
-//                  of its double (the 4.5 kHz carrier and its second
-//                  harmonic); out = hump * clicks * carrier * 0.1
+//   field cricket  Gryllus campestris, from published figures of its song and
+//                  not from the book's cricket1.pd, whose chirp is eleven
+//                  pulses at 118 Hz: 2 to 4 chirps a second, each of four
+//                  syllables (a closing of the wings) at about 30 Hz, a
+//                  syllable 21 ms long with 16 ms between, on a carrier near
+//                  4.7 kHz. The first syllables are softer, the pitch sinks a
+//                  little through each. From the patch, the carrier's second
+//                  harmonic at 0.3 and the level 0.1
 //   tree cricket   "cricket japanese" from insectsall.pd: an osc~ at
 //                  3 kHz frequency-modulated by 300 Hz at 120 Hz, under
 //                  ((1 + cos 3.6 Hz) / 2)^4, switched by a random gate (the
@@ -29,19 +31,16 @@
 //                  * 0.7; the call type (F, W) is drawn every 5 s from the
 //                  patch's three: (30, 3), (8, 6), (0.5, 128)
 // The knobs map onto the patches' own numbers: Temp scales the call rates
-// (1.43 Hz, 3.6 Hz, 10 and 0.5 Hz, F) as crickets chirp faster when warm
+// (2.7 Hz, 3.6 Hz, 10 and 0.5 Hz, F) as crickets chirp faster when warm
 // (Dolbear's law) and drifts pitch half a percent a degree; Pitch scales the
-// carriers and the filter centres; Pulse the click count (40.6), the
+// carriers and the filter centres; Pulse the syllables of a chirp (2 to 6), the
 // envelope power (4), the pulse sharpness (6) or W.
 //
 // What is ours, the population: each animal's call cycle is the patch's
 // slowest oscillator, coupled to the others' (Kuramoto, through the mean
 // field: Sync takes the field from every animal on its own clock to one);
 // each rests now and then and comes back (a fade of 20 ms in and out); each
-// has its own small spread of rate and pitch and its place. One deviation in
-// the field cricket: the carrier runs on its own phase at 3147 * 1.43 Hz
-// instead of riding the call phasor, so Temp and the coupling move the
-// chirp rate without dragging the 4.5 kHz carrier along with it.
+// has its own small spread of rate and pitch and its place.
 #pragma once
 
 #include "engine.hpp"
@@ -63,7 +62,7 @@ struct Insects : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {5.0f, 6.85f, 18.5f, 11.9f};
+        static const float t[4] = {3.7f, 6.85f, 18.5f, 11.9f};
         return t[variant];
     }
     enum { FIELD, TREE, GRASS, CICADA };
@@ -134,7 +133,7 @@ struct Insects : Engine {
     // the call oscillator's rate at 25 C: the patch's slowest
     float baseRate() const {
         switch (variant) {
-        case FIELD: return 1.43f;   // cricket1: phasor~ 1.43
+        case FIELD: return 2.7f;    // chirps a second
         case TREE: return 3.6f;     // japanese: osc~ 3.6
         case GRASS: return 10.f;    // rattler: osc~ 10
         default: return 1.f;        // cicada3: F, scaled per animal
@@ -260,7 +259,9 @@ struct Insects : Engine {
         // fade for rests and gates in the continuous calls: 20 ms
         float fk = 1.f - std::exp(-1.f / ((variant == TREE ? 0.002f : 0.02f) * sr));
         // Pulse: the patches' own shape numbers, the patch's value at 0.5
-        float clicks = 40.6f * std::pow(2.f, shape - 0.5f);
+        int syllables = 2 + (int)(shape * 4.f + 0.5f);   // 4 at the centre
+        // a syllable and its pause as a share of the chirp cycle: 30 a second
+        const float sylK = 30.f / 2.7f;
         int power = 2 + (int)(shape * 4.f + 0.5f);       // 4 at the centre
         float sharp = 6.f * std::pow(2.f, 2.f * shape - 1.f);
         float wMul = std::pow(2.f, 2.f * shape - 1.f);
@@ -291,23 +292,23 @@ struct Insects : Engine {
             float lv = a.level;
             switch (variant) {
             case FIELD: {
-                float carInc = 3147.f * 1.43f * pm * isr;
+                float carInc = 4700.f * pm * isr;
                 for (int n = 0; n < kBlock; n++) {
                     a.theta += inc;
                     if (a.theta >= 1.f) {
                         a.theta -= 1.f;
                         if (!a.resting && present) bus.event[n] = 1;
                     }
-                    a.car += carInc; a.car -= (float)(int)a.car;
-                    float p = a.theta;
-                    float x = std::min(p, 0.1714f) * 5.84f;
-                    x -= (float)(int)x;                             // wrap~
-                    x -= 0.5f;
-                    float hump = x * x * -4.f + 1.f;
-                    float k = cosT(t, clicks * p);
+                    float p = a.theta * sylK;
+                    int k = (int)p;
+                    float x = (p - (float)k) * (37.f / 21.f);
+                    a.car += carInc * (1.02f - 0.04f * std::min(x, 1.f));
+                    a.car -= (float)(int)a.car;
+                    if (k >= syllables || x >= 1.f) continue;
+                    float env = 4.f * x * (1.f - x) * std::min(1.f, 0.5f + 0.25f * k);
                     float c = cosT(t, a.car);
                     float car = c + 0.3f * (2.f * c * c - 1.f);     // cos + 0.3 cos(2x)
-                    a.spot.put(hump * k * k * car * 0.1f * lv, bus, n);
+                    a.spot.put(env * car * 0.1f * lv, bus, n);
                 }
                 break;
             }
