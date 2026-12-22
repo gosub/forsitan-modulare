@@ -17,7 +17,9 @@
 // same voice, each its own noise, placed across the field; a gust reaches
 // them one after another (gust.hpp).
 // Variants: Leaves (wind4's tree leaves), Grass (warmwind's finer leaves),
-// Pines (warmwind's 3 kHz band and its fine leaves).
+// Pines. Needles do not flutter, each hums as a thin wire does, at 0.2 x
+// speed / thickness: a band of noise that climbs with the wind, 2 kHz at the
+// half of it, louder with its square, with a little of the fine leaves on top.
 // Knobs: WIND scales the swell a (the patch at the middle), DENSITY the
 // 0.4 in the threshold (0 .. 0.8: how readily the noise gets through), LEAF
 // scales the bands (x2 .. x0.5: bigger leaves lower), SWELL the swell's
@@ -79,7 +81,7 @@ struct Foliage : Engine {
     static constexpr float kGustUp = 0.7f, kGustDown = 0.45f;
     struct Clump {
         Hip hp; Lop lp;           // the leaves' band
-        PdBp band; Hip bandHp;    // warmwind's 3 kHz band (Pines)
+        PdBp band; Hip bandHp;    // the needles' band (Pines)
         Spot spot;
     };
     Clump clumps[kClumps];
@@ -103,7 +105,6 @@ struct Foliage : Engine {
             Clump& c = clumps[i];
             c.hp.set(sr, hpHz * fscale);
             c.lp.set(sr, lpHz * fscale);
-            c.band.set(sr, 3000.f * fscale, 2.f);
         }
     }
 
@@ -115,7 +116,7 @@ struct Foliage : Engine {
         Rng& rng = *ctx.rng;
         g1 = Lop(); g2 = Lop(); s1 = Lop(); s2 = Lop(); leafL = Lop(); highL = Lop();
         g1.set(sr, 0.5f); g2.set(sr, 0.5f); s1.set(sr, 3.f); s2.set(sr, 3.f);
-        leafL.set(sr, 0.07f); highL.set(sr, 0.1f);
+        leafL.set(sr, 0.07f); highL.set(sr, 0.6f);
         // the slow envelopes start where the wind keeps them, so the scene
         // does not open on the seconds the patch spends rising from zero
         leafL.y = 0.55f; highL.y = 0.25f;
@@ -159,6 +160,7 @@ struct Foliage : Engine {
         for (int i = 0; i < kClumps; i++) {
             dL[i] = (lineL.read(place[i] * crossing) - lNow[i]) * (1.f / kBlock);
             dS[i] = (lineS.read(place[i] * crossing) - sNow[i]) * (1.f / kBlock);
+            if (variant == 2) clumps[i].band.set(sr, clampf(2000.f * (sNow[i] + 0.1f) / 0.6f * fscale, 150.f, 0.2f * sr), 1.2f);
         }
         for (int n = 0; n < kBlock; n++) {
             float a = 0.25f * speedK * (1.f + (float)std::cos(swell));
@@ -181,8 +183,8 @@ struct Foliage : Engine {
                 float lv = (std::max(w, T) - T) * T;
                 float y = c.lp.step(c.hp.step(lv)) * lg;
                 if (variant == 2) {
-                    // the needles: warmwind's 3 kHz band beside the fine leaves
-                    y += c.bandHp.step(c.band.step(rng.bi())) * clampf(sNow[i] - 0.3f, 0.f, 1.f) * 0.1f;
+                    float u = sNow[i] + 0.1f;
+                    y = 0.12f * y + c.bandHp.step(c.band.step(rng.bi())) * u * u * 0.08f;
                 }
                 c.spot.put(y * 0.45f, bus, n);
             }
