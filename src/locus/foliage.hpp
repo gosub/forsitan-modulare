@@ -21,7 +21,11 @@
 // 0.4 in the threshold (0 .. 0.8: how readily the noise gets through), LEAF
 // scales the bands (x2 .. x0.5: bigger leaves lower), SWELL the swell's
 // period (the patch's 10 s at the middle, 30 s to 3 s), GUSTS the gust's
-// 50 (0 .. 100).
+// 50 (0 .. 150, the patch at the middle).
+// Not the patch's: its lop~ 0.07 also takes in the gusts and leaves nothing
+// of them, so here only the swell goes through it, and the gusts reach the
+// leaves beside it, by kGustUp above the swell and kGustDown below (a lull
+// thins the rustle and does not stop it).
 #pragma once
 
 #include "engine.hpp"
@@ -70,6 +74,7 @@ struct Foliage : Engine {
     };
 
     enum { kClumps = 4 };
+    static constexpr float kGustUp = 0.7f, kGustDown = 0.45f;
     struct Clump {
         Hip hp; Lop lp;           // the leaves' band
         PdBp band; Hip bandHp;    // warmwind's 3 kHz band (Pines)
@@ -126,7 +131,7 @@ struct Foliage : Engine {
         float fs = expmap(1.f - c.p[1], 0.5f, 2.f);
         if (fs != fscale) { fscale = fs; setBands(); }
         swellHz = 1.f / expmap(c.p[2], 30.f, 3.f);
-        gustK = 100.f * c.p[3];
+        gustK = c.p[3] < 0.5f ? 100.f * c.p[3] : 50.f * std::pow(3.f, 2.f * c.p[3] - 1.f);
     }
 
     void process(Context& ctx, Bus& bus) override {
@@ -141,7 +146,8 @@ struct Foliage : Engine {
             float q = (std::max(a, 0.4f) - 0.4f) * 8.f;
             float squall = s2.step(s1.step(rng.bi() * nk)) * 20.f * q * q;
             float sp = clampf(a + gust + squall, 0.f, 1.f);
-            float L = leafL.step(sp + 0.3f);
+            float base = clampf(a, 0.f, 1.f), dev = sp - base;
+            float L = leafL.step(base + 0.3f) + dev * (dev > 0.f ? kGustUp : kGustDown);
             float T = 1.f - thresh * L;
             float lg = fine ? clampf(L - 0.3f, 0.f, 1.f) * 0.4f : (L - 0.2f) * 0.8f;
             float hg = clampf(highL.step(sp) - 0.3f, 0.f, 1.f) * 0.1f;

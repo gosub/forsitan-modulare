@@ -13,6 +13,7 @@
 //   locus_probe one <out.wav> <engine> <variant> <amount> <p1> <p2> <p3> <p4> [s]
 #include "../src/locus/core.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -142,6 +143,30 @@ static int measure() {
         long same = 0;
         for (size_t i = 0; i < a.l.size(); i++) same += a.l[i] == d.l[i];
         check("another seed: samples identical (should be few)", same, same < (long)a.l.size() / 10);
+    }
+
+    // GUSTS moves the leaves: how far the level goes in one second, 90 s
+    for (int e = 0; e < kEngineCount; e++) {
+        if (strcmp(core.engines[e]->name(), "Foliage")) continue;
+        for (int v = 0; v < core.engines[e]->variantCount(); v++) {
+            double move[2], low[2];
+            for (int k = 0; k < 2; k++) {
+                Controls c;
+                c.p[3] = (float)k;
+                start(core, e, v, 1);
+                run(core, c, 5.f);
+                std::vector<double> lv, d;
+                for (int i = 0; i < 360; i++) lv.push_back(20.0 * std::log10(run(core, c, 0.25f).rms() + 1e-9));
+                for (size_t i = 4; i < lv.size(); i++) d.push_back(std::fabs(lv[i] - lv[i - 4]));
+                std::sort(d.begin(), d.end());
+                move[k] = d[d.size() * 9 / 10];
+                low[k] = *std::min_element(lv.begin(), lv.end());
+            }
+            snprintf(what, sizeof what, "Foliage/%s: GUSTS 1 over 0, change in 1 s (p90), dB", core.engines[e]->variantName(v));
+            check(what, move[1] - move[0], move[1] - move[0] > 3.0);
+            snprintf(what, sizeof what, "Foliage/%s: GUSTS 1, the deepest lull, dBV", core.engines[e]->variantName(v));
+            check(what, low[1], low[1] > -50.0);
+        }
     }
 
     // the tunnel's push of air is a part of the train, not a flood of lows

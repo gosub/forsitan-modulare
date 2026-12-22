@@ -229,8 +229,8 @@ strengthens, finer leaves and a soft high hiss.
 The book has no foliage patch. Foliage is the leaves of Farnell's wind
 patches (ch. 41), under the same wind as Wind. Noise passes the leaves
 only where it rises above a threshold that the wind lowers, so a breeze
-lets through a few dry ticks and a gust a dense hiss, and the leaves
-follow the wind slowly, so they go on shaking after a gust has passed. The
+lets through a few dry ticks and a gust a dense hiss. The leaves follow
+the wind's swell slowly and its gusts at once. The
 patch's leaves are one voice; a tree is four clumps of it across the
 field.
 
@@ -240,7 +240,8 @@ field.
 - **leaf**: small and high to big and low.
 - **swell**: how slowly the wind rises and falls: the patch's 10 s at
   the middle, 30 s to 3 s.
-- **gusts**: how much the wind swells and drops.
+- **gusts**: sudden rises and drops on top of the swell: none at zero, the
+  patch's at the middle, a blustery wind at the top.
 
 Leaves is the wind patch's tree leaves; Grass the warm wind's finer, higher
 leaves; Pines the warm wind's high hiss over its fine leaves.
