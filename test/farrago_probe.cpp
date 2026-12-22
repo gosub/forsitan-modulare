@@ -841,6 +841,24 @@ static void checkSelfFm() {
     });
     double share = powerAt(y, 220.0) / (0.5 * rms(y) * rms(y));
     check("Self FM at full depth spreads a sine: share left at 220 Hz", share < 0.7, share);
+    // FEEDBACK rings; it does not mostly turn the sound up. On noise a moving
+    // read and the loop's limiter lose some of what the loop adds
+    for (int v = 0; v < SelfFm::VARIANTS; v++)
+        for (float fb : {0.f, 0.75f, 1.f}) {
+            Run r2(kSelfFm, v);
+            r2.knobs[3] = fb;
+            Rng rng;
+            rng.seed(5);
+            std::vector<float> in;
+            std::vector<float> o = feed(r2, 4.0, 1.0, [&](long i, float& l, float& r) {
+                l = r = 3.f * rng.bi();
+                if (i >= SR * 1.f) in.push_back(l);
+            });
+            double db = 20.0 * std::log10(rms(o) / rms(in));
+            char name[128];
+            snprintf(name, sizeof name, "Self FM %s, FEEDBACK %.2f on noise: output over input dB", r2.core.engine()->variantName(v), fb);
+            check(name, std::fabs(db) < 4.0, db);
+        }
 }
 
 static void checkLoopHunter() {

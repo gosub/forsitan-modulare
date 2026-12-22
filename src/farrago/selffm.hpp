@@ -6,7 +6,11 @@
 // signal (DEPTH up to 2 x 10 ms for 1.0, which is 5 V), plus BIAS. The control is, by
 // variant, the input (Input), what the engine is putting out (Output: it
 // reads itself), or the other channel's input (Cross), smoothed by a
-// lowpass at SMOOTH. FEEDBACK writes the output back into the delay.
+// lowpass at SMOOTH. FEEDBACK writes the output back into the delay; the
+// engine's output is turned down by half, in dB, of the 1 / (1 - feedback^2)
+// a still loop adds to the power of a broad sound (the moving read and the
+// limiter lose the rest), so more feedback is more ringing, not more level. The loop is highpassed at 10 Hz: at full FEEDBACK it
+// would hold a drift of the bias or of the input for 26 dB more than it is.
 //
 // The 10 ms are the engine's latency, so with DEPTH at zero and BIAS at
 // its centre the wet path is the input, delayed as the dry one is.
@@ -27,7 +31,8 @@ struct SelfFm : Engine {
     int lat = 480;
     float ctl[2] = {0.f, 0.f}, last[2] = {0.f, 0.f};
     OnePole smooth[2];
-    float depth = 0.f, bias = 0.f, feedback = 0.f;
+    DcBlock drift[2];
+    float depth = 0.f, bias = 0.f, feedback = 0.f, level = 1.f;
 
     const char* name() const override { return "Self FM"; }
     const char* family() const override { return "Time"; }
@@ -54,6 +59,8 @@ struct SelfFm : Engine {
         for (int c = 0; c < 2; c++) {
             std::fill(ring[c].begin(), ring[c].end(), 0.f);
             smooth[c].reset();
+            drift[c].reset();
+            drift[c].setSampleRate(sr);
             ctl[c] = last[c] = 0.f;
         }
         n = 0;
@@ -66,6 +73,7 @@ struct SelfFm : Engine {
         bias = b * std::fabs(b); // up to 10 ms either way
         for (int k = 0; k < 2; k++) smooth[k].setFreq(sr, expmap(c.p[2], 20.f, 20000.f));
         feedback = 0.95f * (c.p[3] - 0.5f) * 2.f;
+        level = std::sqrt(std::sqrt(1.f - feedback * feedback));
     }
 
     // d samples behind sample n, cubic (Hermite) between samples: the read
@@ -102,9 +110,9 @@ struct SelfFm : Engine {
             }
             for (int c = 0; c < 2; c++) {
                 // FEEDBACK into what was just written, limited so it cannot run away
-                ring[c][n & mask] = in[c][i] + softLimit(feedback * y[c], 2.f);
+                ring[c][n & mask] = in[c][i] + softLimit(feedback * drift[c].step(y[c]), 2.f);
                 last[c] = y[c];
-                out[c][i] = y[c];
+                out[c][i] = y[c] * level;
             }
             n++;
         }

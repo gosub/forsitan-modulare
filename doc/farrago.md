@@ -347,7 +347,7 @@ light shimmer to a strong distortion.
 | P1 depth | How much the control signal moves the read, from 0 to 20 ms for each 5 V. At zero, there is no change. |
 | P2 bias | Moves the read, up to 10 ms earlier or later. At the center, there is no change. |
 | P3 smooth | A low-pass filter on the control signal, from 20 Hz to 20 kHz. |
-| P4 feedback | Sends the output back into the delay line. At the center, there is no feedback. Clockwise gives positive feedback, counterclockwise gives negative feedback. |
+| P4 feedback | Sends the output back into the delay line. At the center, there is no feedback. Clockwise gives positive feedback, counterclockwise gives negative feedback. The level of the output stays almost the same. |
 
 | Variant | The control signal |
 |---|---|
