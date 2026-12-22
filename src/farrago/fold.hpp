@@ -78,6 +78,9 @@ struct Fold : Spectral {
     // where a place x in 0..1 of the band goes
     float map(float x) const {
         if (variant == FOLD) {
+            // one fold is the band as it is; a frequency just outside an edge
+            // must not be turned back in, or its bin would lose its phase
+            if (amount <= 0.f) return x;
             float folds = 1.f + 7.f * amount;
             float u = std::fmod(std::max(0.f, x) * folds, 2.f);
             return u <= 1.f ? u : 2.f - u;

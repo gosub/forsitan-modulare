@@ -299,9 +299,9 @@ static double rms(const std::vector<float>& x) {
     return x.empty() ? 0.0 : std::sqrt(s / x.size());
 }
 
-// Fold Invert at AMOUNT 0 and no scatter moves nothing: the input, delayed.
-static void checkSpectralIdentity(int fft) {
-    Run run(kFold, Fold::INVERT, false, 1, fft);
+// Fold and Invert at P3 0 and no scatter move nothing: the input, delayed.
+static void checkSpectralIdentity(int fft, int v) {
+    Run run(kFold, v, false, 1, fft);
     run.knobs[2] = 0.f;
     run.knobs[3] = 0.f;
     Source src(NOISE);
@@ -320,7 +320,7 @@ static void checkSpectralIdentity(int fft) {
         }
     }
     char name[128];
-    snprintf(name, sizeof name, "spectral core, N %d, nothing to do: the input %d late, worst V", fft, d);
+    snprintf(name, sizeof name, "spectral core, N %d, %s with nothing to do: the input %d late, worst V", fft, v == Fold::FOLD ? "Fold" : "Invert", d);
     check(name, d == fft + kBlock && worst < 2e-3, worst);
 }
 
@@ -926,7 +926,8 @@ static int measure() {
     checkWavesetsReverse();
     for (int v = 0; v < Header::VARIANTS; v++) checkHeaderRight(v);
     checkSwitch();
-    for (int fft = 1024; fft <= 4096; fft *= 2) checkSpectralIdentity(fft);
+    for (int fft = 1024; fft <= 4096; fft *= 2)
+        for (int v : {(int)Fold::FOLD, (int)Fold::INVERT}) checkSpectralIdentity(fft, v);
     checkFftSwitch();
     checkFoldInvert();
     checkAccumulate();
