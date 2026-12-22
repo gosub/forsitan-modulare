@@ -10,8 +10,11 @@
 // The patches write it into a delay line and read it back with `vd~ a 100`,
 // `vd~ a 300` and so on, meaning a gust to reach each obstacle in turn; but
 // vd~ takes its delay from its inlet only, the number after the name is
-// ignored, so every read is the speed as it is now, and so it is here: what
-// is reproduced is what the patches play.
+// ignored, and every source hears a gust at the same moment. Here the gust
+// does travel (gust.hpp): it enters on one side, drawn at the reset, and
+// reaches each source by its place, across the field in 5 s in a breeze and
+// in 1.3 s in a storm. The patch's one building, in the middle, is three
+// facades here, left, middle and right, or the loudest source would not move.
 // The sources of `wind4`:
 //   buildings  noise bp~ 800 Q 1, times speed + 0.2, through rzero~ with a
 //              zero at 0.6 (speed + 0.2), x 0.2
@@ -46,6 +49,7 @@
 
 #include "engine.hpp"
 #include "gens.hpp"
+#include "gust.hpp"
 
 namespace locus {
 
@@ -107,8 +111,8 @@ struct Wind : Engine {
     Lop g1, g2, s1, s2;
     double swell = 0.0;
     // wind4
-    PdBp bBuild, bDoorA, bDoorB;
-    float rz = 0.f;
+    PdBp bBuild[3], bDoorA, bDoorB;
+    float rz[3];
     Lop eDoorA, eDoorB;
     double oDoorA = 0.0, oDoorB = 0.0;
     Vcf vWireA, vWireB;
@@ -118,9 +122,13 @@ struct Wind : Engine {
     PdBp bLow, bMid, bHigh;
     Lop wMidL, wHighL, wLeafL, wLeafLp;
     Hip wLeafHp, wHighHp;
-    Spot spots[6];
+    enum { kSpots = 8 };
+    Spot spots[kSpots];             // the patch's six, two more facades
+    GustLine line;
+    float place[kSpots], vNow[kSpots];     // along the wind, 0..1; the speed there
+    bool fresh = true;
     int variant = 0;
-    float speedK = 1.f, gustK = 50.f, squallK = 20.f, whistle = 1.f, fscale = 1.f;
+    float speedK = 1.f, gustK = 50.f, squallK = 20.f, whistle = 1.f, fscale = 1.f, crossing = 2.5f;
     float sr = 48000.f, isr = 1.f / 48000.f, nk = 1.f;
 
     void reset(Context& ctx, int v) override {
@@ -131,8 +139,8 @@ struct Wind : Engine {
         g1 = Lop(); g2 = Lop(); s1 = Lop(); s2 = Lop();
         g1.set(sr, 0.5f); g2.set(sr, 0.5f); s1.set(sr, 3.f); s2.set(sr, 3.f);
         swell = 0.0;
-        bBuild.reset(); bDoorA.reset(); bDoorB.reset();
-        rz = 0.f;
+        for (int k = 0; k < 3; k++) { bBuild[k].reset(); rz[k] = 0.f; }
+        bDoorA.reset(); bDoorB.reset();
         eDoorA = Lop(); eDoorB = Lop();
         eDoorA.set(sr, 0.5f); eDoorB.set(sr, 0.1f);
         oDoorA = oDoorB = 0.0;
@@ -152,19 +160,23 @@ struct Wind : Engine {
         bLow.set(sr, 80.f, 5.f);
         bMid.set(sr, 160.f, 2.f);
         bHigh.set(sr, 3000.f, 2.f);
-        bBuild.set(sr, 800.f, 1.f);
+        for (int k = 0; k < 3; k++) bBuild[k].set(sr, 800.f, 1.f);
         // the patch's fcpan positions, 0 left .. 1 right
-        static const float pan4[6] = {0.51f, 0.91f, 0.03f, 0.28f, 0.64f, 0.71f};
-        static const float panW[6] = {0.51f, 0.61f, 0.16f, 0.21f, 0.5f, 0.5f};
-        for (int i = 0; i < 6; i++) {
+        static const float pan4[kSpots] = {0.51f, 0.91f, 0.03f, 0.28f, 0.64f, 0.71f, 0.08f, 0.94f};
+        static const float panW[kSpots] = {0.51f, 0.61f, 0.16f, 0.21f, 0.5f, 0.5f, 0.5f, 0.5f};
+        line.reset(sr, ctx.rng->chance(0.5f) ? 1.f : -1.f);
+        fresh = true;
+        for (int i = 0; i < kSpots; i++) {
             spots[i].reset();
             float p = v == 3 ? panW[i] : pan4[i];
             spots[i].update(*ctx.space, 2.f * p - 1.f, 1.f, true);
+            place[i] = line.along(2.f * p - 1.f);
         }
     }
 
     void control(Context&, const Controls& c) override {
         speedK = 2.f * c.amount;
+        crossing = GustLine::crossing(c.amount);
         gustK = 100.f * c.p[0];
         squallK = 40.f * c.p[1];
         whistle = 2.f * c.p[2];
@@ -187,6 +199,14 @@ struct Wind : Engine {
         const float wWire = (variant == 0 || variant == 1) ? whistle : 0.f;
         const float wLeaf = variant == 0 ? 1.f : 0.f;
 
+        if (fresh) {
+            fresh = false;
+            line.fill(clampf(0.5f * speedK, 0.f, 1.f));
+            for (float& x : vNow) x = clampf(0.5f * speedK, 0.f, 1.f);
+        }
+        float dv[kSpots], sp = 0.f;
+        for (int i = 0; i < kSpots; i++) dv[i] = (line.read(place[i] * crossing) - vNow[i]) * (1.f / kBlock);
+
         for (int n = 0; n < kBlock; n++) {
             // windspeed
             float a = 0.25f * speedK * (1.f + (float)std::cos(swell));
@@ -195,20 +215,22 @@ struct Wind : Engine {
             float gust = g2.step(g1.step(rng.bi() * nk)) * gustK * ((a + 0.5f) * (a + 0.5f) - 0.125f);
             float q = (std::max(a, 0.4f) - 0.4f) * 8.f;
             float squall = s2.step(s1.step(rng.bi() * nk)) * squallK * q * q;
-            float sp = clampf(a + gust + squall, 0.f, 1.f);
-            // every vd~ in the patches reads at the speed as it is now: vd~
-            // takes its delay from its inlet, not from the argument written
-            // after the line's name
-            float v[7] = {sp, sp, sp, sp, sp, sp, sp};
-            float out[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+            sp = clampf(a + gust + squall, 0.f, 1.f);
+            // the speed where each source is
+            for (int i = 0; i < kSpots; i++) vNow[i] += dv[i];
+            const float* v = vNow;
+            float out[kSpots] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
             if (!warm) {
-                // buildings
-                float s = v[0] + 0.2f;
-                float b = bBuild.step(rng.bi()) * s;
-                float cz = clampf(0.6f * s, 0.f, 0.99f);
-                float y = b - cz * rz;
-                rz = b;
-                out[0] += y * 0.2f * wBuild;
+                // buildings: three facades sharing the patch's power
+                static const int at[3] = {0, 6, 7};
+                for (int k = 0; k < 3; k++) {
+                    float s = v[at[k]] + 0.2f;
+                    float b = bBuild[k].step(rng.bi()) * s;
+                    float cz = clampf(0.6f * s, 0.f, 0.99f);
+                    float y = b - cz * rz[k];
+                    rz[k] = b;
+                    out[at[k]] += y * 0.2f * 0.577f * wBuild;
+                }
                 // leaves, at 0.71
                 if (wLeaf > 0.f) {
                     float L = leafL.step(v[5] + 0.3f);
@@ -253,18 +275,19 @@ struct Wind : Engine {
                 float em = clampf(wMidL.step(v[1]) - 0.3f, 0.f, 1.f) + 0.1f;
                 out[1] += bMid.step(rng.bi()) * em;
                 // fine leaves at 0.16
-                float L = wLeafL.step(v[5] + 0.3f);
+                float L = wLeafL.step(v[2] + 0.3f);
                 float T = 1.f - 0.4f * L;
                 float w = rng.bi();
                 float lv = (std::max(w, T) - T) * T;
                 lv = wLeafLp.step(wLeafHp.step(lv)) * clampf(L - 0.3f, 0.f, 1.f) * 0.4f;
                 out[2] += lv;
                 // the 3 kHz hiss at 0.21
-                float eh = clampf(wHighL.step(v[6]) - 0.3f, 0.f, 1.f);
+                float eh = clampf(wHighL.step(v[3]) - 0.3f, 0.f, 1.f);
                 out[3] += wHighHp.step(bHigh.step(rng.bi())) * eh * 0.1f * whistle;
             }
-            for (int i = 0; i < 6; i++) spots[i].put(out[i] * 0.45f, bus, n);
+            for (int i = 0; i < kSpots; i++) spots[i].put(out[i] * 0.45f, bus, n);
         }
+        line.push(sp);
     }
 };
 

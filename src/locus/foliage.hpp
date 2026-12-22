@@ -14,7 +14,8 @@
 // x clip(L - 0.3) x 0.4; its 3 kHz band is noise bp~ 3000 Q 2, hip~ 1, x
 // clip(lop~ 0.1 of the speed - 0.3) x 0.1.
 // The patch's leaves are one voice; a crown is several: four clumps of the
-// same voice, each its own noise, placed across the field.
+// same voice, each its own noise, placed across the field; a gust reaches
+// them one after another (gust.hpp).
 // Variants: Leaves (wind4's tree leaves), Grass (warmwind's finer leaves),
 // Pines (warmwind's 3 kHz band and its fine leaves).
 // Knobs: WIND scales the swell a (the patch at the middle), DENSITY the
@@ -30,6 +31,7 @@
 
 #include "engine.hpp"
 #include "gens.hpp"
+#include "gust.hpp"
 
 namespace locus {
 
@@ -81,6 +83,10 @@ struct Foliage : Engine {
         Spot spot;
     };
     Clump clumps[kClumps];
+    GustLine lineL, lineS;          // the leaves' envelope, the speed
+    float place[kClumps], lNow[kClumps], sNow[kClumps];
+    float crossing = 1.5f;
+    bool fresh = true;
 
     // windspeed and the shared envelopes
     Lop g1, g2, s1, s2, leafL, highL;
@@ -114,6 +120,9 @@ struct Foliage : Engine {
         // does not open on the seconds the patch spends rising from zero
         leafL.y = 0.55f; highL.y = 0.25f;
         swell = 0.0;
+        float dir = rng.chance(0.5f) ? 1.f : -1.f;
+        lineL.reset(sr, dir); lineS.reset(sr, dir);
+        fresh = true;
         for (int i = 0; i < kClumps; i++) {
             Clump& c = clumps[i];
             c = Clump();
@@ -121,12 +130,15 @@ struct Foliage : Engine {
             c.spot.reset();
             float az = -0.75f + 0.5f * i + rng.range(-0.15f, 0.15f);
             c.spot.update(*ctx.space, az, rng.range(0.7f, 1.4f), true);
+            place[i] = lineL.along(az);
         }
         setBands();
     }
 
     void control(Context&, const Controls& c) override {
         speedK = 2.f * c.amount;
+        // a crown or two, not the whole field
+        crossing = 0.6f * GustLine::crossing(c.amount);
         thresh = 0.8f * c.p[0];
         float fs = expmap(1.f - c.p[1], 0.5f, 2.f);
         if (fs != fscale) { fscale = fs; setBands(); }
@@ -138,6 +150,16 @@ struct Foliage : Engine {
         Rng& rng = *ctx.rng;
         double dph = kTwoPi * swellHz / sr;
         const bool fine = variant == 1 || variant == 2;
+        if (fresh) {
+            fresh = false;
+            lineL.fill(leafL.y); lineS.fill(highL.y);
+            for (int i = 0; i < kClumps; i++) { lNow[i] = leafL.y; sNow[i] = highL.y; }
+        }
+        float dL[kClumps], dS[kClumps], L = 0.f, S = 0.f;
+        for (int i = 0; i < kClumps; i++) {
+            dL[i] = (lineL.read(place[i] * crossing) - lNow[i]) * (1.f / kBlock);
+            dS[i] = (lineS.read(place[i] * crossing) - sNow[i]) * (1.f / kBlock);
+        }
         for (int n = 0; n < kBlock; n++) {
             float a = 0.25f * speedK * (1.f + (float)std::cos(swell));
             swell += dph;
@@ -147,22 +169,25 @@ struct Foliage : Engine {
             float squall = s2.step(s1.step(rng.bi() * nk)) * 20.f * q * q;
             float sp = clampf(a + gust + squall, 0.f, 1.f);
             float base = clampf(a, 0.f, 1.f), dev = sp - base;
-            float L = leafL.step(base + 0.3f) + dev * (dev > 0.f ? kGustUp : kGustDown);
-            float T = 1.f - thresh * L;
-            float lg = fine ? clampf(L - 0.3f, 0.f, 1.f) * 0.4f : (L - 0.2f) * 0.8f;
-            float hg = clampf(highL.step(sp) - 0.3f, 0.f, 1.f) * 0.1f;
+            L = leafL.step(base + 0.3f) + dev * (dev > 0.f ? kGustUp : kGustDown);
+            S = highL.step(sp);
             for (int i = 0; i < kClumps; i++) {
                 Clump& c = clumps[i];
+                lNow[i] += dL[i]; sNow[i] += dS[i];
+                float Li = lNow[i];
+                float T = 1.f - thresh * Li;
+                float lg = fine ? clampf(Li - 0.3f, 0.f, 1.f) * 0.4f : (Li - 0.2f) * 0.8f;
                 float w = rng.bi();
                 float lv = (std::max(w, T) - T) * T;
                 float y = c.lp.step(c.hp.step(lv)) * lg;
                 if (variant == 2) {
                     // the needles: warmwind's 3 kHz band beside the fine leaves
-                    y += c.bandHp.step(c.band.step(rng.bi())) * hg;
+                    y += c.bandHp.step(c.band.step(rng.bi())) * clampf(sNow[i] - 0.3f, 0.f, 1.f) * 0.1f;
                 }
                 c.spot.put(y * 0.45f, bus, n);
             }
         }
+        lineL.push(L); lineS.push(S);
     }
 };
 
