@@ -224,6 +224,31 @@ static int measure(int part, int parts) {
         check(what, std::abs(at) * 0.05, std::abs(at) >= 5 && std::abs(at) <= 40);
     }
 
+    // the thunder's tail dies away: the roar against the strike, over 150 Hz,
+    // 8 strikes, the first after a reset, with the next far off
+    for (int e = part; e < kEngineCount; e += parts) {
+        if (strcmp(core.engines[e]->name(), "Thunder")) continue;
+        double w[2] = {};
+        for (uint64_t seed = 1; seed <= 8; seed++) {
+            Controls c;
+            c.amount = 0.01f;
+            start(core, e, 0, seed);
+            Render r = run(core, c, 14.f, true);
+            size_t at = 0;
+            while (at < r.l.size() && std::fabs(r.l[at]) + std::fabs(r.r[at]) < 0.05f) at++;
+            double lp = 0., k = 2. * M_PI * 150. / SR;
+            for (size_t i = at; i < r.l.size(); i++) {
+                double x = 0.5 * (r.l[i] + r.r[i]);
+                lp += k * (x - lp);
+                double t = double(i - at) / SR;
+                if (t < 2.) w[0] += (x - lp) * (x - lp) / 2.;
+                else if (t >= 6. && t < 8.) w[1] += (x - lp) * (x - lp) / 2.;
+            }
+        }
+        double db = 10. * std::log10(w[1] / w[0]);
+        check("Thunder: 6-8 s after the strike, over 150 Hz, dB", db, db < -8. && db > -20.);
+    }
+
     // GUSTS moves the leaves: how far the level goes in one second, 90 s
     for (int e = part; e < kEngineCount; e += parts) {
         if (strcmp(core.engines[e]->name(), "Foliage")) continue;

@@ -155,7 +155,7 @@ struct Scenes : Engine {
             L(RAIN, "Leaves", 0.6f, {0.5f, 0.6f, 0.5f, 0.6f}, 0.8f, FORE, 0.4f, 0.f),
             L(WINDE, "Open", 0.6f, {0.7f, 0.5f, 0.3f, 0.5f}, 0.55f, WIND, 0.4f, 0.f),
             L(FOLIAGE, "Leaves", 0.6f, {0.6f, 0.5f, 0.5f, 0.7f}, 0.35f, WIND, 0.4f, 0.f),
-            L(THUNDER, "", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.8f, EVENT, 0.4f, 0.f),
+            L(THUNDER, "", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.53f, EVENT, 0.4f, 0.f),
         };
         static const LayerDef raincity[] = {
             L(RAIN, "Asphalt", 0.5f, {0.5f, 0.5f, 0.5f, 0.3f}, 0.75f, BED, 0.f, 0.f),
