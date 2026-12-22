@@ -285,7 +285,6 @@ struct BirdsVoice {
             f += N.jitterHz * pitch * (jA + (jB - jA) * jPh);
         }
         float y;
-        lowCut = false;
         if (frog) {
             // frog.pd: 1 / (1 + (42 wrap(phi))^2), three formants, hip~ 10
             syrPh += std::max(0.f, f) * isr;
@@ -403,7 +402,7 @@ struct Birds : Engine {
         return v < birdsdata::kBirdCount ? birdsdata::kSpecies[v].name : "Mix";
     }
     float trim() const override {
-        static const float t[kVariants] = {1.09f, 0.85f, 1.88f, 1.92f, 1.27f, 2.66f, 2.08f, 4.49f, 1.43f, 1.6f, 1.8f, 1.11f};
+        static const float t[kVariants] = {1.09f, 0.85f, 1.88f, 1.92f, 1.27f, 2.66f, 2.08f, 6.4f, 1.43f, 1.6f, 1.8f, 1.11f};
         return t[variant];
     }
 
