@@ -487,9 +487,8 @@ species; Snd's licence is compatible.
   by the frog of his insect collection, a sharp pulse into three resonant
   formants.
 - **Dropped with the rebuild**, as no patch has them: Rain's hail, bounces
-  and audible wind band; Wind's per-source delay of the speed (the
-  patches ask for one, but Pd's vd~ ignores it, so every source hears the
-  speed at once); Thunder's N-wave crack and tearing; Machinery's
+  and audible wind band; Wind's per-source delay of the speed (since
+  brought back, see below); Thunder's N-wave crack and tearing; Machinery's
   modal parts, loose-part rattle and breathing pump and press; Traffic's
   horn and air brakes; Train's horn; Aircraft's added rumble, crackle and
   beating; Buzz's harmonic wingbeat, rasp and warble; Foliage's sigh,
@@ -506,6 +505,17 @@ species; Snd's licence is compatible.
   width (the blade pulses' width). Machinery's rattle now sets how much of
   each tick's burst sounds. Insects temp spans 10 to 40 °C, the patches'
   rates at 25 °C.
+- **Likeness comes before the patch** (2026-12-22). Where a patch is
+  measurably unlike the thing, the thing wins. The field cricket has the
+  chirp of *Gryllus campestris* ([published
+  figures](https://pmc.ncbi.nlm.nih.gov/articles/PMC3971155)) in place of
+  the book's eleven pulses at 118 Hz; a gust crosses the field in Wind and
+  Foliage, as the patches ask and Pd does not do; wires and pine needles
+  sound at 0.2 x speed / thickness; a fire's crackles have energies on a
+  power law, as [wood under load
+  does](https://arxiv.org/abs/1506.04563), an analogy and not a
+  measurement of a fire. Insects' SYNC, which locked the field by a fifth
+  of its travel, now locks near two thirds.
 - **Determinism** holds after any history: `locus_probe measure` plays a
   second of a different engine before each seeded run, which is what found
   the state that resets forgot.

@@ -173,6 +173,57 @@ static int measure(int part, int parts) {
             check(what, 100. * over / all, over * 20 <= all);
         }
 
+    // SYNC: twelve field crickets keep their own time at the middle and
+    // chirp as one at the top (the length of their mean phase, 0..1)
+    for (int e = part; e < kEngineCount; e += parts) {
+        Insects* in = dynamic_cast<Insects*>(core.engines[e]);
+        if (!in) continue;
+        double r[2];
+        for (int k = 0; k < 2; k++) {
+            Controls c;
+            c.amount = 0.8f;
+            if (k) c.p[1] = 1.f;
+            r[k] = 0.;
+            for (int seed = 1; seed <= 4; seed++) {
+                start(core, e, 0, seed);
+                run(core, c, 12.f);
+                for (int i = 0; i < 20; i++) {
+                    run(core, c, 0.4f);
+                    r[k] += std::hypot(in->meanC, in->meanS) / 80.;
+                }
+            }
+        }
+        check("Insects/Field cricket: SYNC 0.5, in step", r[0], r[0] < 0.75);
+        check("Insects/Field cricket: SYNC 1, in step", r[1], r[1] > 0.95);
+    }
+
+    // a gust crosses: the lag between the two sides' levels, 50 ms steps
+    for (int e = part; e < kEngineCount; e += parts) {
+        if (strcmp(core.engines[e]->name(), "Foliage") && strcmp(core.engines[e]->name(), "Wind")) continue;
+        Controls c;
+        start(core, e, 0, 1);
+        run(core, c, 5.f);
+        std::vector<double> a, b;
+        for (int i = 0; i < 1200; i++) {
+            Render r = run(core, c, 0.05f, true);
+            double x = 1e-12, y = 1e-12;
+            for (size_t k = 0; k < r.l.size(); k++) { x += r.l[k] * r.l[k]; y += r.r[k] * r.r[k]; }
+            a.push_back(std::log(x)); b.push_back(std::log(y));
+        }
+        double best = -2.; int at = 0;
+        for (int lag = -60; lag <= 60; lag++) {
+            double sa = 0, sb = 0, aa = 0, bb = 0, ab = 0; int n = 0;
+            for (int i = 60; i < 1140; i++, n++) {
+                double x = a[i], y = b[i + lag];
+                sa += x; sb += y; aa += x * x; bb += y * y; ab += x * y;
+            }
+            double cr = (ab - sa * sb / n) / std::sqrt((aa - sa * sa / n) * (bb - sb * sb / n));
+            if (cr > best) { best = cr; at = lag; }
+        }
+        snprintf(what, sizeof what, "%s: a gust crosses, seconds from side to side", core.engines[e]->name());
+        check(what, std::abs(at) * 0.05, std::abs(at) >= 5 && std::abs(at) <= 40);
+    }
+
     // GUSTS moves the leaves: how far the level goes in one second, 90 s
     for (int e = part; e < kEngineCount; e += parts) {
         if (strcmp(core.engines[e]->name(), "Foliage")) continue;

@@ -206,10 +206,10 @@ made, a slow ten-second swell with gusts on top that grow with it and
 squalls only when it is strong, and every source sounds it in its own way:
 a rough band of noise for buildings, doorways that howl only within a
 window of speeds, wires that whistle with a pitch following the speed, and
-leaves whose rustle passes only when the wind is up. The patches mean each
-obstacle to hear the speed a little later than the last, but Pd ignores
-the delay they ask for, so in the patches every source hears the same
-moment, and so it is here.
+leaves whose rustle passes only when the wind is up. A gust travels: it
+comes in on one side, passes and leaves on the other, in about five
+seconds in a breeze and little more than one in a storm. The tone of the
+wires is in proportion to the speed, as a real wire's is.
 
 - **speed**: the swell, the patch's value at the middle, double at the
   top.
@@ -232,7 +232,7 @@ only where it rises above a threshold that the wind lowers, so a breeze
 lets through a few dry ticks and a gust a dense hiss. The leaves follow
 the wind's swell slowly and its gusts at once. The
 patch's leaves are one voice; a tree is four clumps of it across the
-field.
+field, and a gust reaches them one after another.
 
 - **wind**: the speed, the patch's value at the middle.
 - **density**: how readily the noise gets through, sparse ticks to a full
@@ -244,7 +244,8 @@ field.
   patch's at the middle, a blustery wind at the top.
 
 Leaves is the wind patch's tree leaves; Grass the warm wind's finer, higher
-leaves; Pines the warm wind's high hiss over its fine leaves.
+leaves; Pines needles, which do not flutter but hum: a sough whose pitch
+climbs as the wind rises.
 
 ### Fire
 
@@ -255,7 +256,8 @@ Crackles are short bursts of bandpassed noise whose length and pitch come
 from one random number, so the longer ones are higher; hissing is gas
 escaping, long near silences and sudden loud bursts; lapping is the
 flames' low flutter around 30 Hz. The patch runs four generators, each
-through its own band.
+through its own band. Its crackles are all equally strong; here most are
+small ticks and a few are loud cracks.
 
 - **size**: how many generators burn, one to seven, the patch's four at the
   middle; the extra ones are placed across a wider fire.
@@ -316,10 +318,11 @@ written for locus from descriptions of their songs
 ### Insects
 
 Farnell's insects (ch. 50 and the insect collection that comes with the
-book), one patch per animal:
+book), one patch per animal, but for the field cricket:
 
-- **Field cricket**: the book's cricket. One slow cycle is everything: a
-  chirp of clicks on a 4.5 kHz carrier, then silence.
+- **Field cricket**: *Gryllus campestris*, from published measurements of
+  its song and not from the book: two to four chirps a second, each of four
+  syllables, about thirty a second, at 4.7 kHz.
 - **Tree cricket**: the collection's Japanese cricket, a 3 kHz tone
   warbling quickly in soft pulses, switching on and off at random.
 - **Grasshopper**: the collection's rattler, a narrow band of noise in fast
@@ -339,9 +342,11 @@ and its own place.
   twice at 40 °C, and the pitch rises a little with it.
 - **sync**: from every animal on its own clock to the whole field calling
   as one. The call phases are coupled through their mean (Kuramoto), so
-  synchrony grows by itself past a threshold rather than being imposed.
+  synchrony grows by itself past a threshold rather than being imposed:
+  below the middle each keeps its own time, near two thirds they lock.
 - **pitch**: the carriers and bands, 0.7 to 1.4 times.
-- **pulse**: soft rounded pulses to sharp clicks.
+- **pulse**: soft rounded pulses to sharp clicks; in the field cricket, two
+  to six syllables a chirp.
 
 ### Buzz
 
