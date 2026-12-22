@@ -65,7 +65,7 @@ how often a note ignores the set, up to all twelve notes alike.
 | impression | ninth chords sliding in parallel under a five-note tune, pedal down | lydian / natural minor |
 | stride | the left hand leaps between a low bass note and a chord on every beat, under a syncopated, lightly swung tune | major / harmonic minor |
 | song | four chords round and round, one a bar: repeated chords in the right hand, the bass in octaves; it never cadences until it stops | major / natural minor |
-| drift | no pulse to speak of: a few long, soft notes far apart, a low note when the chord changes, empty bars, pedal down | major / natural minor |
+| drift | no pulse to speak of: a few long, soft notes far apart, a low note when the chord changes, bars where the right hand is silent, pedal down | major / natural minor |
 | pointillist | single notes far apart all over the keyboard, short ones and a few held, each at its own loudness; no tonal centre | whole-tone and one note more / octatonic |
 | toccata | one unbroken line of fast notes passed from hand to hand: arpeggios, runs, a moving note against a repeated one; a full chord where the phrase ends | major / harmonic minor |
 | blues | twelve bars round and round: a phrase, the same again, an answer; a boogie figure in the left hand, swung, a tune on five notes with gaps in it | mixolydian / natural minor |
@@ -89,7 +89,7 @@ how often a note ignores the set, up to all twelve notes alike.
 
 | control | what it does |
 |---|---|
-| **dens** | Notes per beat, in both hands. |
+| **dens** | Notes per beat. The right hand follows it in every style. The left hand chooses among the figures of its style: in **minimal**, **blues**, **swing** and **toccata** it moves a lot, in **waltz** and **chorale** hardly at all. |
 | **energy** | Loudness, how far loud and soft are apart, and how often the chordal and climax textures come. |
 | **vary** | How far the choices stray from the likely one. Low is plain, high is restless. |
 | **reg** | Where on the keyboard: both hands up or down, an octave each way. |

@@ -180,7 +180,8 @@ struct Pool {
 // beat, each moved a little off its place, so no pulse is heard), few of
 // them taken. A note is long, a chord tone or one of five notes of the
 // mode, and far from the one before. The left hand marks each new chord
-// with a low note and now and then adds one above it. Some bars are empty.
+// with a low note and now and then adds one above it. In some bars the right
+// hand is silent.
 inline void generateDrift(const PhrasePlan& pl, const Params& p, const Writing& w,
                           const std::vector<Chord>& chords, uint64_t seed, std::vector<Note>& out) {
     const int root = p.root;
