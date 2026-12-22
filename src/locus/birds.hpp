@@ -31,7 +31,9 @@
 //   pw         the partials' richness: the syrinx pulse has harmonics in a
 //              geometric series of ratio r, and r is fitted to the share of
 //              the weights above the first partial, r 0.1 to 0.61, pw 0.7 to
-//              4 (the book's 1 to 4, a little lower for pure whistles); the
+//              4 (the book's 1 to 4, a little lower for pure whistles; less
+//              still for the robin and the blackbird, whose second harmonic
+//              was measured 35-45 dB down, with tf2 on the pitch too); the
 //              level is normalised by the series' AC RMS so the amplitude
 //              envelope means the same at any pw
 //   tf1, tf2   the two strongest partials, following the frequency envelope
@@ -43,8 +45,10 @@
 //              segments, as the tracheal muscles
 // Where a species comes from Bill Schottstaedt's animals.scm (house sparrow,
 // long-eared owl, barn owl, common gull) the envelopes are his, taken from
-// sonograms; the others (robin, blackbird, cuckoo, collared dove, scops owl)
-// are written from published descriptions of the songs.
+// sonograms; the blackbird's are traced from a public domain recording and
+// the robin's written to the figures of one (tools/locus/write_songs.py);
+// the others (cuckoo, collared dove, scops owl) are written from published
+// descriptions of the songs.
 //
 // Frogs (frogs.hpp) use the same machinery in Farnell's frog form, from the
 // "frog" and "frog2" patches in the insects collection (insectsall.pd): a
@@ -231,7 +235,12 @@ struct BirdsVoice {
                 float w2 = note.weight[k] * note.weight[k];
                 if (note.mult[k] <= 1.01f) e1 += w2; else eu += w2;
             }
-            float r = clampf(std::sqrt(eu / std::max(1e-9f, e1 + eu)), 0.1f, 0.61f);
+            float r = std::sqrt(eu / std::max(1e-9f, e1 + eu));
+            // a whistle as good as pure (robin, blackbird): a pulse thinner
+            // than the book's, and both formants on the pitch
+            if (r < 0.03f) m2 = m1;
+            else r = std::max(r, 0.1f);
+            r = clampf(r, 0.005f, 0.61f);
             float a = 2.f * r / (1.f + r * r);
             pw = std::sqrt(2.f * a / (1.f - a));
             dcS = 1.f / std::sqrt(1.f + pw * pw);
