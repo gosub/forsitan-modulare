@@ -14,7 +14,8 @@
 // does travel (gust.hpp): it enters on one side, drawn at the reset, and
 // reaches each source by its place, across the field in 5 s in a breeze and
 // in 1.3 s in a storm. The patch's one building, in the middle, is three
-// facades here, left, middle and right, or the loudest source would not move.
+// facades here, left, middle and right, and its tree is two, or the loudest
+// sources would not move.
 // The sources of `wind4`:
 //   buildings  noise bp~ 800 Q 1, times speed + 0.2, through rzero~ with a
 //              zero at 0.6 (speed + 0.2), x 0.2
@@ -118,14 +119,14 @@ struct Wind : Engine {
     Lop eDoorA, eDoorB;
     double oDoorA = 0.0, oDoorB = 0.0;
     Vcf vWireA, vWireB;
-    Lop leafL, leafLp;
-    Hip leafHp;
+    Lop leafL[2], leafLp[2];
+    Hip leafHp[2];
     // warmwind
     PdBp bLow, bMid, bHigh;
     Lop wMidL, wHighL, wLeafL, wLeafLp;
     Hip wLeafHp, wHighHp;
-    enum { kSpots = 8 };
-    Spot spots[kSpots];             // the patch's six, two more facades
+    enum { kSpots = 9 };
+    Spot spots[kSpots];             // the patch's six, two more facades, a tree
     GustLine line;
     float place[kSpots], vNow[kSpots];     // along the wind, 0..1; the speed there
     bool fresh = true;
@@ -147,8 +148,10 @@ struct Wind : Engine {
         eDoorA.set(sr, 0.5f); eDoorB.set(sr, 0.1f);
         oDoorA = oDoorB = 0.0;
         vWireA = Vcf(); vWireB = Vcf();
-        leafL = Lop(); leafLp = Lop(); leafHp = Hip();
-        leafL.set(sr, 0.07f); leafLp.set(sr, 4000.f); leafHp.set(sr, 200.f);
+        for (int k = 0; k < 2; k++) {
+            leafL[k] = Lop(); leafLp[k] = Lop(); leafHp[k] = Hip();
+            leafL[k].set(sr, 0.07f); leafLp[k].set(sr, 4000.f); leafHp[k].set(sr, 200.f);
+        }
         bLow.reset(); bMid.reset(); bHigh.reset();
         wMidL = Lop(); wHighL = Lop(); wLeafL = Lop(); wLeafLp = Lop();
         wLeafHp = Hip(); wHighHp = Hip();
@@ -156,7 +159,7 @@ struct Wind : Engine {
         wLeafLp.set(sr, 9000.f); wLeafHp.set(sr, 1200.f); wHighHp.set(sr, 1.f);
         // the slow envelopes start where the wind keeps them, so the scene
         // does not open on the seconds the patch spends rising from zero
-        leafL.y = wLeafL.y = 0.55f;
+        leafL[0].y = leafL[1].y = wLeafL.y = 0.55f;
         wMidL.y = wHighL.y = 0.25f;
         eDoorA.y = eDoorB.y = 0.5f;
         bLow.set(sr, 80.f, 5.f);
@@ -164,8 +167,8 @@ struct Wind : Engine {
         bHigh.set(sr, 3000.f, 2.f);
         for (int k = 0; k < 3; k++) bBuild[k].set(sr, 800.f, 1.f);
         // the patch's fcpan positions, 0 left .. 1 right
-        static const float pan4[kSpots] = {0.51f, 0.91f, 0.03f, 0.28f, 0.64f, 0.71f, 0.08f, 0.94f};
-        static const float panW[kSpots] = {0.51f, 0.61f, 0.16f, 0.21f, 0.5f, 0.5f, 0.5f, 0.5f};
+        static const float pan4[kSpots] = {0.51f, 0.91f, 0.03f, 0.28f, 0.64f, 0.71f, 0.08f, 0.94f, 0.2f};
+        static const float panW[kSpots] = {0.51f, 0.61f, 0.16f, 0.21f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
         line.reset(sr, ctx.rng->chance(0.5f) ? 1.f : -1.f);
         fresh = true;
         for (int i = 0; i < kSpots; i++) {
@@ -221,7 +224,7 @@ struct Wind : Engine {
             // the speed where each source is
             for (int i = 0; i < kSpots; i++) vNow[i] += dv[i];
             const float* v = vNow;
-            float out[kSpots] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+            float out[kSpots] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
             if (!warm) {
                 // buildings: three facades sharing the patch's power
                 static const int at[3] = {0, 6, 7};
@@ -233,14 +236,15 @@ struct Wind : Engine {
                     rz[k] = b;
                     out[at[k]] += y * 0.2f * 0.577f * wBuild;
                 }
-                // leaves, at 0.71
-                if (wLeaf > 0.f) {
-                    float L = leafL.step(v[5] + 0.3f);
+                // leaves: two trees, at 0.71 as in the patch and at 0.2
+                static const int tree[2] = {5, 8};
+                for (int k = 0; k < 2 && wLeaf > 0.f; k++) {
+                    float L = leafL[k].step(v[tree[k]] + 0.3f);
                     float T = 1.f - 0.4f * L;
                     float w = rng.bi();
                     float lv = (std::max(w, T) - T) * T;
-                    lv = leafLp.step(leafHp.step(lv)) * (L - 0.2f) * 0.8f;
-                    out[5] += lv * wLeaf;
+                    lv = leafLp[k].step(leafHp[k].step(lv)) * (L - 0.2f) * 0.8f;
+                    out[tree[k]] += lv * 0.707f * wLeaf;
                 }
                 if (wDoor > 0.f) {
                     // doorway at 0.91: 400 Hz, speeds 0.35 .. 0.6
