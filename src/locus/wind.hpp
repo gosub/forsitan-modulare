@@ -22,8 +22,10 @@
 //              by a cosine window of speeds (0.35 .. 0.6 and 0.25 .. 0.5)
 //              lowpassed at 0.5 and 0.1 Hz, x 2, and
 //              ring modulated by an osc~ at 30 + 200 e and 20 + 100 e Hz
-//   wires      two vcf~ at Q 60 on noise, swept by the speed (600 + 400 v and
-//              1000 + 1000 v Hz), at (v + 0.12)^2 x 1.2 and v^2 x 2
+//   wires      two vcf~ at Q 60 on noise, at (v + 0.12)^2 x 1.2 and v^2 x 2.
+//              The patch sweeps them 600 + 400 v and 1000 + 1000 v Hz; the
+//              tone of a wire is 0.2 x speed / thickness, so here they
+//              follow the speed in proportion, 800 and 1500 Hz at half
 //   leaves     L = lop~ 0.07 of (speed + 0.3); noise passes where it is
 //              above T = 1 - 0.4 L, (noise - T) x T, hip~ 200, lop~ 4000,
 //              x (L - 0.2) x 0.8
@@ -262,9 +264,9 @@ struct Wind : Engine {
                 }
                 if (wWire > 0.f) {
                     float va = v[3], vb = v[4];
-                    float ya = vWireA.step(rng.bi(), (600.f + 400.f * va) * fscale, 60.f, sr);
+                    float ya = vWireA.step(rng.bi(), 800.f * (va + 0.1f) / 0.6f * fscale, 60.f, sr);
                     out[3] += ya * (va + 0.12f) * (va + 0.12f) * 1.2f * wWire;
-                    float yb = vWireB.step(rng.bi(), (1000.f + 1000.f * vb) * fscale, 60.f, sr);
+                    float yb = vWireB.step(rng.bi(), 1500.f * (vb + 0.1f) / 0.6f * fscale, 60.f, sr);
                     out[4] += yb * vb * vb * 2.f * wWire;
                 }
             } else {
