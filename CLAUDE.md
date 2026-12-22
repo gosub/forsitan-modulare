@@ -104,6 +104,27 @@ it, and the split between them is the whole discipline.
   says "as 1.2", "from 1.5" or "see the note above": an item that needs a
   previous item's settings, actions or note repeats them in its own text
   (its code already rebuilds the bench).
+- **Do not read back what the bench sets.** The code puts the knobs where
+  they belong and the listener trusts it: "m> is at 32" is noise. An item
+  starts from what is heard, then says what to turn and what changes.
+- **Write the items in ASD-STE100 Simplified Technical English**: short
+  sentences, one action each, imperative, plain approved words ("turn",
+  "listen", "the sound becomes darker"), notes as "Note: ...". adest and
+  fides were the first; an item the listener could not follow in the old
+  style read at once in this one.
+- **Every expectation is measured before the item is written, never during
+  the audition.** Asking someone to listen for something nobody knows is
+  audible wastes the pass: in adest and fides seven of thirty items were
+  wrong or inaudible (a VaR knob at noon is its top, not its middle; a
+  knob whose whole travel moved a sound 6 dB that sat 30 dB down; two
+  levels compared across two Rack sessions). So, when writing an item,
+  render its bench in a harness (`<slug>_probe`, `smoke_<slug>`, or a
+  scratch program on the engine) and check that the change it describes
+  is there and large enough to hear, in the direction it says. If it is
+  not, fix the module or the item before anyone listens. Whether a change
+  is audible is a measurement; only taste is left to the ear, and that is
+  what **Decide -** items are for. A comparison is heard inside one item
+  (soft then hard on the same note), not across two.
 - Two kinds of item: plain ones, which are tests, and **Decide -** ones, open
   questions of taste resting on numbers the harness prints.
 - `- [ ] N.N.N.` with 6-space continuation, wrapped at 80 columns. **Tick
