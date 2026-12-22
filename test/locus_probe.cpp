@@ -144,6 +144,23 @@ static int measure() {
         check("another seed: samples identical (should be few)", same, same < (long)a.l.size() / 10);
     }
 
+    // the tunnel's push of air is a part of the train, not a flood of lows
+    for (int e = 0; e < kEngineCount; e++) {
+        if (strcmp(core.engines[e]->name(), "Train")) continue;
+        for (int v : {0, 2}) {
+            double level[2];
+            for (int k = 0; k < 2; k++) {
+                Controls c;
+                c.p[3] = k ? 0.9f : 0.f;
+                start(core, e, v, 1);
+                level[k] = run(core, c, 40.f).rms();
+            }
+            double db = 20.0 * std::log10(level[1] / level[0]);
+            snprintf(what, sizeof what, "Train/%s: ENCLOSURE 0.9 over 0, dB", core.engines[e]->variantName(v));
+            check(what, db, db > 2.0 && db < 14.0);
+        }
+    }
+
     // switches: the largest sample-to-sample step during the dip of an
     // engine change against the largest inside steady playing of both
     // engines (after the dip the new engine's own clicks are its sound)

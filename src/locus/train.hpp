@@ -518,7 +518,7 @@ struct Train : Engine {
         }
 
         // the gust and the enclosure
-        float gTarget = std::min(1.f, gustTarget) * enclosure * enclosure * 0.8f;
+        float gTarget = std::min(1.f, gustTarget) * enclosure * enclosure * 0.2f;
         for (int n = 0; n < kBlock; n++) {
             gust += 0.0005f * (gTarget - gust);
             if (gust > 1e-4f) {
