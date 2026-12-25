@@ -51,7 +51,7 @@ struct Controls {
     bool delayPos = true;       // FREE: POS out in step with the sound (else with the head)
     // stretch engine, applied at each one's next hop
     int pvSize = 4096;
-    int pvPhase = PV_LOCKED;
+    int pvPhase = PV_STANDARD;
     bool stereoLinked = true;
     int olaSize = 512;
     int olaJitter = JITTER_LOW;

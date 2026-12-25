@@ -78,7 +78,7 @@ struct Medulla : Module {
     int fftSizeAnalysis = 4096;
     bool stereoMaskLinked = true;
     int pvSize = 4096;
-    int pvPhase = PV_LOCKED;
+    int pvPhase = PV_STANDARD;
     bool stereoPhaseLinked = true;
     int olaSize = 512;
     int olaJitter = JITTER_LOW;
@@ -349,7 +349,7 @@ struct Medulla : Module {
         fftSizeAnalysis = 4096;
         stereoMaskLinked = true;
         pvSize = 4096;
-        pvPhase = PV_LOCKED;
+        pvPhase = PV_STANDARD;
         stereoPhaseLinked = true;
         olaSize = 512;
         olaJitter = JITTER_LOW;
@@ -429,7 +429,7 @@ struct Medulla : Module {
             pvSize = (v == 2048 || v == 8192) ? v : 4096;
         }
         j = json_object_get(root, "pvPhase");
-        pvPhase = strIs(j, "standard") ? PV_STANDARD : strIs(j, "random") ? PV_RANDOM : PV_LOCKED;
+        pvPhase = strIs(j, "locked") ? PV_LOCKED : strIs(j, "random") ? PV_RANDOM : PV_STANDARD;
         stereoPhaseLinked = !strIs(json_object_get(root, "stereoPhase"), "independent");
         if ((j = json_object_get(root, "olaSize"))) {
             int v = (int)json_integer_value(j);

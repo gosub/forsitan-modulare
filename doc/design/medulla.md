@@ -159,7 +159,7 @@ Streaming, at variable speed, robust to freeze and scrub.
   5. pitch shift in the spectral domain, if ρ ≠ 1 (7.9);
   6. IFFT, synthesis window, overlap-add with normalisation.
 - Why the frame behind p and not ahead of it: at 1x the head moves exactly Hs, so the phase advance applied is the one the input made between the two frames, and the output phase is the input's, for noise as much as for tones. With the frame at p + Hs every hop applies the next hop's advance: on steady tones nothing changes, but the non-stationary content of H gets scrambled (measured: MIX − input at −20 dB instead of −65 dB).
-- Menu `PV phase`: **Standard** (propagation per bin; after a jump of the head, and at 1x with no pitch shift, the phases are the source's own, or neighbouring bins would cancel from the jump on: up to 7 dB in BEAT), **Phase locked** (default, Laroche-Dolson identity phase locking: the bins in a peak's region keep their original phase relation to the peak), **Random** (random phases every frame, Paulstretch; meant for α > 8 with N_pv = 8192).
+- Menu `PV phase`: **Standard** (default, chosen by ear; propagation per bin; after a jump of the head, and at 1x with no pitch shift, the phases are the source's own, or neighbouring bins would cancel from the jump on: up to 7 dB in BEAT), **Phase locked** (Laroche-Dolson identity phase locking: the bins in a peak's region keep their original phase relation to the peak), **Random** (random phases every frame, Paulstretch; meant for α > 8 with N_pv = 8192).
 - Menu `Stereo phase`: **Linked** (default; propagation on the mid, each channel keeping its own phase offset from the mid) or **Independent**.
 - FFT: pffft (the library behind `dsp::RealFFT`).
 
@@ -306,7 +306,7 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
   "fftSizeAnalysis": 4096,
   "stereoMask": "linked",
   "pvSize": 4096,
-  "pvPhase": "locked",
+  "pvPhase": "standard",
   "stereoPhase": "linked",
   "olaSize": 512,
   "olaJitter": "low",

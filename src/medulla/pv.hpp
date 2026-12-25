@@ -79,7 +79,7 @@ struct PhaseVocoder {
 
     // settings, read at each hop
     int size = 4096;
-    int phaseMode = PV_LOCKED;
+    int phaseMode = PV_STANDARD;
     bool linked = true;
 
     // state
