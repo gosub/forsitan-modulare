@@ -14,7 +14,8 @@
 // running back) and scrub (p wherever POS puts it).
 //
 // Phase modes (doc/design/medulla.md 7.6):
-//   Standard      each bin propagates its own phase
+//   Standard      each bin propagates its own phase; after a jump of the head
+//                 and at 1x it takes the source's
 //   Phase locked  identity phase locking (Laroche and Dolson 1999): peaks
 //                 propagate, the bins around a peak keep their analysed
 //                 phase relation to it
@@ -41,6 +42,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace medulla {
@@ -83,6 +85,8 @@ struct PhaseVocoder {
     // state
     int N = 0, hop = 0, counter = 0;
     bool fresh = true;
+    bool moved = false;      // lastMove is known
+    long lastStart = 0, lastMove = 0;
     int readIdx = 0;
     Xorshift rng;
 
@@ -121,6 +125,7 @@ struct PhaseVocoder {
         counter = 0;
         readIdx = 0;
         fresh = true;
+        moved = false;
         N = 0;
     }
 
@@ -180,6 +185,7 @@ struct PhaseVocoder {
         const float twoPi = 6.283185307179586f;
         const float binW = twoPi / N;
         const bool groupLinked = linked && chans == 2;
+        const bool own = ownPhases(startA, rho);
 
         // frames at p, per channel
         for (int c = 0; c < chans; ++c) {
@@ -217,7 +223,7 @@ struct PhaseVocoder {
             }
 
             float* prev = phPrev[g];
-            planPhases(B, rho, prev);
+            planPhases(B, rho, prev, own);
             for (int k = 0; k < B; ++k) {
                 rotRe[k] = std::cos(theta[k]);
                 rotIm[k] = std::sin(theta[k]);
@@ -282,14 +288,30 @@ struct PhaseVocoder {
         }
     }
 
+    // Whether Standard takes this frame's phases from the source instead of
+    // propagating them. Propagated per bin, the phases left by a jump of the
+    // head (a loop's turn, a hit in BEAT, a new material) keep the relation
+    // they had where it came from, and neighbouring bins cancel from then on,
+    // at 1x too. So: after a jump, and where the head moves as the output
+    // does, when the source's phases are the right ones.
+    bool ownPhases(long start, float rho) {
+        if (fresh) moved = false;
+        long move = start - lastStart;
+        bool jump = !fresh && moved && std::labs(move - lastMove) > hop;
+        moved = !fresh && !jump;
+        lastMove = move;
+        lastStart = start;
+        return jump || (!fresh && move == hop && rho == 1.f);
+    }
+
     // theta[k] and tgt[k] for every source bin, from magR/phRA/omega
-    void planPhases(int B, float rho, float* prev) {
+    void planPhases(int B, float rho, float* prev, bool own) {
         const int last = B - 1;
         auto target = [&](int k) {
             int j = (int)std::lround(k * rho);
             return (j >= 0 && j <= last) ? j : -1;
         };
-        if (fresh) {
+        if (fresh || (own && phaseMode == PV_STANDARD)) {
             for (int k = 0; k < B; ++k) {
                 tgt[k] = target(k);
                 theta[k] = phRA[k];

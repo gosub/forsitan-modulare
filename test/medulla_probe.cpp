@@ -16,7 +16,7 @@
 //                            a resonant noise's centroid by the same ratio;
 //                            pitch leaves the head alone
 //   ./medulla_probe loops    PLAY: loop, ping-pong, one-shot, one-shot on the
-//                            gate
+//                            gate; at 1x the input again after a jump
 //   ./medulla_probe sync     FREE: hit, eoc and pos in step with the sound,
 //                            not ahead of it by the PV's latency
 //   ./medulla_probe onsets   a synthetic drum loop: every attack found within
@@ -481,6 +481,33 @@ static double worstJerk(const std::vector<float>& x, size_t a, size_t b) {
     return w;
 }
 
+// A trigger sends the head back to the start at 1x: what follows must be the
+// input again, not its bins with the phases of where the head came from.
+static void checkJump() {
+    size_t n = (size_t)(4.f * SR);
+    Bench b;
+    std::vector<float> x = mixture(n, 330.f, 2.f, 0.21f, 4.f, 0.3f, 21);
+    b.direct(x, std::vector<float>(n, 0.f));
+    Run run(b);
+    run.c.pvPhase = PV_STANDARD;
+    run.c.olaJitter = JITTER_OFF;
+    const size_t at = (size_t)(1.37f * SR);
+    double e = 0., d = 0.;
+    for (size_t i = 0; i < at + (size_t)(2.f * SR); ++i) {
+        run.c.trig = i == at;
+        double y = run.tick().comp[0][0];
+        if (i < at + (size_t)(0.5f * SR)) continue;
+        long s = (long)(i - at) - run.e->pv.latency();
+        // the trigger moves the head one sample after it is read
+        double v = b.h[0][s - 1];
+        e += v * v;
+        d += (y - v) * (y - v);
+    }
+    char what[160];
+    snprintf(what, sizeof what, "standard, 1x after a jump of the head: H - input %.1f dB", db(d / e));
+    check(d / e < 1e-3, what);
+}
+
 static int cmdFreeze() {
     printf("freeze: a frozen sine\n");
     Bench b;
@@ -783,6 +810,7 @@ static int cmdLoops() {
         snprintf(what, sizeof what, "one-shot reverse: starts at %.3f, stops at %.3f", start, run.e->tr.pos / n);
         check(start > 0.999 && run.e->tr.pos == 0., what);
     }
+    checkJump();
     return failures ? 1 : 0;
 }
 
