@@ -31,6 +31,8 @@
 //                            QUANT puts a loose loop's hits on the grid (and
 //                            halfway at 50%), slots from TRIG: one-shot,
 //                            gate, thru, and a retrigger without a click
+//   ./medulla_probe change   a slot picked while another plays: at the slice's
+//                            end, the region's, the next beat; once, on time
 //   ./medulla_probe clock    a 120 bpm clock on a 4-beat loop at 100 bpm:
 //                            the loop lasts 2 s and stays locked
 //   ./medulla_probe fuzz     random controls and events: finite and bounded
@@ -47,6 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -1423,6 +1426,133 @@ static int cmdSync() {
     return failures ? 1 : 0;
 }
 
+// Change of slot: slots 3-6 loop at 2x (or play once), and slot 10 is picked
+// while slot 4 plays. Where it comes in, and how many times something starts.
+static int cmdChange() {
+    printf("change: a slot picked while another plays\n");
+    Bench b = drumBench();
+    const long choke = (long)std::lround(kBeatChokeMs * 0.001 * SR);
+    const double alpha = 2.;
+    char what[200];
+    BeatView v;
+    v.build(b.mat, 0, b.mat.length);
+    auto dur = [&](long k) { BeatView::Seg g = v.seg(k); return (g.tEnd - g.tBegin) * alpha; };
+    const double d2 = dur(2), d3 = dur(3), all = d2 + d3 + dur(4) + dur(5);
+    const long pick = (long)(d2 + 0.4 * d3);
+    const long beat = (long)(d2 + 0.7 * d3);   // the clock's beat, inside slot 4
+
+    struct Result { long at; int changes; bool waited; double hitDb, d2max; bool ended; };
+    double own = 0.;   // the sharpest the source itself gets, before a hit
+    for (size_t j = 0; j < b.hits.size(); ++j)
+        for (long i = std::max(2L, b.hits.onset[j] - choke); i <= b.hits.onset[j]; ++i)
+            own = std::max(own, (double)std::fabs(b.src[0][i] - 2.f * b.src[0][i - 1] + b.src[0][i - 2]));
+    std::vector<float> still;   // the same without a change, to compare the hand-over
+    auto sharpest = [&](const std::vector<float>& y, long at) {
+        double m = 0.;
+        for (long i = at - choke - 4; i <= at; ++i)
+            m = std::max(m, (double)std::fabs(y[i] - 2.f * y[i - 1] + y[i - 2]));
+        return m;
+    };
+    // act: called before each tick, to turn the controls
+    auto play = [&](Controls c, long toSlot, std::function<void(long, Controls&)> act) {
+        Run run(b);
+        run.c = c;
+        run.c.mode = MODE_BEAT;
+        run.c.alpha = (float)alpha;
+        run.c.snapSlots = true;
+        run.c.startSlot = 2;
+        run.c.lenSlots = 4;
+        Result r = { -1, 0, false, 0., 0., false };
+        long len = (long)(all * 1.6);
+        std::vector<float> y(len);
+        for (long i = 0; i < len; ++i) {
+            if (c.play == PLAY_ONESHOT) run.c.trig = i == 0;
+            act(i, run.c);
+            Out o = run.tick();
+            y[i] = mixL(o);
+            if (o.changed) { r.changes++; if (r.at < 0) r.at = i; }
+            if (run.e->waitFirst >= 0) r.waited = true;
+            if (!o.playing && i > pick) r.ended = true;
+        }
+        if (r.at >= 0) {
+            BeatView::Seg g = v.seg(toSlot);
+            double e = 0., ref = 0.;
+            for (long u = 0; u < g.hit && r.at + u < len; ++u) {
+                double s = b.src[0][g.begin + u], q = y[r.at + u] - s;
+                e += q * q;
+                ref += s * s;
+            }
+            r.hitDb = db(e / ref);
+            // a click at the hand-over, up to the start
+            r.d2max = sharpest(y, r.at) / std::max(own, sharpest(still, r.at));
+        }
+        if (still.empty()) still = y;
+        return r;
+    };
+    play(Controls(), 9, [](long, Controls&) {});
+    auto pickTen = [&](long i, Controls& c) { if (i >= pick) { c.startSlot = 9; c.lenSlots = 1; } };
+
+    struct Case { const char* name; int mode; bool clock; double want; };
+    const Case cases[] = {
+        { "at the slice's end", SLOT_SLICE, false, d2 + d3 },
+        { "at the region's end", SLOT_REGION, false, all },
+        { "on the next beat", SLOT_BEAT, true, (double)(beat + choke) },
+        { "on the next beat, no clock", SLOT_BEAT, false, d2 + d3 },
+    };
+    for (const Case& k : cases) {
+        Controls c;
+        c.slotChange = k.mode;
+        c.clockRuns = k.clock;
+        Result r = play(c, 9, [&](long i, Controls& q) { pickTen(i, q); q.beatNow = k.clock && i == beat; });
+        snprintf(what, sizeof what, "%s: starts %+.1f samples from it, %d time, its hit is the input (%.1f dB), hand-over %.2fx what plays there without a change",
+                 k.name, r.at - k.want, r.changes, r.hitDb, r.d2max);
+        check(r.waited && r.changes == 1 && std::fabs(r.at - k.want) <= 3. && r.hitDb < -60. && r.d2max <= 1.2, what);
+    }
+    Controls c;
+    c.slotChange = SLOT_SLICE;
+    // dragged over many slots, back and forth: only the last comes in
+    Result r = play(c, 9, [&](long i, Controls& q) {
+        if (i < pick) return;
+        long n = (i - pick) / 400;
+        q.startSlot = n < 8 ? 6 + n * 5 % 7 : 9;
+        q.lenSlots = 1;
+    });
+    snprintf(what, sizeof what, "eight picks before the slice ends: %d start, %+.1f samples from its end", r.changes, r.at - (d2 + d3));
+    check(r.changes == 1 && std::fabs(r.at - (d2 + d3)) <= 3. && r.hitDb < -60., what);
+    // held down past the slice's end: it waits for the one after
+    r = play(c, 9, [&](long i, Controls& q) { pickTen(i, q); q.picking = i >= pick && i < (long)(d2 + d3 + 2000); });
+    snprintf(what, sizeof what, "the mouse still down at the slice's end: comes in at the next one, %+.1f samples", r.at - (d2 + d3 + dur(4)));
+    check(r.changes == 1 && std::fabs(r.at - (d2 + d3 + dur(4))) <= 3., what);
+    // TRIG takes it at once
+    r = play(c, 9, [&](long i, Controls& q) { pickTen(i, q); q.trig = i == pick + 500; });
+    check(r.changes == 0, "a trigger takes the waiting slot at once, and nothing starts again after");
+    // a one-shot on its last slice ends, and the new slot waits for TRIG
+    c.play = PLAY_ONESHOT;
+    c.slotChange = SLOT_REGION;
+    r = play(c, 9, pickTen);
+    check(r.changes == 0 && r.ended, "a one-shot ends, and the new slot does not start by itself");
+    // more slots from the same first one: what plays is not started again
+    {
+        Run run(b);
+        run.c.mode = MODE_BEAT;
+        run.c.alpha = (float)alpha;
+        run.c.snapSlots = true;
+        run.c.startSlot = 2;
+        run.c.lenSlots = 1;
+        run.c.slotChange = SLOT_SLICE;
+        std::vector<long> hits;
+        for (long i = 0; i < (long)(all * 0.98); ++i) {
+            if (i > (long)(0.5 * d2)) run.c.lenSlots = 4;
+            if (run.tick().hit) hits.push_back(i);
+        }
+        double want[3] = { d2, d2 + d3, d2 + d3 + dur(4) };
+        bool ok = hits.size() >= 3;
+        for (size_t j = 0; ok && j < 3; ++j) ok = std::fabs(hits[hits.size() - 3 + j] - want[j]) <= 3.;
+        check(ok, "one slot grown to four: the next three follow in time");
+    }
+    return failures ? 1 : 0;
+}
+
 static int cmdClock() {
     printf("clock: 120 bpm on a 4-beat loop at 100 bpm\n");
     Bench b = drumBench(100.);   // 8 beats
@@ -1527,6 +1657,10 @@ static int cmdFuzz() {
             c.snapSlots = u(rng) < 0.3f;
             c.startSlot = (long)(u(rng) * 40) - 5;
             c.lenSlots = (long)(u(rng) * 8) - 2;
+            c.slotChange = (int)(u(rng) * 4) % 4;
+            c.clockRuns = u(rng) < 0.5f;
+            c.beatNow = u(rng) < 0.5f;
+            c.picking = u(rng) < 0.1f;
             c.retrigOverlap = u(rng) < 0.5f;
             c.retrigSteal = u(rng) < 0.5f;
             c.overlapTail = u(rng) < 0.5f;
@@ -1612,10 +1746,11 @@ int main(int argc, char** argv) {
     if (cmd == "onsets") return cmdOnsets();
     if (cmd == "beat") return cmdBeat();
     if (cmd == "slices") return cmdSlices();
+    if (cmd == "change") return cmdChange();
     if (cmd == "clock") return cmdClock();
     if (cmd == "sync") return cmdSync();
     if (cmd == "fuzz") return cmdFuzz();
     if (cmd == "cpu") return cmdCpu();
-    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|sync|onsets|beat|slices|clock|fuzz|cpu\n");
+    fprintf(stderr, "usage: medulla_probe recon|split|time|identity|freeze|speed|reverse|pitch|loops|sync|onsets|beat|slices|change|clock|fuzz|cpu\n");
     return 2;
 }

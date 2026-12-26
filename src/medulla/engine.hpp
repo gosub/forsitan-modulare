@@ -58,6 +58,10 @@ struct Controls {
     // BEAT
     int mode = MODE_FREE;
     int tails = TAILS_BOTH;
+    int slotChange = SLOT_NOW;  // a new slot while playing: at once, or when it waits for
+    bool clockRuns = false;     // SLOT_BEAT: pulses are coming (without them, the slice's end)
+    bool beatNow = false;       // SLOT_BEAT: a beat of the clock falls on this sample
+    bool picking = false;       // the slots are still being dragged over: wait
     bool retrigOverlap = false; // a new start lets what plays go on as a copy voice
     bool retrigSteal = true;    // every voice busy: steal the oldest (else ignore the trigger)
     bool overlapTail = false;   // a voice plays its slot's natural length (else to its end at this stretch)
@@ -68,6 +72,7 @@ struct Out {
     float posFrac = 0.f;
     bool eoc = false;
     bool hit = false;       // a hit was played (BEAT) or passed by the head (FREE)
+    bool changed = false;   // a slot that waited has just started
     bool playing = false;   // not waiting for a trigger, not run out
     int mode = MODE_FREE;   // the mode sounding now
 };
@@ -133,6 +138,9 @@ struct Engine {
     BeatView slots;             // the whole buffer's segments: the slots
     long slotFirst = -1;        // snapped: the region's first slot; -1 free
     long slotLen = 0;           // snapped: how many slots
+    long waitFirst = -1, waitLen = 0;   // slots picked and waiting to come in; -1 none
+    bool changeJump = false;    // they come in now, from their start
+    bool changing = false;      // the choke into them is on
     long regS = 0, regE = 0;    // the region, exact (BEAT plays it as is)
 
     Engine() {
@@ -172,13 +180,42 @@ struct Engine {
         return lo;
     }
 
+    // Whether a new slot waits for its moment: in BEAT, while the region
+    // plays. TRIG takes it at once, and so do a freeze and a scrub, which
+    // keep no time.
+    bool waits(const Controls& c) const {
+        return c.slotChange != SLOT_NOW && mode == MODE_BEAT && c.mode == MODE_BEAT && slotFirst >= 0 &&
+               beat.playing() && !c.trig && !c.freeze && !c.scrub;
+    }
+
     // The region from START + LEN (see the top of the file).
     void region(const Controls& c) {
         long n = slotCount();
         double L = (double)tr.length;
+        waitFirst = -1;
+        changeJump = false;
         if (c.snapSlots && n > 0) {
             long i = std::min(n - 1, std::max(0L, c.startSlot));
             long m = std::min(n - i, std::max(1L, c.lenSlots));
+            if (waits(c) && (i != slotFirst || m != slotLen)) {
+                bool come = false;
+                if (!c.picking && !beat.pending) {
+                    if (c.slotChange == SLOT_BEAT && c.clockRuns) come = c.beatNow;
+                    else come = beat.endsNow(c.slotChange == SLOT_REGION, c.alpha, c.play);
+                }
+                if (come) {
+                    // more or fewer slots from the same first one: the
+                    // cursor plays on, if its slice is still in
+                    changeJump = c.slotChange == SLOT_REGION || i != slotFirst || beat.k >= m;
+                    changing = changeJump;
+                }
+                else {
+                    waitFirst = i;
+                    waitLen = m;
+                    i = slotFirst;
+                    m = slotLen;
+                }
+            }
             slotFirst = i;
             slotLen = m;
             regS = slots.seg(i).begin;
@@ -241,6 +278,7 @@ struct Engine {
     // synthesis state runs on, so the swap sounds like a splice, not a stop.
     void setMaterial(const Material* m, const Controls& c) {
         mat = m;
+        slotFirst = -1;   // the slots are new: nothing waits
         if (m) slots.build(*m, 0, m->length);
         tr.setLength(m ? m->length : 0, 0., 1., minLoop());
         if (m) region(c);
@@ -260,7 +298,7 @@ struct Engine {
         // START moving, or LEN, keeps the head where it is
         long slotBefore = slotFirst;
         region(c);
-        bool jump = slotFirst != slotBefore && slotFirst >= 0;
+        bool jump = (slotFirst != slotBefore && slotFirst >= 0) || changeJump;
         HeadInput hi;
         hi.rate = c.dir / (double)std::max(1e-3f, c.alpha);
         hi.freeze = c.freeze;
@@ -397,6 +435,8 @@ struct Engine {
         in.tailEnd = c.overlapTail;
         BeatFrame f = beat.tick(*mat, in);
         if (f.jumped) {
+            o.changed = changing;
+            changing = false;
             // the region starts afresh: the engines are primed on the source
             // leading up to it, and fed it from now
             primeEngines(beat.source(beat.k, 0., in.alpha), c);

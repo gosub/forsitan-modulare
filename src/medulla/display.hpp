@@ -83,6 +83,15 @@ struct MedullaDisplay : TransparentWidget {
             nvgRect(vg, la, waveTop, std::max(1.f, lb - la), waveH);
             nvgFillColor(vg, nvgRGBA(0xff, 0xd5, 0x00, slot ? 0x30 : 0x18));
             nvgFill(vg);
+            // slots picked and waiting for their moment: an outline
+            float wa = module->waitA.load() * W, wb = module->waitB.load() * W;
+            if (wa >= 0.f && wb > wa) {
+                nvgBeginPath(vg);
+                nvgRect(vg, wa + 0.5f, waveTop + 0.5f, std::max(1.f, wb - wa - 1.f), waveH - 1.f);
+                nvgStrokeColor(vg, yellow);
+                nvgStrokeWidth(vg, 1.f);
+                nvgStroke(vg);
+            }
 
             nvgBeginPath(vg);
             for (int x = 0; x < ov.columns; ++x)
@@ -222,6 +231,7 @@ struct MedullaDisplay : TransparentWidget {
         else
             same = std::fabs(st - oldStart) < 1e-4f && std::fabs(ln - oldLen) < 1e-4f;
         dragging = true;
+        module->picking.store(true);
         apply(x0, x1);
         e.consume(this);
     }
@@ -236,6 +246,7 @@ struct MedullaDisplay : TransparentWidget {
     void onDragEnd(const DragEndEvent& e) override {
         if (!dragging || !module) return;
         dragging = false;
+        module->picking.store(false);
         bool click = std::fabs(x1 - x0) * box.size.x < 2.f;
         if (click && same) {
             module->clickTrig.store(true);

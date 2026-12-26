@@ -447,6 +447,33 @@ static void testClock() {
     rig.m.inputs[Medulla::CLOCK_INPUT].channels = 0;
     rig.tick(0.f);
     report("medulla", "clock_unplugged_lets_go", rig.m.clockAlphaNow.load(), rig.m.clockAlphaNow.load() == 0.f);
+
+    // On the next beat: a slot picked between two pulses starts on the second
+    rig.m.slotChange = SLOT_BEAT;
+    rig.m.params[Medulla::SNAP_PARAM].setValue(1.f);
+    rig.m.params[Medulla::START_PARAM].setValue(0.f);
+    rig.m.params[Medulla::LEN_PARAM].setValue(1.f);
+    period = (long)(0.4 * SR);
+    long came = -1;
+    bool waited = false;
+    for (long i = 0; i < 12 * period; ++i) {
+        connect(rig.m, Medulla::CLOCK_INPUT, (i % period) < 48 ? 10.f : 0.f);
+        if (i == 8 * period + period / 2) {
+            rig.m.params[Medulla::START_PARAM].setValue(0.5f);
+            rig.m.params[Medulla::LEN_PARAM].setValue(0.f);
+        }
+        long before = rig.m.engine.slotFirst;
+        rig.tick(0.f);
+        if (rig.m.engine.waitFirst >= 0) waited = true;
+        if (rig.m.engine.slotFirst != before) came = i;
+    }
+    report("medulla", "slot_change_on_the_beat", (double)(came - 9 * period), waited && std::labs(came - 9 * period) <= 1);
+    json_t* j = rig.m.dataToJson();
+    Rig other;
+    json_object_del(j, "filePath");
+    other.m.dataFromJson(j);
+    report("medulla", "slot_change_saved", other.m.slotChange, other.m.slotChange == SLOT_BEAT);
+    json_decref(j);
 }
 
 static void testSlices() {
@@ -476,6 +503,7 @@ static void testSlices() {
     connect(rig.m, Medulla::TRIG_INPUT, 0.f);
     // snapped, one slot long: slot 4 by 1/12 V a slot, the START knob on slot 1
     rig.m.params[Medulla::SNAP_PARAM].setValue(1.f);
+    rig.m.slotChange = SLOT_NOW;   // what START and LEN pick, not when it comes in
     rig.m.params[Medulla::LEN_PARAM].setValue(0.f);
     rig.m.slotSelect = 1;
     connect(rig.m, Medulla::START_INPUT, 3.f / 12.f);

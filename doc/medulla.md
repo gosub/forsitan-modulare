@@ -122,8 +122,9 @@ What plays is the **region**, set by **start** and **len**:
   slot alone. Past the last slot the region is cut short.
 
 The slots are cut over the whole buffer, so they stay where they are as the
-region moves. With **slots**, a new **start** while playing starts the region
-from it; **len**, or **start** on **free**, leaves the playback where it is.
+region moves. On **slots** a new **start** while playing starts the region from it
+(when, is below); **len**, or **start** on **free**, leaves the playback where
+it is.
 
 On the display a click picks the slot under it (**start** on it, **len** 1),
 and a drag picks the slots it crosses; on **free** a click picks the slot's
@@ -158,6 +159,30 @@ PV window after the trigger (43 ms at the default 4096 and 48 kHz): the phase
 vocoder trails its head by that much. **Playback > TRIG input behaviour** in
 the menu: Trigger, or Gate, where **once** plays only while the button or the
 jack is held. The light on **trig** is on while the region is playing.
+
+### Change of slot (BEAT)
+
+When a new slot, or a new group of slots, comes in while another plays.
+**Playback > Change of slot** in the menu:
+
+| choice | what it does |
+|---|---|
+| **At once** | cuts what plays. For playing the slots by hand |
+| **At the slice's end** | the default: the piece that plays ends, then the new ones start |
+| **At the region's end** | the whole group that plays ends first |
+| **On the next beat** | starts on the next beat of the **clock**. Without a clock, or with one that has stopped, it is **At the slice's end** |
+
+While it waits, the new choice is an outline on the display. Only the last one
+counts, and nothing comes in while the mouse button is still down, so a drag
+over many slots makes one start. It is the same for the **start** and **len**
+jacks. **trig**, or a click on the choice that waits, takes it at once.
+
+Cut at the hits, the pieces are of different lengths: a change at a slice's
+end makes no cut, but the beat can move. For slots that keep the beat, cut
+on the **grid**, or use a clock and **On the next beat**.
+
+On **once** a slot that waits does not start by itself at the end: it is there
+for the next trigger. Frozen, or scrubbed with **pos**, a change is at once.
 
 ### Retrigger (BEAT)
 
@@ -287,7 +312,7 @@ delay. In BEAT nothing is delayed.
 | **Normalize** | after a recording or a load, raise the peak to 5 V |
 | **Analysis** | the **H length**, **P length** and **Bias** sliders (see The analysis). **Freeze slices** keeps the cuts as they are. **FFT size** 2048 / 4096 / 8192: larger separates tones better and smears time more. **Stereo mask** Linked (from the mid; the stereo image stays put) or Independent |
 | **Stretch engine** | **PV window** 2048 / 4096 / 8192: larger is smoother on long stretches, smeared on attacks. **PV phase**: Standard (default), Phase locked (sharper partials, and up to 5 dB louder when pitched up), Random (every frame new phases: at 32x and 8192, a still cloud). **Stereo phase** Linked keeps the stereo image, Independent lets it wander. **OLA window** 256 / 512 / 1024 for P: shorter keeps hits sharp and tails grainy. **OLA jitter** Off / Low / High: scatters the grains, breaking up repetition at long stretches and in freeze; at 1x and pitch 0 it does nothing, whatever the setting. **OLA reverse grains** (FREE): On, backwards like a tape; Off, the order runs backwards but each grain forwards, so the hits stay recognizable. **Pitch quantize** to semitones |
-| **Playback** | **One-shot end**: Silence or Hold (keeps sounding the last moment). **Retrigger (BEAT)**: Mode Choke / Overlap, Voices full Steal the oldest / Ignore the new trigger, Overlap end at the slot's end / when its tail ends (see Retrigger). **POS output (FREE)**: With the sound or With the head. **TRIG input behaviour**: Trigger or Gate. **START / LEN input, snapped**: 0..10 V across the slots or 1/12 V per slot |
+| **Playback** | **One-shot end**: Silence or Hold (keeps sounding the last moment). **Retrigger (BEAT)**: Mode Choke / Overlap, Voices full Steal the oldest / Ignore the new trigger, Overlap end at the slot's end / when its tail ends (see Retrigger). **Change of slot (BEAT)**: At once, At the slice's end (default), At the region's end, On the next beat. **POS output (FREE)**: With the sound or With the head. **TRIG input behaviour**: Trigger or Gate. **START / LEN input, snapped**: 0..10 V across the slots or 1/12 V per slot |
 | **Clock** | **Pulses per beat** 1 / 2 / 4 / 24. **Loop beats** Auto (from the tempo found) or 1 to 32 |
 
 ## Files and patches

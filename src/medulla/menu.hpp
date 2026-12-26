@@ -136,6 +136,10 @@ inline void appendMedullaMenu(Menu* menu, Medulla* m) {
                 [=]() { return m->overlapTail ? 1 : 0; },
                 [=](int i) { m->overlapTail = i == 1; }));
         }));
+        sub->addChild(createIndexSubmenuItem("Change of slot (BEAT)", {"At once", "At the slice's end", "At the region's end",
+                "On the next beat (without a clock, the slice's end)"},
+            [=]() { return m->slotChange; },
+            [=](int i) { m->slotChange = i; }));
         sub->addChild(createIndexSubmenuItem("POS output (FREE)", {"With the sound", "With the head (ahead of the sound)"},
             [=]() { return m->posAhead ? 1 : 0; },
             [=](int i) { m->posAhead = i == 1; }));

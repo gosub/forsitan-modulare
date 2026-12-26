@@ -34,6 +34,8 @@
 namespace medulla {
 
 enum PlayMode { MODE_FREE = 0, MODE_BEAT };
+// When a new slot, picked while another plays, comes in
+enum SlotChange { SLOT_NOW = 0, SLOT_SLICE, SLOT_REGION, SLOT_BEAT };
 enum Tails { TAILS_P = 0, TAILS_BOTH, TAILS_H };   // which components' tails stretch
 const float kBeatChokeMs = 2.f;    // a retrigger crossfades what plays into the new start
 
@@ -300,6 +302,7 @@ struct BeatPlayer {
     // Back to the region's start, unless the cursor is already within tol
     // output samples of it (the clock's resync).
     void resync(double tol, double alpha) {
+        if (pending) return;   // a new start is on its way
         long s0 = first(dir);
         if (k == s0 && u < tol) return;
         if (atLast(k, dir) && outLen(k, alpha) - u < tol) return;
@@ -307,6 +310,15 @@ struct BeatPlayer {
     }
 
     bool playing() const { return !idle && !ended; }
+
+    // A choke started now would end where the segment (or, `region`, the
+    // region) does, so what comes in lands where the next segment would.
+    // Never where a one-shot ends: nothing follows it.
+    bool endsNow(bool region, double alpha, int play) const {
+        bool last = atLast(k, dir);
+        if (last ? play == PLAY_ONESHOT : region) return false;
+        return std::ceil(outLen(k, alpha) - u) <= (double)chokeLen;
+    }
 
     int liveVoices() const {
         int n = 0;
@@ -543,7 +555,7 @@ struct BeatPlayer {
                 k = nk2;
                 dir = nd2;
                 if (in.play == PLAY_PINGPONG) bounce = dir * d;
-                if (view.seg(k).onset) f.hit = true;
+                if (view.seg(k).onset && !pending) f.hit = true;   // (a pending start brings its own)
             }
         }
         f.playing = playing();
@@ -597,6 +609,10 @@ struct ClockFollower {
         return s / n;
     }
     void resetCount() { pulses = 0; }
+    // the region has just started: the nearest pulse is its beat 1
+    void anchor() { pulses = since >= 0. && since < 0.5 * period() ? 1 : 0; }
+    // pulses are coming, not a clock that has stopped
+    bool running() const { return active() && since <= 2. * period(); }
 };
 
 // The stretch a clock asks for: the loop's beats at the clock's tempo, times

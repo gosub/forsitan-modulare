@@ -91,6 +91,7 @@ struct Medulla : Module {
     bool overlapTail = false;   // Overlap: a voice to its natural end (else its slot's end)
     std::atomic<bool> freezeSlices{false};   // the cuts stay as they are: SENS, HOLD, ... do nothing
     bool renderStems = false;
+    int slotChange = SLOT_SLICE;   // BEAT: when a slot picked while another plays comes in
     int slotSelect = 0;         // START / LEN CV snapped: 0 = 0..10 V across the slots, 1 = 1/12 V a slot
     bool trigGate = false;      // TRIG: a trigger, or (one-shot) a gate held to play
     int clockPpqn = 1;          // CLOCK pulses per beat
@@ -145,6 +146,8 @@ struct Medulla : Module {
     std::atomic<int> slotFirst{0};   // snapped: the region's first slot, from 1; 0 free
     std::atomic<int> slotSpan{0};    // snapped: how many slots
     std::atomic<int> slotTotal{0};
+    std::atomic<float> waitA{-1.f}, waitB{0.f};   // slots picked and waiting, fractions; -1 none
+    std::atomic<bool> picking{false};     // the display is being dragged over
     std::atomic<bool> clickTrig{false};   // a click on the region playing: start it again
 
     // START and LEN: fractions of the buffer, or with SNAP on slots a slot
@@ -365,6 +368,7 @@ struct Medulla : Module {
         clockPpqn = 1;
         loopBeats = 0;
         slotSelect = 0;
+        slotChange = SLOT_SLICE;
         trigGate = false;
         freezeLatch = false;
         reverseLatch = false;
@@ -401,6 +405,8 @@ struct Medulla : Module {
         json_object_set_new(root, "reverseLatch", json_boolean(reverseLatch));
         json_object_set_new(root, "renderStems", json_boolean(renderStems));
         json_object_set_new(root, "clockPpqn", json_integer(clockPpqn));
+        const char* changes[4] = { "now", "slice", "region", "beat" };
+        json_object_set_new(root, "slotChange", json_string(changes[clamp(slotChange, 0, 3)]));
         json_object_set_new(root, "slotSelect", json_string(slotSelect == 1 ? "semitone" : "spread"));
         json_object_set_new(root, "trigInput", json_string(trigGate ? "gate" : "trigger"));
         json_object_set_new(root, "loopBeats", json_integer(loopBeats));
@@ -448,6 +454,8 @@ struct Medulla : Module {
         freezeLatch = (j = json_object_get(root, "freezeLatch")) && json_boolean_value(j);
         reverseLatch = (j = json_object_get(root, "reverseLatch")) && json_boolean_value(j);
         renderStems = (j = json_object_get(root, "renderStems")) && json_boolean_value(j);
+        j = json_object_get(root, "slotChange");
+        slotChange = strIs(j, "now") ? SLOT_NOW : strIs(j, "region") ? SLOT_REGION : strIs(j, "beat") ? SLOT_BEAT : SLOT_SLICE;
         slotSelect = strIs(json_object_get(root, "slotSelect"), "semitone") ? 1 : 0;
         trigGate = strIs(json_object_get(root, "trigInput"), "gate");
         if ((j = json_object_get(root, "clockPpqn"))) {
@@ -527,6 +535,8 @@ struct Medulla : Module {
         trigWasHigh = high;
         ctl.gate = high;
         ctl.gateMode = trigGate;
+        ctl.slotChange = slotChange;
+        ctl.picking = picking.load();
 
     }
 
@@ -695,8 +705,11 @@ struct Medulla : Module {
             pulsesPerLoop = beats * clockPpqn * mult;
         }
         clockAlphaNow.store(clockA);
+        ctl.clockRuns = inputs[CLOCK_INPUT].isConnected() && clock.running();
+        ctl.beatNow = pulse && (clock.pulses - 1) % clockPpqn == 0;
 
         Out o = engine.process(ctl);
+        if (o.changed) clock.anchor();
         if (pulse && pulsesPerLoop >= 1. && std::fabs(pulsesPerLoop - std::round(pulsesPerLoop)) < 1e-6) {
             long ppl = (long)std::round(pulsesPerLoop);
             // only a loop follows the clock's bar; a one-shot or a ping-pong
@@ -737,6 +750,11 @@ struct Medulla : Module {
             slotFirst.store((int)engine.slotFirst + 1);
             slotSpan.store((int)engine.slotLen);
             slotTotal.store((int)engine.slotCount());
+            if (engine.waitFirst >= 0 && len > 0) {
+                waitB.store((float)engine.slots.seg(engine.waitFirst + engine.waitLen - 1).end / len);
+                waitA.store((float)engine.slots.seg(engine.waitFirst).begin / len);
+            }
+            else waitA.store(-1.f);
             // REC lit while recording, blinking while the buffer is on its way
             float recLight = recording ? 1.f : (recPending ? 0.4f : 0.f);
             lights[REC_LIGHT].setBrightness(recLight);

@@ -231,6 +231,7 @@ Example: TAILS on H with a drum loop slowed down: the ring of the toms and the k
 - **PITCH**: only on the stretched tails (H in the PV, P in the OLA). The hits and the natural tails stay as they are.
 - **TRIG**: the cursor to the first segment (the last in reverse), after a 2 ms crossfade if something sounds: the old output fades out as the source leading up to the new start fades in, so the start lands on its own lead-in and not on silence (a straight cut on a held tone is a step; measured, 1200x the tone's own second difference, now below the loop's own seam); the engines are primed on the new start (8.4) so a stretched tail starts complete.
 - **Retrigger** (menu `Playback > Retrigger (BEAT)`): **Choke** (default) as above, or **Overlap**: at the start of the crossfade, what plays becomes a copy voice reading the source on from where the cursor was (`source(k, u)`), as recorded (neither stretched nor transposed), fading in as the cursor's output fades out. Three copy voices besides the cursor, four in all. `Overlap end`: **at the slot's end** (the voice stops after the output samples its segment had left at this stretch, `outLen(k) − u`, or at the segment's source end if sooner) or **when its tail ends** (at the segment's source end, its natural length). `Voices full`: **Steal the oldest** (default; it fades out over 2 ms in a fourth slot) or **Ignore the new trigger** (a new slot from START still moves the region). A one-shot on the gate releases its voices when TRIG is let go; leaving BEAT clears them.
+- **Change of slot** (menu `Playback`): a new slot or group picked while another plays comes in **at once**, **at the slice's end** (default), **at the region's end** or **on the next beat** of the clock (with no pulses for two periods, the slice's end). The engine keeps the old region and starts the choke 2 ms before the boundary, so the new start lands on the sample where the next segment would have (checked by `medulla_probe change`); on the beat it is 2 ms after the pulse, as after TRIG. Only the last pick counts, none while the display is being dragged over. Same first slot and another length: the cursor plays on if its segment is still in the region. TRIG, FREEZE and POS take it at once. A one-shot that ends takes it without starting it. Under a clock the pulse nearest to the start becomes beat 1.
 - **EOC**: at every turn of the region (a wrap, a ping-pong's turn, a one-shot's end).
 - **POS out**: the fraction of the region's output.
 
@@ -321,6 +322,7 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
   "clockPpqn": 1,
   "loopBeats": 0,
   "slotSelect": "spread",
+  "slotChange": "slice",
   "trigInput": "trigger",
   "freezeLatch": false,
   "reverseLatch": false,
@@ -328,7 +330,7 @@ Audio is never saved with the patch. The patch keeps only the path of the file t
 }
 ```
 
-`loopBeats` 0 = Auto. `slotSelect` (START / LEN snapped) is `spread` or `semitone`, `trigInput` `trigger` or `gate`, `posOut` `sound` or `head`, `retrigger` `choke` or `overlap`, `voicesFull` `steal` or `ignore`, `overlapEnd` `slot` or `tail`. MODE, PLAY, TAILS, DIV, SNAP, the onset/grid switch and the menu sliders (H LEN, P LEN, BIAS) are parameters, saved by Rack.
+`loopBeats` 0 = Auto. `slotSelect` (START / LEN snapped) is `spread` or `semitone`, `slotChange` `now`, `slice`, `region` or `beat`, `trigInput` `trigger` or `gate`, `posOut` `sound` or `head`, `retrigger` `choke` or `overlap`, `voicesFull` `steal` or `ignore`, `overlapEnd` `slot` or `tail`. MODE, PLAY, TAILS, DIV, SNAP, the onset/grid switch and the menu sliders (H LEN, P LEN, BIAS) are parameters, saved by Rack.
 
 ## 13. Memory and limits
 
@@ -413,6 +415,7 @@ Playback
     Mode              Choke / Overlap (4 voices)
     Voices full       Steal the oldest / Ignore the new trigger
     Overlap end       At the slot's end / When its tail ends
+  Change of slot (BEAT)  At once / At the slice's end / At the region's end / On the next beat
   POS output (FREE)   With the sound / With the head
   TRIG input behaviour  Trigger / Gate
   START / LEN input, snapped  0..10 V across the slots / 1/12 V per slot
