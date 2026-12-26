@@ -359,7 +359,7 @@ The slicing controls are trimpots with 2.0 mm labels (the smallest the panel rul
 | P LEN | menu slider | 100..4000 Hz | 500 Hz | no |
 | BIAS | menu slider | −1..+1 | 0 | no |
 | SENS | trimpot | 0..1 | 0.5 | no |
-| HOLD | trimpot | 10..500 ms | 30 ms | no |
+| HOLD | trimpot | 10..500 ms | 60 ms | no |
 | BODY | trimpot | 10..200 ms | 60 ms | no |
 | QUANT | trimpot | 0..1 | 0 | no |
 | DIV | trimpot, 6 steps | 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32 | 1/16 | no |

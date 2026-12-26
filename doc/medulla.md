@@ -75,7 +75,7 @@ rather than played:
 | **P length** | 100 Hz to 4 kHz, default 500 Hz: how wide a sound must spread across the spectrum to count as percussive. Wider, and only the broadest noise goes to P |
 | **Bias** | -1 to +1: below 0 more goes to H, above 0 more to P. A gentle control: on a steady tone it moves a few percent |
 | **sens** | 0 to 100%, default 50%: how sharp an attack must be to count as a hit. Low, only the clear hits; high, ghost notes too |
-| **hold** | 10 to 500 ms, default 30 ms: after a hit, no other within this long. Up, a flam or a rattle counts as one hit |
+| **hold** | 10 to 500 ms, default 60 ms: after a hit, no other within this long. Up, a flam or a rattle counts as one hit |
 | **body** | 10 to 200 ms, default 60 ms: the longest a hit lasts, the part BEAT copies before the tail takes over. A hit ends when its noisy part has fallen 12 dB, or at this length, whichever is first |
 | **quant** | 0 to 100%: in BEAT, how far each hit is moved towards the grid. At 100% a loosely played loop plays tight; the hits are still cut where they were played |
 | **div** | the grid: 1 bar, 1/2, 1/4, 1/8, 1/16 (default) or 1/32, counted from the buffer's start on the tempo found. **quant** pulls towards it, and **onset / grid** can cut on it |

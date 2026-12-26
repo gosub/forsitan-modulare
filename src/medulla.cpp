@@ -208,7 +208,7 @@ struct Medulla : Module {
         configParam(PLEN_PARAM, 0.f, 1.f, 0.4363f, "P length", " Hz", 40.f, 100.f);   // 500 Hz
         configParam(BIAS_PARAM, -1.f, 1.f, 0.f, "Bias");
         configParam(SENS_PARAM, 0.f, 1.f, 0.5f, "Sensitivity (BEAT: how sharp an attack must be to count as a hit)", "%", 0.f, 100.f);
-        configParam(HOLD_PARAM, 0.f, 1.f, 0.2808f, "Hold (no attack this soon after another)", " ms", 50.f, 10.f);   // 30 ms
+        configParam(HOLD_PARAM, 0.f, 1.f, 0.4580f, "Hold (no attack this soon after another)", " ms", 50.f, 10.f);   // 60 ms
         configParam(BODY_PARAM, 0.f, 1.f, 0.5981f, "Body (BEAT: the longest a hit lasts, copied before its tail)", " ms", 20.f, 10.f);   // 60 ms
         configParam(QUANT_PARAM, 0.f, 1.f, 0.f, "Quantize (BEAT: attacks played towards the grid)", "%", 0.f, 100.f);
         configSwitch(GRID_PARAM, 0.f, 5.f, 4.f, "Grid", {"1 bar", "1/2", "1/4", "1/8", "1/16", "1/32"});

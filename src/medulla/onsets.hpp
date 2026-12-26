@@ -30,7 +30,7 @@ enum SliceMode { SLICE_ONSETS = 0, SLICE_GRID };
 
 struct OnsetParams {
     float sens = 0.5f;          // SENS 0..1: more attacks towards 1
-    float holdMs = 30.f;        // HOLD: no attack within this long of the last one
+    float holdMs = 60.f;        // HOLD: no attack within this long of the last one
     float hitMaxMs = 60.f;      // HIT: the longest hit, ms
     int slice = SLICE_ONSETS;   // cut at the attacks, or on a grid
     double gridDiv = 4.;        // grid steps per beat (4 = sixteenths, 0.25 = a bar of 4/4)
