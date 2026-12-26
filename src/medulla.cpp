@@ -680,6 +680,8 @@ struct Medulla : Module {
         if (inputs[CLOCK_INPUT].isConnected())
             pulse = clock.tick(clockTrigger.process(finite(inputs[CLOCK_INPUT].getVoltage()), 0.1f, 1.f),
                                args.sampleTime);
+        else
+            clock.unplug();
         float clockA = 0.f;
         double pulsesPerLoop = 0.;
         if (inputs[CLOCK_INPUT].isConnected() && clock.active() && engine.mat) {

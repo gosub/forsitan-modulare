@@ -429,6 +429,24 @@ static void testClock() {
     for (size_t j = 2; j < eocs.size(); ++j) worst = std::max(worst, std::fabs((eocs[j] - eocs[j - 1]) - want));
     report("medulla", "clock_loop_length_error_ms", worst * 1000. / SR,
            eocs.size() >= 4 && worst <= 0.002 * SR);
+
+    // a pulse every 3 s: the stretch stays the clock's between the pulses,
+    // stays when the clock stops, and goes when the cable comes out
+    period = (long)(3.0 * SR);
+    float lo = 1e9f, hi = 0.f;
+    for (long i = 0; i < 6 * period; ++i) {
+        connect(rig.m, Medulla::CLOCK_INPUT, i < 5 * period && (i % period) < 48 ? 10.f : 0.f);
+        rig.tick(0.f);
+        if (i < 3 * period) continue;
+        float a = rig.m.clockAlphaNow.load();
+        lo = std::min(lo, a);
+        hi = std::max(hi, a);
+    }
+    double alpha = beats * 3.0 / 2.0;
+    report("medulla", "clock_slow_stretch_holds", lo, std::fabs(lo - alpha) < 0.01 * alpha && std::fabs(hi - alpha) < 0.01 * alpha);
+    rig.m.inputs[Medulla::CLOCK_INPUT].channels = 0;
+    rig.tick(0.f);
+    report("medulla", "clock_unplugged_lets_go", rig.m.clockAlphaNow.load(), rig.m.clockAlphaNow.load() == 0.f);
 }
 
 static void testSlices() {

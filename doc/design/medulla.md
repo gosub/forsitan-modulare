@@ -253,7 +253,7 @@ The whole buffer, cut as in 6.5 (at the attacks, or on the grid), is a row of **
 
 CLOCK input, in both modes. Menu `Clock` for the pulses per beat: **1** (default), **2**, **4**, **24**.
 
-- The period T is the mean of the last 4 intervals between rising edges. With no edge for more than 2 s the clock counts as stopped and the stretch goes back to the knob.
+- The period T is the mean of the last 4 intervals between rising edges. The tempo holds while the cable is in, for a clock of any slowness and for one that stops; the stretch goes back to the knob when the cable comes out. An interval over twice the mean (a stop, or a much slower clock) is left out and the mean starts again from the next; one under half of it starts the mean again at once.
 - With the clock active, `α = beats_loop · T_beat / loop_duration · 2^round(STRETCH + V_stretch)`, where `beats_loop` is the loop's beat count from the source bpm (6.5), or from the menu `Loop beats`: **Auto** (default), 1, 2, 4, 8, 16, 32. The STRETCH knob becomes a multiplier in steps of x2: at 1x the loop lasts exactly its beats at the clock's tempo.
 - Phase lock: the module counts the clock's beats from TRIG; the first pulse is beat 1. Only with PLAY on Loop: a one-shot or a ping-pong keeps its own time. At every expected turn of the loop (every `beats_loop · multiplier` beats, starting from beat 1) the cursor, unless it is already within 5 ms of the loop's start, is put back there. Between one turn and the next it runs free on the measured period.
 

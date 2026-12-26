@@ -550,28 +550,44 @@ struct BeatPlayer {
 };
 
 // The CLOCK input: the period from the mean of the last four intervals, and
-// a count of pulses since RESET. A clock is active while its last edge is
-// under 2 s old.
+// a count of pulses since RESET. The tempo holds for as long as the cable is
+// in, however slow the clock, and when it stops. An interval over twice the
+// mean is a stop or a much slower clock, and only the next one tells which:
+// it is left out, and the mean starts again from the next.
 struct ClockFollower {
     double iv[4] = { 0., 0., 0., 0. };
     int n = 0, idx = 0;
-    double since = 1e9;
+    double since = -1.;      // since the last pulse; negative before the first
+    bool restart = false;    // the next interval starts the mean again
     long pulses = 0;
 
     // true on a pulse
     bool tick(bool edge, double dt) {
-        since += dt;
+        if (since >= 0.) since += dt;
         if (!edge) return false;
-        if (since < 2.0 && since > 1e-4) {
-            iv[idx] = since;
-            idx = (idx + 1) & 3;
-            n = std::min(n + 1, 4);
+        if (since > 1e-4) {
+            if (n > 0 && !restart && since > 2. * period()) {
+                restart = true;
+            }
+            else {
+                if (restart || (n > 0 && since < 0.5 * period())) n = idx = 0;
+                restart = false;
+                iv[idx] = since;
+                idx = (idx + 1) & 3;
+                n = std::min(n + 1, 4);
+            }
         }
         since = 0.;
         pulses++;
         return true;
     }
-    bool active() const { return n > 0 && since < 2.0; }
+    bool active() const { return n > 0; }
+    // the cable is out: the tempo goes, the count stays
+    void unplug() {
+        n = idx = 0;
+        since = -1.;
+        restart = false;
+    }
     double period() const {
         if (n == 0) return 0.;
         double s = 0.;

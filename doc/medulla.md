@@ -237,9 +237,11 @@ half; in between it snaps to the nearest.
 
 The region restarts on beat 1 after a **trig**, and on every downbeat after
 that it is put back on time if it has drifted by more than 5 ms (with **play**
-on **loop**: a one-shot or a ping-pong keeps its own time). A clock that
-stops for 2 s hands the stretch back to the knob. Pulses per beat are in the
-menu (1, 2, 4 or 24).
+on **loop**: a one-shot or a ping-pong keeps its own time). The
+clock can be as slow as you like, and if it stops the last tempo holds; take
+the cable out to hand the stretch back to the knob. When the clock drops to
+less than half its speed, the new tempo comes on the second slow pulse.
+Pulses per beat are in the menu (1, 2, 4 or 24).
 
 It works in both modes; BEAT is the one that keeps the hits on the clock's
 grid.

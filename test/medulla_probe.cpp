@@ -1463,6 +1463,35 @@ static int cmdClock() {
     }
     snprintf(what, sizeof what, "every loop starts within %.2f ms of a bar of the clock", off * 1000. / SR);
     check(off <= 0.001 * SR, what);
+
+    // slow, changing and stopped clocks: the period never lapses in between
+    ClockFollower s;
+    auto play = [&](double sec, int pulses, double& lo, double& hi) {
+        lo = 1e9; hi = 0.;
+        for (int p = 0; p < pulses; ++p)
+            for (long i = 0; i < (long)(sec * 1000.); ++i) {
+                s.tick(i == 0, 1e-3);
+                if (p < 5) continue;   // a mean of four intervals settles
+                double v = s.active() ? s.period() : 0.;
+                lo = std::min(lo, v);
+                hi = std::max(hi, v);
+            }
+    };
+    for (double sec : { 0.5, 1.9, 2.5, 5., 20., 3., 0.25 }) {
+        double lo, hi;
+        play(sec, 8, lo, hi);
+        snprintf(what, sizeof what, "a pulse every %5.2f s: the period reads %.3f to %.3f s", sec, lo, hi);
+        check(std::fabs(lo - sec) < 0.002 && std::fabs(hi - sec) < 0.002, what);
+    }
+    for (long i = 0; i < 30000; ++i) s.tick(false, 1e-3);
+    double held = s.period();
+    bool on = s.active();
+    s.tick(true, 1e-3);
+    double back = s.period();
+    snprintf(what, sizeof what, "stopped for 30 s: holds %.3f s, and %.3f s when it starts again", held, back);
+    check(on && std::fabs(held - 0.25) < 0.002 && std::fabs(back - 0.25) < 0.002, what);
+    s.unplug();
+    check(!s.active(), "unplugged: no tempo");
     return failures ? 1 : 0;
 }
 
