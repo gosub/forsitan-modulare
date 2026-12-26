@@ -396,10 +396,12 @@ struct BeatPlayer {
                 pending = true;   // a new slot starts from its start
             }
             else {
-                // the loop's ends moving: the cursor keeps its place
+                // the loop's ends moving: the cursor keeps its place, in its
+                // segment while the start is the same and the segment is in
                 double keep = frac(in.alpha);
+                bool sameStart = in.s == lastS;
                 build(m, in.s, in.e);
-                place(keep, in.alpha);
+                if (!sameStart || k >= view.count()) place(keep, in.alpha);
             }
         }
         if (view.count() <= 0) return f;
