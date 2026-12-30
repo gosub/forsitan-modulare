@@ -28,12 +28,19 @@ namespace fides {
 // blocks of 1024, whose part starts two blocks in, which leaves a whole
 // block of time to do the work in: it is spread over those 1024 samples
 // instead of falling on one.
+//
+// Left and right go together, each with a response of its own: they are the
+// real and the imaginary part of one FFT, which costs what a single channel
+// would. Their spectra are told apart after it (a real signal's is
+// symmetrical), so half the bins are enough to multiply.
 struct ConvStage {
 	int B = 0, N = 0, K = 0;
+	int M = 0;                          // bins kept, 0 to B
 	bool spread = false;
-	std::vector<float> hr, hi;          // partition spectra, K x N
-	std::vector<float> xr, xi;          // input spectra, a ring of K x N
-	std::vector<float> in, out, next, ar, ai;
+	struct Spectra { std::vector<float> lr, li, rr, ri; };   // left and right, real and imaginary
+	Spectra h, x;                       // the responses' partitions, and a ring of the input's: K x M
+	Spectra acc;
+	std::vector<float> inL, inR, outL, outR, nextL, nextR, wr, wi;
 	std::vector<float> cs, sn;
 	int pos = 0, ring = 0, done = 0, cur = 0;
 
@@ -58,27 +65,47 @@ struct ConvStage {
 		}
 	}
 
-	// Taps [from, to) of h; block size b; spread = the part starts 2 b in
+	// The spectra of two real signals of N samples, one in wr and one in wi.
+	void split(float* lr, float* li, float* rr, float* ri) {
+		fft(wr.data(), wi.data(), false);
+		for (int k = 0; k < M; k++) {
+			const int j = (N - k) & (N - 1);
+			lr[k] = 0.5f * (wr[k] + wr[j]); li[k] = 0.5f * (wi[k] - wi[j]);
+			rr[k] = 0.5f * (wi[k] + wi[j]); ri[k] = 0.5f * (wr[j] - wr[k]);
+		}
+	}
+
+	// Taps [from, to) of the two responses; block size b; spread = the part starts 2 b in
 	// (from == 2 b), else one block in (from == b). phase staggers two
 	// stages' heavy samples.
-	void init(const std::vector<float>& h, int from, int to, int b, bool spread_, int phase = 0) {
-		B = b; N = 2 * b; spread = spread_;
-		to = std::min(to, (int)h.size());
+	void init(const std::vector<float>& hl, const std::vector<float>& hr, int from, int to, int b, bool spread_, int phase = 0) {
+		B = b; N = 2 * b; M = B + 1; spread = spread_;
+		to = std::min(to, (int)std::max(hl.size(), hr.size()));
 		K = to > from ? (to - from + B - 1) / B : 0;
 		cs.resize(N / 2); sn.resize(N / 2);
 		for (int i = 0; i < N / 2; i++) { cs[i] = (float)std::cos(2 * M_PI * i / N); sn[i] = (float)std::sin(2 * M_PI * i / N); }
-		hr.assign((size_t)K * N, 0.f); hi.assign((size_t)K * N, 0.f);
+		for (Spectra* p : {&h, &x})
+			for (std::vector<float>* v : {&p->lr, &p->li, &p->rr, &p->ri}) v->assign((size_t)K * M, 0.f);
+		for (std::vector<float>* v : {&acc.lr, &acc.li, &acc.rr, &acc.ri}) v->assign(M, 0.f);
+		for (std::vector<float>* v : {&inL, &inR, &wr, &wi}) v->assign(N, 0.f);
+		for (std::vector<float>* v : {&outL, &outR, &nextL, &nextR}) v->assign(B, 0.f);
 		for (int k = 0; k < K; k++) {
-			float* r = &hr[(size_t)k * N];
-			for (int i = 0; i < B; i++) {
-				int t = from + k * B + i;
-				r[i] = t < to ? h[t] : 0.f;
+			for (int i = 0; i < N; i++) {
+				const int t = from + k * B + i;
+				wr[i] = i < B && t < to && t < (int)hl.size() ? hl[t] : 0.f;
+				wi[i] = i < B && t < to && t < (int)hr.size() ? hr[t] : 0.f;
 			}
-			fft(r, &hi[(size_t)k * N], false);
+			const size_t o = (size_t)k * M;
+			split(&h.lr[o], &h.li[o], &h.rr[o], &h.ri[o]);
 		}
-		xr.assign((size_t)K * N, 0.f); xi.assign((size_t)K * N, 0.f);
-		in.assign(N, 0.f); out.assign(B, 0.f); next.assign(B, 0.f); ar.assign(N, 0.f); ai.assign(N, 0.f);
 		pos = phase % B; ring = 0; done = K; cur = 0;
+	}
+
+	static void multiply(const float* ur, const float* ui, const float* vr, const float* vi, float* ar, float* ai, int n) {
+		for (int i = 0; i < n; i++) {
+			ar[i] += ur[i] * vr[i] - ui[i] * vi[i];
+			ai[i] += ur[i] * vi[i] + ui[i] * vr[i];
+		}
 	}
 
 	// partitions [done, upTo) of the block whose spectrum is at ring slot cur
@@ -86,76 +113,92 @@ struct ConvStage {
 		for (; done < upTo; done++) {
 			int j = cur - done;
 			if (j < 0) j += K;
-			const float* ur = &xr[(size_t)j * N];
-			const float* ui = &xi[(size_t)j * N];
-			const float* vr = &hr[(size_t)done * N];
-			const float* vi = &hi[(size_t)done * N];
-			for (int i = 0; i < N; i++) {
-				ar[i] += ur[i] * vr[i] - ui[i] * vi[i];
-				ai[i] += ur[i] * vi[i] + ui[i] * vr[i];
-			}
+			const size_t u = (size_t)j * M, v = (size_t)done * M;
+			multiply(&x.lr[u], &x.li[u], &h.lr[v], &h.li[v], acc.lr.data(), acc.li.data(), M);
+			multiply(&x.rr[u], &x.ri[u], &h.rr[v], &h.ri[v], acc.rr.data(), acc.ri.data(), M);
 		}
 	}
 
-	void finish(std::vector<float>& dst) {
+	void finish(std::vector<float>& l, std::vector<float>& r) {
 		accumulate(K);
-		fft(ar.data(), ai.data(), true);
-		for (int i = 0; i < B; i++) dst[i] = ar[B + i] * (1.f / N);
+		// left + i right, over all the bins
+		for (int k = 0; k < M; k++) {
+			wr[k] = acc.lr[k] - acc.ri[k]; wi[k] = acc.li[k] + acc.rr[k];
+			if (k > 0 && k < B) { wr[N - k] = acc.lr[k] + acc.ri[k]; wi[N - k] = acc.rr[k] - acc.li[k]; }
+		}
+		fft(wr.data(), wi.data(), true);
+		for (int i = 0; i < B; i++) { l[i] = wr[B + i] * (1.f / N); r[i] = wi[B + i] * (1.f / N); }
 	}
 
-	float process(float x) {
-		if (K == 0) return 0;
-		const float y = out[pos];
-		in[B + pos] = x;
+	// n samples of the two channels, added to yl and yr
+	void process(const float* xl, const float* xr, int n, float* yl, float* yr) {
+		if (K == 0) return;
+		while (n > 0) {
+			const int m = std::min(n, B - pos);
+			for (int i = 0; i < m; i++) {
+				yl[i] += outL[pos + i]; yr[i] += outR[pos + i];
+				inL[B + pos + i] = xl[i]; inR[B + pos + i] = xr[i];
+			}
+			pos += m;
+			// a share of the pending block's partitions, the inverse FFT at the end
+			if (spread && pos < B) accumulate((int)((long)K * pos / B));
+			if (pos == B) turn();
+			xl += m; xr += m; yl += m; yr += m; n -= m;
+		}
+	}
+
+	// The end of a block: the spectrum of the last two.
+	void turn() {
+		pos = 0;
 		if (spread) {
-			// a share of the pending block's partitions, the inverse FFT on the last sample
-			if (pos == B - 1) finish(next);
-			else accumulate((int)((long)K * (pos + 1) / B));
+			finish(nextL, nextR);
+			outL.swap(nextL); outR.swap(nextR);
 		}
-		if (++pos == B) {
-			pos = 0;
-			if (spread) out.swap(next);
-			// spectrum of the last two blocks
-			cur = ring;
-			float* r = &xr[(size_t)ring * N];
-			float* m = &xi[(size_t)ring * N];
-			std::memcpy(r, in.data(), N * sizeof(float));
-			std::memset(m, 0, N * sizeof(float));
-			fft(r, m, false);
-			std::memcpy(in.data(), &in[B], B * sizeof(float));
-			std::fill(ar.begin(), ar.end(), 0.f);
-			std::fill(ai.begin(), ai.end(), 0.f);
-			done = 0;
-			if (!spread) finish(out);
-			if (++ring == K) ring = 0;
-		}
-		return y;
+		cur = ring;
+		std::memcpy(wr.data(), inL.data(), N * sizeof(float));
+		std::memcpy(wi.data(), inR.data(), N * sizeof(float));
+		const size_t o = (size_t)ring * M;
+		split(&x.lr[o], &x.li[o], &x.rr[o], &x.ri[o]);
+		std::memcpy(inL.data(), &inL[B], B * sizeof(float));
+		std::memcpy(inR.data(), &inR[B], B * sizeof(float));
+		for (std::vector<float>* v : {&acc.lr, &acc.li, &acc.rr, &acc.ri}) std::fill(v->begin(), v->end(), 0.f);
+		done = 0;
+		if (!spread) finish(outL, outR);
+		if (++ring == K) ring = 0;
 	}
 };
 
 struct Convolver {
 	static const int kB = 128, kBig = 1024;
-	std::vector<float> head;            // first kB taps, reversed
-	std::vector<float> hist;            // last kB inputs, twice over
+	std::vector<float> headL, headR;    // first kB taps, reversed
+	std::vector<float> histL, histR;    // last kB inputs, twice over
 	ConvStage mid, tail;
 	int pos = 0;
 
-	void init(const std::vector<float>& h, int phase = 0) {
-		head.assign(kB, 0.f);
-		for (int i = 0; i < kB && i < (int)h.size(); i++) head[kB - 1 - i] = h[i];
-		hist.assign(2 * kB, 0.f);
-		mid.init(h, kB, 2 * kBig, kB, false, phase);
-		tail.init(h, 2 * kBig, (int)h.size(), kBig, true, phase * 8);
+	void init(const std::vector<float>& l, const std::vector<float>& r) {
+		headL.assign(kB, 0.f); headR.assign(kB, 0.f);
+		for (int i = 0; i < kB && i < (int)l.size(); i++) headL[kB - 1 - i] = l[i];
+		for (int i = 0; i < kB && i < (int)r.size(); i++) headR[kB - 1 - i] = r[i];
+		histL.assign(2 * kB, 0.f); histR.assign(2 * kB, 0.f);
+		mid.init(l, r, kB, 2 * kBig, kB, false);
+		// (half a block of the other stage apart, so their heavy samples never meet)
+		tail.init(l, r, 2 * kBig, (int)std::max(l.size(), r.size()), kBig, true, kB / 2);
 		pos = 0;
 	}
 
-	float process(float x) {
-		hist[pos] = hist[pos + kB] = x;
-		const float* w = &hist[pos + 1];
-		float y = 0;
-		for (int i = 0; i < kB; i++) y += w[i] * head[i];
-		if (++pos == kB) pos = 0;
-		return y + mid.process(x) + tail.process(x);
+	void process(const float* xl, const float* xr, int n, float* yl, float* yr) {
+		for (int i = 0; i < n; i++) {
+			histL[pos] = histL[pos + kB] = xl[i];
+			histR[pos] = histR[pos + kB] = xr[i];
+			const float* wl = &histL[pos + 1];
+			const float* wr = &histR[pos + 1];
+			float l = 0, r = 0;
+			for (int t = 0; t < kB; t++) { l += wl[t] * headL[t]; r += wr[t] * headR[t]; }
+			yl[i] = l; yr[i] = r;
+			if (++pos == kB) pos = 0;
+		}
+		mid.process(xl, xr, n, yl, yr);
+		tail.process(xl, xr, n, yl, yr);
 	}
 };
 
@@ -360,7 +403,7 @@ struct Piano {
 	double layerV[kLayers];
 	BoardIR board, knock, hiss;
 	bool hasKnock = false, hasHiss = false;
-	Convolver convL, convR;
+	Convolver conv;
 	double vRef = 1;
 
 	struct Strike { const std::vector<float>* p[4] = {nullptr, nullptr, nullptr, nullptr}; float w[4] = {0, 0, 0, 0}; int pos = -1, len = 0; };
@@ -402,7 +445,7 @@ struct Piano {
 		hasHiss = hissIr && !hissIr->l.empty();
 		if (hasKnock) knock = *knockIr;
 		if (hasHiss) hiss = *hissIr;
-		convL.init(board.l); convR.init(board.r, Convolver::kB / 2);
+		conv.init(board.l, board.r);
 		kp.resize(kKeys); keys.resize(kKeys);
 		pulse.assign(kHard, std::vector<std::vector<float>>((size_t)kKeys * kLayers));
 		hardLo = hardHi = kHardMid;
@@ -603,7 +646,8 @@ struct Piano {
 			symp.process(x, n, y);
 			for (int t = 0; t < n; t++) { bl[t] += (float)sympathy * y[t]; br[t] += (float)sympathy * y[t]; }
 		}
-		for (int t = 0; t < n; t++) { oL[t] = (float)kGain * convL.process(bl[t]); oR[t] = (float)kGain * convR.process(br[t]); }
+		conv.process(bl, br, n, oL, oR);
+		for (int t = 0; t < n; t++) { oL[t] *= (float)kGain; oR[t] *= (float)kGain; }
 		for (Shot& q : shots) {
 			if (!q.l || q.pos >= q.len) continue;
 			const int m = std::min(n, q.len - q.pos);

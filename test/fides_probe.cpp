@@ -321,12 +321,20 @@ int main(int argc, char** argv) {
 			std::printf("built in %.1f s\n", initS);
 			// 1. the convolver against the offline convolution, on noise
 			Rng rng(5);
-			std::vector<float> x(48000), y(48000);
-			for (float& v : x) v = (float)rng.sym();
-			Convolver c; c.init(board().l);
-			for (int i = 0; i < 48000; i++) y[i] = c.process(x[i]);
-			std::vector<float> ref = convolve(x, board().l);
-			std::printf("convolver against offline: %.0f dB\n", dbdiff(ref, y, 48000));
+			std::vector<float> x[2], y[2];
+			for (int q = 0; q < 2; q++) {
+				x[q].resize(48000); y[q].resize(48000);
+				for (float& v : x[q]) v = (float)rng.sym();
+			}
+			Convolver c; c.init(board().l, board().r);
+			for (int i = 0; i < 48000;) {   // in runs of any length
+				const int n = std::min(48000 - i, 1 + (int)(kBlock * rng.uni()));
+				c.process(&x[0][i], &x[1][i], n, &y[0][i], &y[1][i]);
+				i += n;
+			}
+			const double el = dbdiff(convolve(x[0], board().l), y[0], 48000), er = dbdiff(convolve(x[1], board().r), y[1], 48000);
+			std::printf("convolver against offline: left %.0f dB, right %.0f dB%s\n", el, er, std::max(el, er) < -100 ? "" : "   FAIL");
+			if (!(std::max(el, er) < -100)) return 1;
 			// 2. one note against the single-note renderer: at a tabled velocity,
 			// and between two (the pulse is then a mix of its neighbours)
 			for (int key : {36, 60, 96})
