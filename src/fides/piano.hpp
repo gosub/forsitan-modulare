@@ -174,6 +174,11 @@ struct Convolver {
 	std::vector<float> histL, histR;    // last kB inputs, twice over
 	ConvStage mid, tail;
 	int pos = 0;
+	// Once the input has been zero for longer than the response, and the
+	// blocks on their way with it, all that is held here is zero: nothing is
+	// computed until something comes in.
+	int quiet = 0, rest = 0;            // samples of zeros so far, and how many are enough
+	bool resting() const { return quiet >= rest; }
 
 	void init(const std::vector<float>& l, const std::vector<float>& r) {
 		headL.assign(kB, 0.f); headR.assign(kB, 0.f);
@@ -184,9 +189,18 @@ struct Convolver {
 		// (half a block of the other stage apart, so their heavy samples never meet)
 		tail.init(l, r, 2 * kBig, (int)std::max(l.size(), r.size()), kBig, true, kB / 2);
 		pos = 0;
+		quiet = 0; rest = (int)std::max(l.size(), r.size()) + 4 * kBig;
 	}
 
 	void process(const float* xl, const float* xr, int n, float* yl, float* yr) {
+		bool any = false;
+		for (int i = 0; i < n; i++) any |= xl[i] != 0 || xr[i] != 0;
+		if (any) quiet = 0;
+		else if (resting()) {
+			std::fill(yl, yl + n, 0.f); std::fill(yr, yr + n, 0.f);
+			return;
+		} else
+			quiet += n;
 		for (int i = 0; i < n; i++) {
 			histL[pos] = histL[pos + kB] = xl[i];
 			histR[pos] = histR[pos + kB] = xr[i];

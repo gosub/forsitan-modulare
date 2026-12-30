@@ -408,6 +408,26 @@ int main(int argc, char** argv) {
 				std::printf("events inside a block against events on its edge: %.0f dB%s\n", worst, worst < -80 ? "" : "   FAIL");
 				if (!(worst < -80)) return 1;
 			}
+			// 8. at rest the soundboard stops; a note after that is the note of
+			// an instrument never played
+			{
+				Piano a = pn, b = pn;
+				std::vector<float> la(24000), lb(24000);
+				float l, r;
+				a.noteOn(60, 90);
+				int i = 0, rested = 0;
+				for (; i < 20 * 48000 && !rested; i++) {
+					if (i == 4800) a.noteOff(60);
+					a.process(l, r);
+					if (i > 9600 && a.conv.resting()) rested = i;
+				}
+				for (; i % kBlock || i < rested + 4800; i++) a.process(l, r);
+				a.noteOn(64, 90); b.noteOn(64, 90);
+				for (int j = 0; j < 24000; j++) { a.process(la[j], r); b.process(lb[j], r); }
+				const double d = dbdiff(lb, la, 24000);
+				std::printf("soundboard at rest %.1f s after a short note; the next against a first one: %.0f dB%s\n", rested / kFs, d, rested && d < -90 ? "" : "   FAIL");
+				if (!rested || !(d < -90)) return 1;
+			}
 			// 5. the instrument as the module loads it, against this one
 			{
 				Piano a = pn, b;

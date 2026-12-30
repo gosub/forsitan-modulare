@@ -41,7 +41,7 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
   the notes does not change.
 - A key that has died away costs nothing until it is struck again, so the
   CPU follows what is sounding: under 1% of a core for a bass note, a tenth
-  of that in the treble, about 5% for ten notes held with the pedal. A
+  of that in the treble, about 4% for ten notes held with the pedal, almost nothing at rest. A
   partial also goes to sleep once it is 70 dB under what the whole
   instrument is sounding, so long pedalled passages do not pile up.
 
