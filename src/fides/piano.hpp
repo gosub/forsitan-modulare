@@ -184,8 +184,7 @@ struct Sympathy {
 		std::vector<v4> pr, pi, pr0, pi0, zr, zi, cin, gout;
 		int nb = 0;
 		bool open = false, live = false;
-		float own = 0;   // what the key's own strings put on the bridge this sample
-		float damp = 1;
+		const float* own = nullptr;   // what the key's own strings put on the bridge this run (null = asleep)
 	};
 	std::vector<Key> keys;
 	double strength = 1;
@@ -247,32 +246,43 @@ struct Sympathy {
 		if (open) { q.live = true; wake(); }
 	}
 
-	// One sample: the sounding strings' bridge force in, the free strings' out.
-	float process(float x) {
-		const float ax = std::fabs(x);
-		if (ax > peakIn) peakIn = ax;
+	// n samples (at most kBlock): the sounding strings' bridge force in, the
+	// free strings' out.
+	void process(const float* x, int n, float* y) {
+		std::fill(y, y + n, 0.f);
+		float ax = 0;
+		for (int i = 0; i < n; i++) ax = std::max(ax, std::fabs(x[i]));
+		peakIn = std::max(peakIn, ax);
 		if (idle) {
-			if (ax <= 1e-5f * peakIn) return 0;
+			if (ax <= 1e-5f * peakIn) return;
 			wake();
 		}
-		const v4 xv = v4set(x);
-		v4 acc = v4set(0);
+		v4 acc[kBlock];
+		for (int i = 0; i < n; i++) acc[i] = v4set(0);
+		static const float none[kBlock] = {};
 		for (Key& q : keys) {
 			if (!q.live) continue;
 			// A key that sounds answers the others too: it is driven by all
 			// the bridge force but its own (that part its strings already
 			// hold, and fed back here it would ring at their own pitch).
-			const v4 drive = q.open ? xv - v4set(q.own) : v4set(0);
-			for (int b = 0; b < q.nb; b++) {
-				const v4 r = q.pr[b] * q.zr[b] - q.pi[b] * q.zi[b] + q.cin[b] * drive;
-				const v4 m = q.pr[b] * q.zi[b] + q.pi[b] * q.zr[b];
-				q.zr[b] = r; q.zi[b] = m;
-				acc += q.gout[b] * m;
+			float d[kBlock];
+			const float* drive = q.open ? x : none;
+			if (q.open && q.own) {
+				for (int i = 0; i < n; i++) d[i] = x[i] - q.own[i];
+				drive = d;
 			}
+			if (q.nb == 3) ring<3>(q, drive, n, acc);
+			else if (q.nb == 2) ring<2>(q, drive, n, acc);
+			else if (q.nb == 1) ring<1>(q, drive, n, acc);
 		}
-		const float y = acc[0] + acc[1] + acc[2] + acc[3];
-		winMax = std::max(winMax, std::max(ax, std::fabs(y)));
-		if ((++tick & 1023) == 0) {
+		float ay = 0;
+		for (int i = 0; i < n; i++) {
+			y[i] = acc[i][0] + acc[i][1] + acc[i][2] + acc[i][3];
+			ay = std::max(ay, std::fabs(y[i]));
+		}
+		winMax = std::max(winMax, std::max(ax, ay));
+		if ((tick += n) >= 1024) {
+			tick = 0;
 			// everything quiet for a window: stop; damped keys that have died: drop
 			if (winMax <= 1e-5f * peakIn) {
 				idle = true;
@@ -296,12 +306,33 @@ struct Sympathy {
 					}
 			winMax = 0;
 		}
-		return y;
+	}
+
+	// One key's N blocks of partials, side by side so that none waits for another.
+	template <int N> static void ring(Key& q, const float* drive, int n, v4* acc) {
+		v4 pr[N], pi[N], zr[N], zi[N], cin[N], g[N];
+		for (int b = 0; b < N; b++) { pr[b] = q.pr[b]; pi[b] = q.pi[b]; zr[b] = q.zr[b]; zi[b] = q.zi[b]; cin[b] = q.cin[b]; g[b] = q.gout[b]; }
+		for (int i = 0; i < n; i++) {
+			const v4 d = v4set(drive[i]);
+			v4 a = acc[i];
+			for (int b = 0; b < N; b++) {
+				const v4 r = pr[b] * zr[b] - pi[b] * zi[b] + cin[b] * d;
+				zi[b] = pr[b] * zi[b] + pi[b] * zr[b];
+				zr[b] = r;
+				a += g[b] * zi[b];
+			}
+			acc[i] = a;
+		}
+		for (int b = 0; b < N; b++) { q.zr[b] = zr[b]; q.zi[b] = zi[b]; }
 	}
 
 	int live() const { int n = 0; for (const Key& q : keys) n += q.live; return n; }
 };
 
+// process() gives one sample at a time, kBlock samples late: the work is
+// done a block at a time, when the block has been asked for. A strike, a
+// damper or a retuning first renders what was asked for before it, so each
+// falls on its own sample.
 struct Piano {
 	static const int kLow = 21, kKeys = 88;
 	static const int kLayers = 24;      // hammer velocities simulated per key
@@ -346,6 +377,10 @@ struct Piano {
 	float maskRel = 3e-4f;   // -70 dB
 	float level = 0;
 	int maskTick = 0;
+	Scratch scratch;
+	float ownBuf[kKeys][kBlock];
+	float outL[2][kBlock] = {}, outR[2][kBlock] = {};   // being played, being rendered
+	int playing = 0, asked = 0, rendered = 0;           // which is which; samples of the block
 	float levelDecay = 1;
 	float noiseGain = 1;   // on the knock and the hiss of the strikes to come
 
@@ -378,6 +413,7 @@ struct Piano {
 			kp[i] = prof.key(kLow + i);
 			keys[i].build(kp[i], fs);
 			keys[i].sleepRel = kSleepRel;
+			scratch.reserve(keys[i].B);
 			keys[i].active = 0;   // built awake; an instrument at rest has every string asleep
 			for (int v = 0; v < kLayers; v++) pulse[kHardMid][(size_t)i * kLayers + v] = strike(kp[i], layerV[v], fs).force;
 		}
@@ -418,6 +454,7 @@ struct Piano {
 	void setDamper(int i, float amount) {
 		if (kLow + i > kLastDamper) amount = 0;
 		if (damper[i] == amount) return;
+		catchUp();
 		damper[i] = amount;
 		const double sigma = amount * damperLoss(kLow + i);
 		keys[i].setDamper(sigma);
@@ -432,6 +469,7 @@ struct Piano {
 	void noteOn(int key, double vel127, double cents = 0) {
 		int i = key - kLow;
 		if (i < 0 || i >= kKeys) return;
+		catchUp();
 		keys[i].setTune(cents);
 		const double v = hammerVelocity(vel127);
 		double x = std::log(v / kHammerVmin) / std::log(kHammerVmax / kHammerVmin) * (kLayers - 1);
@@ -472,7 +510,9 @@ struct Piano {
 
 	void tune(int key, double cents) {
 		int i = key - kLow;
-		if (i >= 0 && i < kKeys) keys[i].setTune(cents);
+		if (i < 0 || i >= kKeys) return;
+		catchUp();
+		keys[i].setTune(cents);
 	}
 
 	// The key pressed so slowly that the hammer does not reach the strings:
@@ -512,48 +552,73 @@ struct Piano {
 		return n;
 	}
 
-	void process(float& outL, float& outR) {
-		float bl = 0, br = 0;
+	void process(float& l, float& r) {
+		l = outL[playing][asked]; r = outR[playing][asked];
+		if (++asked == kBlock) {
+			catchUp();
+			playing ^= 1;
+			asked = rendered = 0;
+		}
+	}
+
+	// Render the samples asked for and not yet done.
+	void catchUp() {
+		if (rendered == asked) return;
+		render(outL[playing ^ 1] + rendered, outR[playing ^ 1] + rendered, asked - rendered);
+		rendered = asked;
+	}
+
+	void render(float* oL, float* oR, int n) {
+		float bl[kBlock] = {}, br[kBlock] = {};
 		for (int i = 0; i < kKeys; i++) {
 			Strike& s = strikes[i];
-			float f = 0;
+			symp.keys[i].own = nullptr;
+			if (s.pos < 0 && keys[i].asleep()) continue;
+			float force[kBlock] = {};
+			bool pushed = false;
 			if (s.pos >= 0) {
-				for (int j = 0; j < 4; j++)
-					if (s.w[j] != 0 && s.pos < (int)s.p[j]->size()) f += s.w[j] * (*s.p[j])[s.pos];
-				if (++s.pos >= s.len) s.pos = -1;
-			} else if (keys[i].asleep()) {
-				symp.keys[i].own = 0;
-				continue;
+				for (int j = 0; j < 4; j++) {
+					if (s.w[j] == 0) continue;
+					const int m = std::min(n, (int)s.p[j]->size() - s.pos);
+					for (int t = 0; t < m; t++) force[t] += s.w[j] * (*s.p[j])[s.pos + t];
+				}
+				if ((s.pos += n) >= s.len) s.pos = -1;
+				for (int t = 0; t < n; t++) pushed |= force[t] != 0;
 			}
-			keys[i].process(f);
-			bl += keys[i].outL; br += keys[i].outR;
-			symp.keys[i].own = 0.5f * (keys[i].outL + keys[i].outR);
+			float l[kBlock], r[kBlock];
+			keys[i].process(pushed ? force : nullptr, n, l, r, scratch);
+			float* own = ownBuf[i];
+			for (int t = 0; t < n; t++) { bl[t] += l[t]; br[t] += r[t]; own[t] = 0.5f * (l[t] + r[t]); }
+			symp.keys[i].own = own;
 		}
-		const float mag = std::max(std::fabs(bl), std::fabs(br));
-		level = std::max(mag, level * levelDecay);
-		if ((++maskTick & 63) == 0) {
+		for (int t = 0; t < n; t++) level = std::max(std::max(std::fabs(bl[t]), std::fabs(br[t])), level * levelDecay);
+		if ((maskTick += n) >= 64) {
+			maskTick = 0;
 			const float fl = maskRel * level;
 			for (int i = 0; i < kKeys; i++) keys[i].floorAbs = fl;
 		}
 		if (sympathy > 0) {
-			const float y = (float)sympathy * symp.process(0.5f * (bl + br));
-			bl += y; br += y;
+			float x[kBlock], y[kBlock];
+			for (int t = 0; t < n; t++) x[t] = 0.5f * (bl[t] + br[t]);
+			symp.process(x, n, y);
+			for (int t = 0; t < n; t++) { bl[t] += (float)sympathy * y[t]; br[t] += (float)sympathy * y[t]; }
 		}
-		float l = (float)kGain * convL.process(bl), r = (float)kGain * convR.process(br);
+		for (int t = 0; t < n; t++) { oL[t] = (float)kGain * convL.process(bl[t]); oR[t] = (float)kGain * convR.process(br[t]); }
 		for (Shot& q : shots) {
 			if (!q.l || q.pos >= q.len) continue;
-			float xl = q.l[q.pos], xr = q.r[q.pos];
-			if (q.lp) {
-				q.l1 += q.a * (xl - q.l1); q.l2 += q.a * (q.l1 - q.l2);
-				q.r1 += q.a * (xr - q.r1); q.r2 += q.a * (q.r1 - q.r2);
-				xl = q.l2; xr = q.r2;
+			const int m = std::min(n, q.len - q.pos);
+			for (int t = 0; t < m; t++, q.pos++) {
+				float xl = q.l[q.pos], xr = q.r[q.pos];
+				if (q.lp) {
+					q.l1 += q.a * (xl - q.l1); q.l2 += q.a * (q.l1 - q.l2);
+					q.r1 += q.a * (xr - q.r1); q.r2 += q.a * (q.r1 - q.r2);
+					xl = q.l2; xr = q.r2;
+				}
+				float e = q.g;
+				if (q.pos < q.rise) e *= 0.5f - 0.5f * (float)std::cos(M_PI * q.pos / q.rise);
+				oL[t] += e * xl; oR[t] += e * xr;
 			}
-			float e = q.g;
-			if (q.pos < q.rise) e *= 0.5f - 0.5f * (float)std::cos(M_PI * q.pos / q.rise);
-			l += e * xl; r += e * xr;
-			q.pos++;
 		}
-		outL = l; outR = r;
 	}
 };
 

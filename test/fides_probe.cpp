@@ -118,6 +118,17 @@ static void applyOverrides(KeyParams& k) {
 	if (gPan >= 0) k.panDb = gPan;
 }
 
+// A key's strings alone: struck at the first sample, len samples.
+static void ring(ModalKey& mk, const std::vector<float>& force, int len, float* l, float* r) {
+	Scratch scratch;
+	for (int i = 0; i < len; i += kBlock) {
+		const int n = std::min(kBlock, len - i);
+		float f[kBlock] = {};
+		for (int j = 0; j < n && i + j < (int)force.size(); j++) f[j] = force[i + j];
+		mk.process(i < (int)force.size() ? f : nullptr, n, l + i, r + i, scratch);
+	}
+}
+
 static Note renderNote(int key, double vel, double dur, double dry) {
 	KeyParams k = gProfile.key(key);
 	applyOverrides(k);
@@ -131,11 +142,8 @@ static Note renderNote(int key, double vel, double dur, double dry) {
 	int len = (int)(dur * kFs);
 	n.bridge.resize(len);
 	std::vector<float> bl(len), br(len);
-	for (int i = 0; i < len; i++) {
-		float f = i < (int)n.ham.force.size() ? n.ham.force[i] : 0.f;
-		n.bridge[i] = mk.process(f);
-		bl[i] = mk.outL; br[i] = mk.outR;
-	}
+	ring(mk, n.ham.force, len, bl.data(), br.data());
+	for (int i = 0; i < len; i++) n.bridge[i] = 0.5f * (bl[i] + br[i]);
 	std::vector<float> l, r;
 	if (gBoardOn) {
 		l = convolve(bl, board().l);
@@ -331,6 +339,7 @@ int main(int argc, char** argv) {
 					q.noteOn(key, vel);
 					int len = 2 * 48000;
 					std::vector<float> l(len), r(len);
+					for (int i = 0; i < kBlock; i++) q.process(l[0], r[0]);   // the instrument's latency
 					for (int i = 0; i < len; i++) q.process(l[i], r[i]);
 					std::printf("key %3d velocity %5.1f (%s): %.0f dB\n", key, vel, layer == 6.0 ? "tabled" : "between two", dbdiff(n.l, l, len));
 				}
@@ -364,6 +373,32 @@ int main(int argc, char** argv) {
 					if (a * a + b * b > best) { best = a * a + b * b; bf = f; }
 				}
 				std::printf("key 60 struck %+.0f cents: sounds %+.1f cents\n", cents, 1200 * std::log2(bf / f0));
+			}
+			// 7. the instrument renders in blocks: strikes, a half pedal, a bend
+			// and a release anywhere in a block sound as they do on its edge
+			{
+				std::vector<float> first;
+				double worst = -400;
+				for (int shift : {0, 1, 13, 31}) {
+					Piano q = pn;
+					q.maskRel = 0;
+					for (ModalKey& mk : q.keys) mk.sleepRel = 0;
+					std::vector<float> x;
+					float l, r;
+					for (int i = 0; i < 24000 + shift + kBlock; i++) {
+						const int at = i - shift;
+						if (at == 0) { q.noteOn(48, 90); q.noteOn(60, 70); }
+						if (at == 3207) q.setPedal(0.5f);
+						if (at == 5009) q.tune(60, 30);
+						if (at == 9001) q.noteOff(48);
+						q.process(l, r);
+						if (at >= kBlock) x.push_back(l);
+					}
+					if (shift == 0) first = x;
+					else worst = std::max(worst, dbdiff(first, x, (int)first.size()));
+				}
+				std::printf("events inside a block against events on its edge: %.0f dB%s\n", worst, worst < -80 ? "" : "   FAIL");
+				if (!(worst < -80)) return 1;
 			}
 			// 5. the instrument as the module loads it, against this one
 			{
@@ -566,9 +601,11 @@ int main(int argc, char** argv) {
 					ModalKey mk;
 					mk.build(kp, kFs);
 					mk.sleepRel = (float)gSleep;
+					std::vector<float> bl(n), br(n);
 					auto t0 = std::chrono::steady_clock::now();
-					for (int i = 0; i < n; i++) acc += mk.process(i < (int)h.force.size() ? h.force[i] : 0.f);
+					ring(mk, h.force, n, bl.data(), br.data());
 					auto t1 = std::chrono::steady_clock::now();
+					acc += bl[n / 2];
 					best = std::min(best, std::chrono::duration<double, std::micro>(t1 - t0).count() / n);
 					awake = mk.active * 4;
 				}

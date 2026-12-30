@@ -36,9 +36,12 @@ far more than 16 strings ringing. So fides keeps all 88 keys as states: the
   one; patch its sustain pedal to **ped** and the note it left rings on.
 - Pitch is read two samples after a gate rises, so a source whose pitch
   lands a sample late still plays the right key.
+- The sound comes out 32 samples after the gate (0.7 ms at 48 kHz): the
+  strings are computed in blocks, which costs much less. The spacing between
+  the notes does not change.
 - A key that has died away costs nothing until it is struck again, so the
-  CPU follows what is sounding: about 1% of a core for a bass note, a tenth
-  of that in the treble, about 10% for ten notes held with the pedal. A
+  CPU follows what is sounding: under 1% of a core for a bass note, a tenth
+  of that in the treble, about 5% for ten notes held with the pedal. A
   partial also goes to sleep once it is 70 dB under what the whole
   instrument is sounding, so long pedalled passages do not pile up.
 

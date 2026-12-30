@@ -46,7 +46,22 @@ struct Rng {
 // ARM). The modes are laid out so that one vector holds four partials of one
 // string, and the loop over partials is the vector loop.
 typedef float v4 __attribute__((vector_size(16)));
+// the same, read out of an array of floats
+typedef float v4m __attribute__((vector_size(16), may_alias));
 static inline v4 v4set(float x) { return (v4){x, x, x, x}; }
+
+// The strings run up to this many samples at a time: a block of partials
+// keeps its state in registers for the whole run, instead of being read from
+// memory and written back at every sample.
+static const int kBlock = 32;
+
+// Working space of one run, shared by all the keys (nothing in it is kept).
+struct Scratch {
+	// n q_n of the partials that force the longitudinal modes, over the run:
+	// q[(n - 1) * kBlock + i]
+	std::vector<float> q;
+	void reserve(int blocks) { if ((int)q.size() < blocks * 4 * kBlock) q.resize((size_t)blocks * 4 * kBlock); }
+};
 
 class ModalKey {
 public:
@@ -60,7 +75,6 @@ public:
 	std::vector<v4> gout;       // output weight per partial
 	// and its share to the left and the right channel (KeyParams::panDb)
 	std::vector<v4> goutL, goutR;
-	float outL = 0, outR = 0;   // the last sample's bridge force, per channel
 	int S = 1, Q = 1, W = 1, P = 0;
 	int B = 0;                  // blocks of four partials
 	int active = 0;             // blocks still awake, from the bottom
@@ -79,9 +93,6 @@ public:
 	struct Long { float pr, pi, zr, zi, gin, gout; };
 	std::vector<Long> longs;
 	std::vector<v4> qw;         // transverse state to n q_n, per partial
-	// n q_n of the partials this sample, s[n - 1], and the same reversed
-	// (rv[i] = s[N - 1 - i]) so both products run forwards
-	std::vector<float> s, rv;
 	int PL = 0;                 // partials taking part in the products
 	// one-pole high-pass on the output (KeyParams::thumpHz)
 	float hpA = 0, hpXL = 0, hpYL = 0, hpXR = 0, hpYR = 0;
@@ -197,121 +208,156 @@ public:
 			l.gout = (float)(trim * k.longGain * S * sign * EA * j * M_PI / L / (m * w));
 			longs.push_back(l);
 		}
-		// room past the end so the product loops can run in whole vectors
-		s.assign(4 * B + 8, 0.f);
-		rv.assign(4 * B + 8, 0.f);
 	}
 
-	// The longitudinal modes, from the s[] the transverse loop just left
-	// (N of them awake). Each product is a dot product of two runs of s.
-	float processLong(int N) {
-		for (int i = 0; i < N; i++) rv[i] = s[N - 1 - i];
-		float out = 0;
-		const int J = (int)longs.size();
+	// The longitudinal modes over n samples, from the N partials awake whose
+	// n q_n the transverse loop has left in q; added to l and r. Four samples
+	// go in one vector. The products with m + n = j come in equal pairs, so
+	// half of them are taken, twice.
+	void processLong(const float* q, int N, int n, float* l, float* r) {
+		const int J = (int)longs.size(), V = (n + 3) / 4;
 		for (int j = 1; j <= J; j++) {
-			// sum of s_a s_b, a + b = j, both in 1..N: s[a-1] rv[N-b] = s[i] rv[i + N-j+1]
-			float f = 0;
-			{
-				int lo = std::max(0, j - 1 - N), hi = std::min(N, j - 1);  // i = a - 1 in [lo, hi)
-				const float* x = s.data() + lo;
-				const float* y = rv.data() + lo + N - j + 1;
-				f = dot(x, y, hi - lo);
+			v4 f[kBlock / 4];
+			int v = 0;
+			for (; v + 4 <= V; v += 4) products<4>(q + 4 * v, j, N, f + v);
+			for (; v < V; v++) products<1>(q + 4 * v, j, N, f + v);
+			float force[kBlock];
+			std::memcpy(force, f, V * sizeof(v4));
+			Long& m = longs[j - 1];
+			float zr = m.zr, zi = m.zi;
+			for (int i = 0; i < n; i++) {
+				const float o = m.gout * zi;
+				l[i] += o; r[i] += o;
+				const float t = m.pr * zr - m.pi * zi + m.gin * force[i];
+				zi = m.pr * zi + m.pi * zr;
+				zr = t;
 			}
-			// 2 sum of s_a s_{a+j}
-			if (N > j) f += 2 * dot(s.data(), s.data() + j, N - j);
-			Long& l = longs[j - 1];
-			out += l.gout * l.zi;
-			float zr = l.pr * l.zr - l.pi * l.zi + l.gin * f;
-			float zi = l.pr * l.zi + l.pi * l.zr;
-			l.zr = zr; l.zi = zi;
+			m.zr = zr; m.zi = zi;
 		}
-		return out;
 	}
 
-	static float dot(const float* x, const float* y, int n) {
-		if (n <= 0) return 0;
-		v4 acc = v4set(0);
-		int i = 0;
-		for (; i + 4 <= n; i += 4) {
-			v4 a, b;
-			std::memcpy(&a, x + i, sizeof a);
-			std::memcpy(&b, y + i, sizeof b);
-			acc += a * b;
-		}
-		float r = acc[0] + acc[1] + acc[2] + acc[3];
-		for (; i < n; i++) r += x[i] * y[i];
-		return r;
+	// sum_{a+b=j} s_a s_b + 2 sum_a s_a s_{a+j} over N partials, for 4 K samples
+	template <int K> static void products(const float* q, int j, int N, v4* f) {
+		v4 acc[K];
+		for (int k = 0; k < K; k++) acc[k] = v4set(0);
+		auto add = [&](int a, int b) {   // partials counted from 1
+			const v4m* x = (const v4m*)(q + (a - 1) * kBlock);
+			const v4m* y = (const v4m*)(q + (b - 1) * kBlock);
+			for (int k = 0; k < K; k++) acc[k] += x[k] * y[k];
+		};
+		for (int a = 1; a + j <= N; a++) add(a, a + j);
+		for (int a = std::max(1, j - N); 2 * a < j; a++) add(a, j - a);
+		for (int k = 0; k < K; k++) acc[k] += acc[k];
+		if (j % 2 == 0 && j / 2 <= N) add(j / 2, j / 2);
+		for (int k = 0; k < K; k++) f[k] = acc[k];
 	}
 
 	bool asleep() const { return active == 0; }
 
-	// One sample: hammer force in, bridge force out: the return value is the
-	// two channels' mean, outL and outR hold each.
-	float process(float force) {
-		if (force != 0) {
+	// n samples (at most kBlock): the hammer's force in, or null for strings
+	// left to ring; the bridge force out, per channel.
+	void process(const float* force, int n, float* outL, float* outR, Scratch& scratch) {
+		if (force) {
 			if (!struck) peak = 0;  // a new strike sets the level sleep is judged against
 			struck = true;
 			active = B;
 		} else
 			struck = false;
-		if (active == 0) { outL = outR = 0; return 0; }
-		const v4 fv = v4set(force);
-		v4 acc = v4set(0), accR = v4set(0);
-		const bool lng = !longs.empty();
-		const int nb = active;
-		if (Q == 1) {
-			for (int b = 0; b < nb; b++) {
-				v4 vr = lanes[0].zr[b], vi = lanes[0].zi[b];
-				for (int w = 1; w < S; w++) { vr += lanes[w].zr[b]; vi += lanes[w].zi[b]; }
-				const v4 kr = cvr[b] * vr - cvi[b] * vi;
-				const v4 ki = cvr[b] * vi + cvi[b] * vr;
-				for (int w = 0; w < S; w++) {
-					Lane& l = lanes[w];
-					const v4 zr = l.pr[b] * l.zr[b] - l.pi[b] * l.zi[b] - kr + l.gin[b] * fv;
-					const v4 zi = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - ki;
-					l.zr[b] = zr; l.zi[b] = zi;
-				}
-				acc += goutL[b] * vi;
-				accR += goutR[b] * vi;
-				if (lng) { const v4 t = qw[b] * vi; std::memcpy(&s[4 * b], &t, sizeof t); }
+		if (active == 0) {
+			std::fill(outL, outL + n, 0.f); std::fill(outR, outR + n, 0.f);
+			return;
+		}
+		v4 accL[kBlock], accR[kBlock];
+		for (int i = 0; i < n; i++) accL[i] = accR[i] = v4set(0);
+		// the partials that force the longitudinal modes come first
+		const int nl = longs.empty() ? 0 : std::min(active, (PL + 3) / 4);
+		if (nl) scratch.reserve(nl);
+		float* q = scratch.q.data();
+		if (force) strings<true>(force, n, nl, q, accL, accR);
+		else strings<false>(nullptr, n, nl, q, accL, accR);
+		for (int i = 0; i < n; i++) {
+			outL[i] = accL[i][0] + accL[i][1] + accL[i][2] + accL[i][3];
+			outR[i] = accR[i][0] + accR[i][1] + accR[i][2] + accR[i][3];
+		}
+		if (nl) processLong(q, std::min(PL, 4 * nl), n, outL, outR);
+		for (int i = 0; i < n; i++) peak = std::max(peak, std::max(std::fabs(outL[i]), std::fabs(outR[i])));
+		if (hpA > 0)
+			for (int i = 0; i < n; i++) {
+				const float l = outL[i], r = outR[i];
+				hpYL = hpA * (hpYL + l - hpXL); hpXL = l; outL[i] = hpYL;
+				hpYR = hpA * (hpYR + r - hpXR); hpXR = r; outR[i] = hpYR;
 			}
-		} else {
-			for (int b = 0; b < nb; b++) {
-				v4 vr = v4set(0), vi = vr, hr = vr, hi = vr;
-				for (int w = 0; w < S; w++) { vr += lanes[w].zr[b]; vi += lanes[w].zi[b]; }
-				for (int w = S; w < W; w++) { hr += lanes[w].zr[b]; hi += lanes[w].zi[b]; }
-				// pull on each polarization: c_vv V + c_vh H, and c_vh V + c_hh H
-				const v4 kvr = cvr[b] * vr - cvi[b] * vi + cxr[b] * hr - cxi[b] * hi;
-				const v4 kvi = cvr[b] * vi + cvi[b] * vr + cxr[b] * hi + cxi[b] * hr;
-				const v4 khr = cxr[b] * vr - cxi[b] * vi + chr[b] * hr - chi[b] * hi;
-				const v4 khi = cxr[b] * vi + cxi[b] * vr + chr[b] * hi + chi[b] * hr;
-				for (int w = 0; w < W; w++) {
-					Lane& l = lanes[w];
-					const v4 ar = w < S ? kvr : khr, ai = w < S ? kvi : khi;
-					const v4 zr = l.pr[b] * l.zr[b] - l.pi[b] * l.zi[b] - ar + l.gin[b] * fv;
-					const v4 zi = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - ai;
-					l.zr[b] = zr; l.zi[b] = zi;
+		if (sleepRel > 0 && !struck && (tick += n) >= 64) { tick = 0; trySleep(); }
+	}
+
+	template <bool F> void strings(const float* force, int n, int nl, float* q, v4* accL, v4* accR) {
+		for (int b = 0; b < active; b++) {
+			v4 v[kBlock], h[kBlock];   // vertical, horizontal
+			if (Q == 2) partials2<F>(b, force, n, v, h);
+			else if (S == 1) partials<1, F>(b, force, n, v);
+			else if (S == 2) partials<2, F>(b, force, n, v);
+			else partials<3, F>(b, force, n, v);
+			const v4 gl = goutL[b], gr = goutR[b];
+			for (int i = 0; i < n; i++) { accL[i] += gl * v[i]; accR[i] += gr * v[i]; }
+			if (Q == 2)
+				for (int i = 0; i < n; i++) { const v4 t = v4set(hOut) * h[i]; accL[i] += gl * t; accR[i] += gr * t; }
+			if (b < nl) {
+				// n q_n, one partial after another
+				float* d = q + 4 * b * kBlock;
+				const v4 w = qw[b];
+				for (int i = 0; i < n; i++) {
+					const v4 t = w * v[i];
+					for (int e = 0; e < 4; e++) d[e * kBlock + i] = t[e];
 				}
-				acc += goutL[b] * (vi + v4set(hOut) * hi);
-				accR += goutR[b] * (vi + v4set(hOut) * hi);
-				if (lng) { const v4 t = qw[b] * vi; std::memcpy(&s[4 * b], &t, sizeof t); }
 			}
 		}
-		float l = acc[0] + acc[1] + acc[2] + acc[3];
-		float r = accR[0] + accR[1] + accR[2] + accR[3];
-		if (lng) {
-			const float lo = processLong(std::min(PL, 4 * nb));
-			l += lo; r += lo;
+	}
+
+	// Four partials of a unison of N strings over n samples; v gets the sum
+	// of the strings' states that drives the bridge.
+	template <int N, bool F> void partials(int b, const float* force, int n, v4* v) {
+		v4 pr[N], pi[N], zr[N], zi[N], gin[N];
+		for (int w = 0; w < N; w++) {
+			const Lane& l = lanes[w];
+			pr[w] = l.pr[b]; pi[w] = l.pi[b]; zr[w] = l.zr[b]; zi[w] = l.zi[b]; gin[w] = l.gin[b];
 		}
-		const float mag = std::max(std::fabs(l), std::fabs(r));
-		if (mag > peak) peak = mag;
-		if (sleepRel > 0 && !struck && (++tick & 63) == 0) trySleep();
-		if (hpA > 0) {
-			hpYL = hpA * (hpYL + l - hpXL); hpXL = l; l = hpYL;
-			hpYR = hpA * (hpYR + r - hpXR); hpXR = r; r = hpYR;
+		const v4 cr = cvr[b], ci = cvi[b];
+		for (int i = 0; i < n; i++) {
+			v4 vr = zr[0], vi = zi[0];
+			for (int w = 1; w < N; w++) { vr += zr[w]; vi += zi[w]; }
+			const v4 kr = cr * vr - ci * vi;
+			const v4 ki = cr * vi + ci * vr;
+			for (int w = 0; w < N; w++) {
+				v4 t = pr[w] * zr[w] - pi[w] * zi[w] - kr;
+				if (F) t += gin[w] * v4set(force[i]);
+				zi[w] = pr[w] * zi[w] + pi[w] * zr[w] - ki;
+				zr[w] = t;
+			}
+			v[i] = vi;
 		}
-		outL = l; outR = r;
-		return 0.5f * (l + r);
+		for (int w = 0; w < N; w++) { lanes[w].zr[b] = zr[w]; lanes[w].zi[b] = zi[w]; }
+	}
+
+	// The same with the two polarizations: the pull on each is
+	// c_vv V + c_vh H, and c_vh V + c_hh H.
+	template <bool F> void partials2(int b, const float* force, int n, v4* v, v4* h) {
+		for (int i = 0; i < n; i++) {
+			v4 vr = v4set(0), vi = vr, hr = vr, hi = vr;
+			for (int w = 0; w < S; w++) { vr += lanes[w].zr[b]; vi += lanes[w].zi[b]; }
+			for (int w = S; w < W; w++) { hr += lanes[w].zr[b]; hi += lanes[w].zi[b]; }
+			const v4 kvr = cvr[b] * vr - cvi[b] * vi + cxr[b] * hr - cxi[b] * hi;
+			const v4 kvi = cvr[b] * vi + cvi[b] * vr + cxr[b] * hi + cxi[b] * hr;
+			const v4 khr = cxr[b] * vr - cxi[b] * vi + chr[b] * hr - chi[b] * hi;
+			const v4 khi = cxr[b] * vi + cxi[b] * vr + chr[b] * hi + chi[b] * hr;
+			for (int w = 0; w < W; w++) {
+				Lane& l = lanes[w];
+				v4 zr = l.pr[b] * l.zr[b] - l.pi[b] * l.zi[b] - (w < S ? kvr : khr);
+				if (F) zr += l.gin[b] * v4set(force[i]);
+				l.zi[b] = l.pr[b] * l.zi[b] + l.pi[b] * l.zr[b] - (w < S ? kvi : khi);
+				l.zr[b] = zr;
+			}
+			v[i] = vi; h[i] = hi;
+		}
 	}
 
 	// Put the top block to sleep when all it holds is below the threshold.
@@ -329,7 +375,6 @@ public:
 			}
 			if (top > thr * thr) break;
 			for (int w = 0; w < W; w++) lanes[w].zr[b] = lanes[w].zi[b] = v4set(0);
-			if (!s.empty()) std::memset(&s[4 * b], 0, 4 * sizeof(float));
 			active--;
 		}
 		if (active == 0) {
