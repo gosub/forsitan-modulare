@@ -168,19 +168,12 @@ The knobs:
 
 ### Surf
 
-The book has no surf patch. Surf is built from the patches a shore is made
-of: the foam's crackle is the patter of the rain patches (ch. 38), thinning
-as the foam ages; its popping bubbles are the bubble of ch. 35; the stones
-of a shingle beach are the rain's parabolic click ringing short stone
-modes; water draining from rocks is the running water of ch. 36 with drips.
-The shape of each wave is envelopes over noise, the way the book shapes its
-wind (ch. 41).
-
-A wave is a sequence: a low swell as the face rises, the crash through a
-lowpass that opens and closes with it while the breaking point runs along
-the beach, the fizz of foam thinning into separate pops, then the backwash.
-Under it all the sea itself, a low bed that rises and falls with the waves;
-sets of bigger waves come and go.
+Built from recordings of shores, read one wave at a time. A breaking wave is
+millions of bubbles, too many to hear one: a dense noise in the shape of a
+hill. A wave is a sequence: a low swell as the face rises, the crash, whose
+breaking point runs along the beach, the fizz of the foam, then the water
+going back. Under it all lies the far sea, which rises and falls with the
+waves; sets of bigger waves come and go.
 
 - **swell**: wave size: louder, longer and brighter.
 - **period**: 3 to 18 s between waves, about 7 s at the middle.
@@ -188,11 +181,15 @@ sets of bigger waves come and go.
 - **foam**: how long and dense the fizz is.
 - **undertow**: how long and loud the backwash is.
 
-Sand draws back as a falling hiss over a thin crackle; Pebbles as water
-draining back through the stones, a hiss that swells in rushes with the
-stones rolling inside it, each knock a short muffled ring; on Rocks the
-water drains away gurgling out of the gaps. Between waves there are
-seconds of only the sea: that is the sea, not a fault.
+- **Sand**: the water draws back as a falling hiss over a thin crackle.
+- **Pebbles**: a short, sharp crash, a breath, then a second sound as long
+  and nearly as loud: the stones dragged down the beach, a dense, low
+  clatter.
+- **Rocks**: the wave climbs the rock and falls back in spray. The water
+  runs off for a long time, with gurgles and drips, so it hardly ever stops.
+
+On Sand and Pebbles there can be seconds of only the far sea between waves.
+That is correct.
 
 ## Air and fire
 

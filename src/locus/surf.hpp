@@ -17,9 +17,14 @@
 //     one to three as the white water runs up the beach, and falls to a
 //     wash 10 dB down that lasts seconds more. The highs, the spray and the fizz,
 //     come a moment after the lows and outlast them.
-//   - the drag of a pebble beach is not single knocks but rushes: bursts of
-//     bright noise, 2 to 15 kHz, a tenth to a third of a second each, each
-//     the sum of thousands of small stones, over a finer rattle.
+//   - on pebbles (seven recordings, Freesound, CC0) the crash is short and
+//     sharp, and after a second of near silence comes a second hill, two to
+//     four seconds long and nearly as loud: the stones dragged down the
+//     beach. It is low, 500 Hz to 3 kHz, a dense clatter of knocks of very
+//     uneven size, not a rattle at a few kHz.
+//   - on rocks (seven more) the wave climbs and slaps, the spray falls back
+//     over a second or two, and the water never stops running off the rocks, some
+//     10 dB under the slap.
 //
 // So a wave, laid out in time:
 //   approach  a low swell rising as the face steepens
@@ -31,11 +36,10 @@
 //             moment behind the roar and longer
 //   backwash  the water drawn back, well under the roar, by beach:
 //             Sand     a falling hiss in gouts and a fine crackle
-//             Pebbles  the water draining through the stones, a hiss in
-//                      rushes, and in it the stones rolling: knocks that
-//                      ring briefly at a few kHz, muffled
-//             Rocks    water draining from the gaps, gurgles and drips;
-//                      the water thrown up falls back first
+//             Pebbles  the stones dragged down in the draining water: a
+//                      crowd of knocks, each at the pitch of its stone
+//             Rocks    a long run-off in gouts, with gurgles and drips; the
+//                      water thrown up falls back first
 // Under the waves a far bed of noise breathes with them: the rest of the
 // sea. Wave size drifts slowly, so sets of bigger waves come and go.
 #pragma once
@@ -64,6 +68,7 @@ struct Surf : Engine {
         return t[variant];
     }
     enum { SAND, PEBBLES, ROCKS };
+    enum { kStones = 5 };
 
     // clicks at a rate: impulses of uneven size, a crowd of small events,
     // shaped afterwards by the filters of whoever owns it
@@ -91,7 +96,8 @@ struct Surf : Engine {
         OnePole fh1, fh2, fl;   // the fizz: highpass twice, lowpass once
         Svf bw;                 // the backwash band
         OnePole rh1, rh2, rl;   // the rattle
-        Svf peb[3];             // pebbles: a stone's ring, under water
+        Svf peb[kStones];       // pebbles: stones of five sizes
+        Walk clat;              // the drag's unevenness, slower
         Walk gout;              // the roar's unevenness
         Walk bgout;             // the backwash's
         void reset() {
@@ -100,7 +106,7 @@ struct Surf : Engine {
             fh1.reset(); fh2.reset(); fl.reset();
             bw.reset(); rh1.reset(); rh2.reset(); rl.reset();
             for (Svf& f : peb) f.reset();
-            gout.x = 0.f; bgout.x = 0.f;
+            gout.x = 0.f; bgout.x = 0.f; clat.x = 0.f;
         }
     };
 
@@ -117,7 +123,6 @@ struct Surf : Engine {
         Side s[2];
         Mode thump;
         Parabola kick;
-        float rush = 0.f, rushK = 0.99f; // pebbles: the current rush
         float dripT = 0.f;
         // block envelopes, ramped: approach, roar, fizz, backwash
         float e0[4] = {0.f, 0.f, 0.f, 0.f}, e1[4] = {0.f, 0.f, 0.f, 0.f};
@@ -172,7 +177,7 @@ struct Surf : Engine {
         w.ap1.reset(); w.ap2.reset();
         w.s[0].reset(); w.s[1].reset();
         w.thump.reset(); w.kick = Parabola();
-        w.rush = 0.f; w.dripT = 0.f;
+        w.dripT = 0.f;
         for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k] = 0.f; }
         w.acc = w.accL = w.accR = 0.f;
         w.spot.reset(); w.bed.reset();
@@ -202,8 +207,24 @@ struct Surf : Engine {
         w->tauR = (0.3f + 0.4f * Ac) * (variant == SAND ? 1.2f : 1.f) * rng.range(0.85f, 1.15f);
         w->hold = (0.4f + 1.4f * Ac) * rng.range(0.7f, 1.3f);
         w->tail = (2.f + 5.f * foam) * (0.6f + 0.6f * Ac);
-        w->bwStart = w->tb + w->ta + w->hold + w->tauR * (variant == PEBBLES ? rng.range(0.2f, 0.6f) : rng.range(1.2f, 2.f));
+        w->bwStart = w->tb + w->ta + w->hold + w->tauR * rng.range(1.2f, 2.f);
         w->bwLen = (1.5f + 4.f * under) * (0.6f + 0.6f * Ac) * rng.range(0.8f, 1.2f);
+        if (variant == PEBBLES) {
+            // short and sharp, then the drag after a breath
+            w->ta = expmap(w->plunge, 0.9f, 0.35f) * (0.8f + 0.4f * Ac) * rng.range(0.85f, 1.15f);
+            w->hold = (0.4f + 0.7f * Ac) * rng.range(0.7f, 1.3f);
+            w->tauR = 0.3f;
+            w->bwStart = w->tb + w->ta + w->hold + rng.range(0.4f, 1.f);
+            w->bwLen = (2.8f + 4.f * under) * (0.7f + 0.5f * Ac) * rng.range(0.8f, 1.2f);
+        } else if (variant == ROCKS) {
+            // up the face of the rock and down; the run-off starts at once
+            // and lasts
+            w->ta = expmap(w->plunge, 1.4f, 0.35f) * rng.range(0.85f, 1.15f);
+            w->hold = (0.25f + 0.6f * Ac) * rng.range(0.7f, 1.3f);
+            w->tauR = 0.7f * rng.range(0.85f, 1.15f);
+            w->bwStart = w->tb + w->ta;
+            w->bwLen = (5.f + 8.f * under) * rng.range(0.8f, 1.2f);
+        }
         w->end = std::max(w->tb + w->ta + w->hold + 4.f * w->tail, w->bwStart + w->bwLen) + 0.3f;
         float c = rng.range(-0.55f, 0.55f);
         float dir = rng.chance(0.5f) ? 1.f : -1.f;
@@ -224,20 +245,19 @@ struct Surf : Engine {
             s.hiss.set(sr, 2800.f * sp, 0.4f);
             s.fh1.setFreq(sr, 1800.f); s.fh2.setFreq(sr, 1800.f); s.fl.setFreq(sr, 4500.f);
             s.rh1.setFreq(sr, 2200.f); s.rh2.setFreq(sr, 2200.f); s.rl.setFreq(sr, variant == SAND ? 5000.f : 13000.f);
-            s.bw.set(sr, (variant == PEBBLES ? 1700.f : 2500.f) * sp, 0.6f);
+            s.bw.set(sr, (variant == PEBBLES ? 1100.f : variant == ROCKS ? 1200.f : 2500.f) * sp, variant == ROCKS ? 0.4f : 0.6f);
+            if (variant != SAND) s.fl.setFreq(sr, 9000.f); // the spray, sharper than on sand
             if (variant == PEBBLES) {
-                // the stones of this stretch of beach: a knock rings at a
-                // few kHz and dies within milliseconds
-                float f0 = rng.range(2000.f, 3200.f) * sp;
-                static const float ratio[3] = {1.f, 1.63f, 2.55f};
-                for (int m = 0; m < 3; m++) s.peb[m].set(sr, f0 * ratio[m], 5.f);
-                s.rl.setFreq(sr, 7000.f);
+                // the stones of this stretch of beach, fist to thumb: under
+                // the water they knock low and die within milliseconds
+                float f0 = rng.range(420.f, 600.f) * sp;
+                for (int m = 0; m < kStones; m++) s.peb[m].set(sr, f0 * std::pow(1.5f, (float)m) * rng.range(0.92f, 1.08f), 2.5f);
             }
-            s.gout.tau = 0.06f; s.bgout.tau = 0.04f;
+            s.gout.tau = 0.06f; s.bgout.tau = variant == ROCKS ? 0.15f : 0.04f;
+            s.clat.tau = 0.2f;
         }
         float tf = variant == ROCKS ? rng.range(42.f, 65.f) : rng.range(60.f, 90.f);
         w->thump.set(sr, tf, variant == ROCKS ? 0.45f : 0.3f, 1.f);
-        w->rushK = std::exp(-1.f / (0.06f * sr));
         float fac = 1.f + 0.3f * (1.f - Ac);
         w->spot.update(*ctx.space, w->az0, fac, true);
         w->bed.update(*ctx.space, fac, 0.8f);
@@ -293,7 +313,13 @@ struct Surf : Engine {
             float eB = 0.f, tw = t - w.bwStart;
             if (tw > 0.f && tw < w.bwLen) {
                 float x = tw / w.bwLen;
-                eB = std::min(1.f, tw / 0.5f) * (1.f - x) * (1.f - x);
+                if (variant == PEBBLES) {
+                    // a hill of its own: the stones gather and settle
+                    eB = x < 0.35f ? x / 0.35f : (1.f - x) / 0.65f;
+                    eB = eB * eB * (3.f - 2.f * eB);
+                } else if (variant == ROCKS) {
+                    eB = std::min(1.f, tw / 0.5f) * (1.f - x) * std::exp(-0.6f * x);
+                } else eB = std::min(1.f, tw / 0.5f) * (1.f - x) * (1.f - x);
             }
             float e[4] = {eA * 0.25f, eR, eF, eB};
             for (int k = 0; k < 4; k++) { w.e0[k] = w.e1[k]; w.e1[k] = e[k] * level; }
@@ -313,7 +339,7 @@ struct Surf : Engine {
             sum += eR * level + 0.4f * eB * level;
         }
         seaLevel0 = seaLevel;
-        seaLevel = (0.05f + 0.14f * swell) * (0.7f + 0.5f * std::min(1.f, sum));
+        seaLevel = (0.05f + 0.14f * swell) * (variant == ROCKS ? 1.6f : 1.f) * (0.7f + 0.5f * std::min(1.f, sum));
         seaBed.update(sp, 2.f, 1.f);
     }
 
@@ -367,15 +393,6 @@ struct Surf : Engine {
                     w.kick.fire(sr, 0.02f, 0.3f * std::min(1.f, w.A));
                 }
                 mono += w.thump.step(w.kick.step()) * 0.5f;
-                // pebbles: a new rush now and then, densest mid-drag
-                if (variant == PEBBLES && e[3] > 1e-5f) {
-                    float per = (6.f + 14.f * under) * e[3] / std::max(0.2f, std::min(1.f, w.A));
-                    if (rng.uni() < per * dt) {
-                        w.rush = std::max(w.rush, std::exp(0.4f * rng.gauss()));
-                        w.rushK = std::exp(-1.f / (rng.range(0.03f, 0.1f) * sr));
-                    }
-                }
-                w.rush *= w.rushK;
                 float out[2] = {0.f, 0.f};
                 for (int k = 0; k < 2; k++) {
                     Side& s = w.s[k];
@@ -389,29 +406,31 @@ struct Surf : Engine {
                     }
                     if (e[2] > 1e-5f) {
                         float d = dust(rng, 9000.f * e[2], dt);
-                        y += s.fl.lp(s.fh2.hp(s.fh1.hp(d))) * 0.6f * e[2] * (0.5f + foam);
+                        y += s.fl.lp(s.fh2.hp(s.fh1.hp(d))) * (variant == SAND ? 0.6f : 1.3f) * e[2] * (0.5f + foam);
                     }
                     if (e[3] > 1e-5f) {
                         float u = e[3] * (0.4f + 1.2f * under);
                         s.bgout.step(rng, dt);
-                        float g = std::exp(0.45f * s.bgout.x);
+                        float g = std::exp((variant == ROCKS ? 0.35f : 0.45f) * s.bgout.x);
                         if (variant == SAND) {
                             y += s.bw.bp(rng.bi()) * u * 0.5f * g;
                             float d = dust(rng, 2500.f * e[3], dt);
                             y += s.rl.lp(s.rh2.hp(s.rh1.hp(d))) * u * 0.08f;
                         } else if (variant == PEBBLES) {
-                            // the water first: a sheet draining back through
-                            // the stones, a hiss that swells with each rush
-                            y += s.bw.bp(rng.bi()) * u * (0.25f + 0.5f * w.rush) * g;
-                            // and in it the stones rolling: a fine crowd always,
-                            // the rushes thousands at once; each knock rings
-                            // briefly, muffled by the water around it
-                            float d = 0.f;
-                            if (rng.uni() < (4000.f * e[3] + 40000.f * w.rush) * dt) d = rng.bi() * std::exp(0.45f * rng.gauss());
-                            float st = s.peb[0].bpNorm(d) + 0.6f * s.peb[1].bpNorm(d) + 0.35f * s.peb[2].bpNorm(d);
-                            y += s.rl.lp(st) * u * (0.25f + 1.2f * w.rush) * 1.6f;
+                            // the water they roll in
+                            y += s.bw.bp(rng.bi()) * u * 0.35f * g;
+                            // the stones: a crowd of small knocks and now and
+                            // then a bigger one, each on a stone of its size
+                            s.clat.step(rng, dt);
+                            float c = e[3] * std::exp(0.25f * s.clat.x), in[kStones] = {0.f, 0.f, 0.f, 0.f, 0.f};
+                            if (rng.uni() < 2500.f * c * dt) in[rng.below(kStones)] += rng.bi() * std::exp(0.7f * rng.gauss());
+                            if (rng.uni() < 90.f * c * dt) in[rng.below(kStones)] += 4.f * rng.bi() * std::exp(0.5f * rng.gauss());
+                            float st = 0.f;
+                            static const float sg[kStones] = {1.3f, 1.2f, 1.f, 0.7f, 0.4f};
+                            for (int m = 0; m < kStones; m++) st += sg[m] * s.peb[m].bp(in[m]);
+                            y += st * u * 3.f;
                         } else {
-                            y += s.bw.bp(rng.bi()) * u * 0.1f * g;
+                            y += s.bw.bp(rng.bi()) * u * 1.1f * g;
                         }
                     }
                     out[k] = y * pan[k];
