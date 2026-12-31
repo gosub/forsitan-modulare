@@ -146,7 +146,8 @@ bubble, whose pitch climbs as it rises. Field recordings set the numbers.
 - **Stream**: a brook. Bubbles come in gushes from several places, some
   with a small splash, over the rush of the water further off.
 - **Pour**: water into a vessel. The jet and its bubbles sound through the
-  air left above the water, so the tone climbs as it fills. The jet breaks
+  air left above the water, so the tone climbs as it fills. It starts as a
+  thin trickle and gathers its bubbles over a second. The jet breaks
   in a steady, uneven spray. Then a few drips, a pause, and the next vessel
   somewhere else.
 - **Boiling**: a pan from a simmer to a rolling boil. Tiny bubbles tick and

@@ -19,8 +19,11 @@
 // Pour: a jet into a vessel. The jet's noise and the bubbles it drags under
 //   pass through the air column left above the water, a pipe closed at the
 //   water (resonances at f, 3f, 5f, f = c / 4 L), which shortens as the
-//   vessel fills, so the tone climbs. A few drips after the jet stops, a
-//   pause, the next vessel somewhere else. FLOW is how fast it pours.
+//   vessel fills, so the tone climbs; the glass itself rings lower as the
+//   water weighs on it. As in recordings, a pour starts as a thin trickle
+//   and gathers its bubbles over a second, comes in spurts, and thins out
+//   at the end. A few drips, a pause, the next vessel somewhere else. FLOW
+//   is how fast it pours.
 // Boiling: a pot from simmer to a rolling boil (FLOW is the heat). Tiny
 //   bubbles collapsing at the bottom tick and hiss, strongest when the pot
 //   starts to sing; big bubbles climb fast (a large xi) and burst at the
@@ -63,7 +66,7 @@ struct Water : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {0.85f, 1.05f, 2.5f, 2.5f};
+        static const float t[4] = {0.85f, 0.85f, 2.5f, 2.5f};
         return t[variant];
     }
     enum { STREAM, POUR, BOILING, DRIP };
@@ -80,11 +83,11 @@ struct Water : Engine {
     enum { GAP, POURING, TAIL };
     int stage = GAP;
     float stageT = 0.f, stageLen = 0.f;
-    float vessel = 0.15f, level = 0.f, jetEnv = 0.f, jetTarget = 0.f;
-    Walk flutter;
-    Svf jetTone, cav[3];
-    Walk sprayWalk;                 // the jet's spray, uneven from moment to moment
-    Svf sprayBand;
+    float vessel = 0.15f, level = 0.f, jetEnv = 0.f, sprayEnv = 0.f;
+    float attack = 1.f, release = 0.5f, wallHz = 900.f;
+    Walk flutter, spurt;            // the jet's unevenness, quick and slow
+    Svf jetTone, cav[3], wall;
+    Svf sprayBand;                  // the jet's spray
     OnePole sprayLp;
     Svf clickBand;                  // the last drips' splashes: a band at 3 kHz
     OnePole clickLp;
@@ -112,9 +115,8 @@ struct Water : Engine {
         bubs.clear();
         clickBand.reset(); clickBand.set(sr, 3000.f, 1.2f);
         clickLp.reset(); clickLp.setFreq(sr, 6000.f);
-        sprayWalk.x = 0.f; sprayWalk.tau = 0.004f;
-        sprayBand.reset(); sprayBand.set(sr, 3200.f, 0.6f);
-        sprayLp.reset(); sprayLp.setFreq(sr, 7000.f);
+        sprayBand.reset(); sprayBand.set(sr, 2600.f, 0.6f);
+        sprayLp.reset(); sprayLp.setFreq(sr, 6000.f);
         for (int i = 0; i < kSrc; i++) {
             Source& s = src[i];
             s.spot.reset();
@@ -137,8 +139,9 @@ struct Water : Engine {
         bedL.reset(); bedR.reset(); hissL.reset(); hissR.reset();
         bedWalk.x = 0.f; bedWalk.tau = 2.f;
         stage = GAP; stageT = 0.f; stageLen = 0.3f;
-        level = 0.f; jetEnv = 0.f; jetTarget = 0.f;
-        flutter.x = 0.f; flutter.tau = 0.02f;
+        level = 0.f; jetEnv = 0.f; sprayEnv = 0.f; wall.reset();
+        flutter.x = 0.f; flutter.tau = 0.008f;
+        spurt.x = 0.f; spurt.tau = 0.06f;
         jetTone.reset();
         for (int k = 0; k < 3; k++) cav[k].reset();
         tailLeft = 0; tailT = 0.f;
@@ -226,71 +229,85 @@ struct Water : Engine {
         stage = POURING; stageT = 0.f;
         stageLen = expmap(1.f - flow, 3.f, 14.f) * rng.range(0.8f, 1.2f);
         // the vessel: the height of its air column, a glass to a jug
-        vessel = 0.22f * sizeK * rng.range(0.85f, 1.15f);
+        vessel = 0.10f * sizeK * rng.range(0.85f, 1.15f);
+        wallHz = 900.f / std::sqrt(sizeK) * rng.range(0.85f, 1.15f);
         level = 0.f;
-        jetTarget = 1.f;
+        attack = std::min(0.35f * stageLen, rng.range(0.8f, 1.3f));
+        release = rng.range(0.4f, 0.7f);
         Source& s = src[0];
         s.spot.reset();
         s.spot.update(*ctx.space, rng.bi() * 0.6f * width, rng.range(0.6f, 1.f), true);
-        // the jet hitting the empty bottom
-        s.thud.fire(sr, 25.f, 0.5f, 600.f, false);
     }
+
+    static float ease(float x) { x = clampf(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
 
     void processPour(Context& ctx, Bus& bus) {
         Rng& rng = *ctx.rng;
         float dt = kBlock * isr;
         stageT += dt;
+        float jet = 0.f;            // how much water is falling, 0 to 1
         if (stage == GAP && stageT >= stageLen) { startPour(ctx); bus.event[0] = 1; }
-        else if (stage == POURING) {
-            level = std::min(0.85f, 0.85f * stageT / stageLen);
+        if (stage == POURING) {
+            jet = ease(stageT / attack);
+            level = std::min(0.75f, 0.75f * stageT / stageLen);
             if (stageT >= stageLen) {
-                stage = TAIL; stageT = 0.f; jetTarget = 0.f;
-                tailLeft = 2 + rng.below(3); tailT = rng.range(0.15f, 0.3f);
+                stage = TAIL; stageT = 0.f;
+                tailLeft = 2 + rng.below(3); tailT = release + rng.range(0.1f, 0.3f);
             }
         } else if (stage == TAIL) {
+            jet = 1.f - ease(stageT / release);
             tailT -= dt;
             if (tailLeft > 0 && tailT <= 0.f) {
                 // a drip off the lip of whatever poured
                 float r = rng.range(1.5f, 3.f);
-                spawn(ctx, r, 0.5f * riseK, 0.35f, 0, (int)(rng.range(0.001f, 0.003f) * sr));
-                src[0].click.fire(sr, rng.range(0.5f, 1.2f), 0.25f * (0.3f + splash), 2000.f, true);
+                spawn(ctx, r, 0.5f * riseK, 0.2f, 0, (int)(rng.range(0.001f, 0.003f) * sr));
+                src[0].click.fire(sr, rng.range(0.5f, 1.2f), 0.12f * (0.3f + splash), 2000.f, true);
                 tailLeft--;
                 tailT = rng.range(0.25f, 0.8f) * (3 - tailLeft);
             }
             if (tailLeft == 0 && tailT <= -1.f) { stage = GAP; stageT = 0.f; stageLen = rng.range(1.5f, 4.f); }
         }
         // the cavity: a pipe closed at the water, open at the rim
-        float air = vessel * (1.f - level) + 0.045f;
+        float air = vessel * (1.f - level) + 0.03f;
         float f1 = 343.f / (4.f * air);
         static const float q[3] = {5.f, 7.f, 9.f}, gk[3] = {1.f, 0.45f, 0.2f};
         for (int k = 0; k < 3; k++) cav[k].set(sr, f1 * (2 * k + 1), q[k]);
-        jetTone.set(sr, 1200.f, 0.6f);
-        float rate = jetTarget > 0.5f ? expmap(flow, 120.f, 700.f) : 0.f;
-        float xi = 0.15f * riseK;
-        float jetLvl = 0.08f * (0.25f + 1.5f * splash);
+        // the wall, heavier with the water in it
+        float full = level / 0.75f;
+        wall.set(sr, wallHz * (1.f - 0.55f * ease(full * 1.2f)), 6.f);
+        float wallG = 0.8f * ease(full * 3.f);
+        jetTone.set(sr, 1800.f, 0.6f);
         flutter.step(rng, dt);
-        sprayWalk.step(rng, dt);
-        // the jet breaking on the surface: a steady, uneven spray. Single
-        // clicks with silence between them read as crackles
-        float sprayLvl = 0.15f * splash * std::exp(0.45f * clampf(sprayWalk.x, -2.5f, 2.5f));
+        spurt.step(rng, dt);
+        float uneven = std::exp(0.35f * clampf(flutter.x, -2.5f, 2.5f) + 0.35f * clampf(spurt.x, -2.5f, 2.5f));
+        // a trickle has few bubbles, small ones
+        float rate = jet > 0.f ? expmap(flow, 150.f, 900.f) * (0.05f + 0.95f * jet) * uneven : 0.f;
+        float big = 2.f + 5.f * jet;
+        float xi = 0.05f * riseK;
+        float jetLvl = 0.32f * (0.25f + 1.5f * splash);
+        float sprayLvl = 0.08f * splash;
+        float jetTo = std::sqrt(jet), sprayTo = std::pow(jet, 0.6f), slew = std::min(1.f, 200.f * isr);
         Source& s = src[0];
         for (int n = 0; n < kBlock; n++) {
-            jetEnv += (jetTarget - jetEnv) * (jetTarget > jetEnv ? 0.0015f : 0.0004f) * 48000.f * isr;
+            jetEnv += (jetTo - jetEnv) * slew;
+            sprayEnv += (sprayTo * uneven - sprayEnv) * slew;
             if (rate > 0.f) {
                 s.timer -= isr;
                 while (s.timer <= 0.f) {
                     s.timer += rng.expo(1.f / rate);
-                    float r = bubbleRadius(rng, 1.f, 12.f, 1.5f);
-                    spawn(ctx, r, xi * std::exp(0.4f * rng.gauss()), 0.06f * std::sqrt(r) * jetEnv * std::exp(0.4f * rng.gauss()), 0);
+                    float r = bubbleRadius(rng, 0.8f, big, 1.5f);
+                    spawn(ctx, r, xi * std::exp(0.4f * rng.gauss()), 0.065f * std::sqrt(r) * jetEnv * std::exp(0.4f * rng.gauss()), 0);
                 }
-            }
+            } else s.timer = 0.f;
             gather();
-            float jet = jetTone.lp(rng.bi()) * jetEnv * jetLvl * clampf(1.f + 0.5f * flutter.x, 0.2f, 2.f);
-            float x = s.acc + jet + s.thud.step(rng);
+            float x = s.acc + jetTone.lp(rng.bi()) * sprayEnv * jetLvl;
             s.acc = 0.f;
-            float y = 0.3f * x;
+            float y = 0.3f * x + wallG * wall.bpNorm(x);
             for (int k = 0; k < 3; k++) y += gk[k] * cav[k].bpNorm(x);
-            float spray = sprayLp.lp(sprayBand.bpNorm(rng.bi())) * jetEnv * sprayLvl;
+            // the jet breaking on the surface: one steady spray, uneven with
+            // the jet. Single clicks with silence between them read as
+            // crackles
+            float spray = sprayLp.lp(sprayBand.bpNorm(rng.bi())) * sprayEnv * sprayLvl;
             // the drips after the jet: a band of splash around 3 kHz,
             // nothing sharp above it
             float cl = clickLp.lp(clickBand.bpNorm(s.click.step(rng)));
