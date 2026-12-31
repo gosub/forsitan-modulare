@@ -139,32 +139,29 @@ quieter ring of drops further off, and a wash of everything beyond.
 
 ### Water
 
-Farnell's running water (ch. 36), pouring (ch. 37) and bubbles (ch. 35).
+Built on van den Doel's model of a bubble ("Physically based models for
+liquid sounds", 2005): a short tone, higher and briefer the smaller the
+bubble, whose pitch climbs as it rises. Field recordings set the numbers.
 
-- **Stream**: several running-water sources across the field, as the book
-  suggests instancing three or four of them. Each is a sine that jumps to a
-  random pitch at a steady rate and sounds only on the way up, a cavity
-  closing behind a stone; together they are a brook.
-- **Pour**: the book's pouring gesture, glass after glass. Two
-  running-water sources and a stream of bubbles sound through the air
-  column of the glass, four resonant bands whose pitch rises as it fills;
-  when the glass is full the flow eases off. The pause between glasses and
-  a new place for each are added.
-- **Boiling**: the book's bubble factory, many bubbles at once, wrapped so
-  that they come in bursts (the chapter's own exercise). Each bubble is a
-  short rising chirp, the smaller ones higher.
+- **Stream**: a brook. Bubbles come in gushes from several places, some
+  with a small splash, over the rush of the water further off.
+- **Pour**: water into a vessel. The jet and its bubbles sound through the
+  air left above the water, so the tone climbs as it fills. The jet breaks
+  in a steady, uneven spray. Then a few drips, a pause, and the next vessel
+  somewhere else.
+- **Boiling**: a pan from a simmer to a rolling boil. Tiny bubbles tick and
+  hiss, big ones burst in groups.
+- **Drip**: drops from a few fixed points, each at its own pace. Most drops
+  end in a "plink".
 
-The knobs mean a little different things per variant:
+The knobs:
 
-- **flow**: Stream, how fast the pitches jump and how many sources run;
-  Pour, how long a glass takes, 9 s at the middle; Boiling, how many
-  bubbles.
-- **turbul**: Stream and Pour, how far the pitch jumps; Boiling, how much
-  the bubbles bunch into bursts with quiet between.
-- **depth**: Stream and Pour, lower as it turns up, deeper water; Boiling,
-  the size of the bubbles.
-- **soft**: Stream and Pour, how smoothly each jump slides: low is hard and
-  drippy, high is smooth. Boiling, how much the bubble sizes vary.
+- **flow**: Stream, how much water; Pour, how fast it pours, so how long a
+  vessel takes; Boiling, the heat; Drip, how many points drip and how fast.
+- **size**: the size of the bubbles, bigger is deeper. In Pour, the size of
+  the vessel.
+- **rise**: how much the pitch of each bubble climbs.
+- **splash**: the splashes, the spray and the rush against the bubbles.
 - **width**: how far apart the sources are placed.
 
 ### Surf
