@@ -83,7 +83,10 @@ struct Water : Engine {
     float vessel = 0.15f, level = 0.f, jetEnv = 0.f, jetTarget = 0.f;
     Walk flutter;
     Svf jetTone, cav[3];
-    Svf clickBand;                  // the jet's splashes: a band at 3 kHz
+    Walk sprayWalk;                 // the jet's spray, uneven from moment to moment
+    Svf sprayBand;
+    OnePole sprayLp;
+    Svf clickBand;                  // the last drips' splashes: a band at 3 kHz
     OnePole clickLp;
     int tailLeft = 0;
     float tailT = 0.f;
@@ -109,6 +112,9 @@ struct Water : Engine {
         bubs.clear();
         clickBand.reset(); clickBand.set(sr, 3000.f, 1.2f);
         clickLp.reset(); clickLp.setFreq(sr, 6000.f);
+        sprayWalk.x = 0.f; sprayWalk.tau = 0.004f;
+        sprayBand.reset(); sprayBand.set(sr, 3200.f, 0.6f);
+        sprayLp.reset(); sprayLp.setFreq(sr, 7000.f);
         for (int i = 0; i < kSrc; i++) {
             Source& s = src[i];
             s.spot.reset();
@@ -263,6 +269,10 @@ struct Water : Engine {
         float xi = 0.15f * riseK;
         float jetLvl = 0.08f * (0.25f + 1.5f * splash);
         flutter.step(rng, dt);
+        sprayWalk.step(rng, dt);
+        // the jet breaking on the surface: a steady, uneven spray. Single
+        // clicks with silence between them read as crackles
+        float sprayLvl = 0.15f * splash * std::exp(0.45f * clampf(sprayWalk.x, -2.5f, 2.5f));
         Source& s = src[0];
         for (int n = 0; n < kBlock; n++) {
             jetEnv += (jetTarget - jetEnv) * (jetTarget > jetEnv ? 0.0015f : 0.0004f) * 48000.f * isr;
@@ -272,8 +282,6 @@ struct Water : Engine {
                     s.timer += rng.expo(1.f / rate);
                     float r = bubbleRadius(rng, 1.f, 12.f, 1.5f);
                     spawn(ctx, r, xi * std::exp(0.4f * rng.gauss()), 0.06f * std::sqrt(r) * jetEnv * std::exp(0.4f * rng.gauss()), 0);
-                    // the jet breaking on the surface
-                    if (rng.chance(0.25f * splash)) s.click.fire(sr, rng.range(0.2f, 0.8f), 0.3f * jetEnv * std::exp(0.5f * rng.gauss()), 3500.f, true);
                 }
             }
             gather();
@@ -282,10 +290,11 @@ struct Water : Engine {
             s.acc = 0.f;
             float y = 0.3f * x;
             for (int k = 0; k < 3; k++) y += gk[k] * cav[k].bpNorm(x);
-            // the jet breaking on the surface and the drips after it: a
-            // band of splash around 3 kHz, nothing sharp above it
+            float spray = sprayLp.lp(sprayBand.bpNorm(rng.bi())) * jetEnv * sprayLvl;
+            // the drips after the jet: a band of splash around 3 kHz,
+            // nothing sharp above it
             float cl = clickLp.lp(clickBand.bpNorm(s.click.step(rng)));
-            s.spot.put(y + 1.5f * cl, bus, n);
+            s.spot.put(y + spray + 1.5f * cl, bus, n);
         }
     }
 
