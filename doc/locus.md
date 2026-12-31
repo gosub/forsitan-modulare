@@ -150,8 +150,9 @@ bubble, whose pitch climbs as it rises. Field recordings set the numbers.
   thin trickle and gathers its bubbles over a second. The jet breaks
   in a steady, uneven spray. Then a few drips, a pause, and the next vessel
   somewhere else.
-- **Boiling**: a pan from a simmer to a rolling boil. Tiny bubbles tick and
-  hiss, big ones burst in groups.
+- **Boiling**: a pan from a simmer to a rolling boil. Small bubbles
+  simmer in the pan, which rings a little with them, and big ones burst in
+  groups.
 - **Drip**: drops from a few fixed points, each at its own pace. Most drops
   end in a "plink".
 

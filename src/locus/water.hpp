@@ -25,9 +25,12 @@
 //   at the end. A few drips, a pause, the next vessel somewhere else. FLOW
 //   is how fast it pours.
 // Boiling: a pot from simmer to a rolling boil (FLOW is the heat). Tiny
-//   bubbles collapsing at the bottom tick and hiss, strongest when the pot
-//   starts to sing; big bubbles climb fast (a large xi) and burst at the
-//   surface in clusters, over a low rumble that grows with the boil.
+//   bubbles collapsing at the bottom tick, strongest when the pot starts to
+//   sing; a dense simmer of small bubbles and the big ones, which climb fast
+//   (a large xi) and burst at the surface in clusters, ring the pan, over a
+//   low rumble that grows with the boil. The ground of a boiling pan is
+//   those small bubbles between 300 Hz and 1 kHz; a smooth noise in their
+//   place sounds like wind.
 // Drip: drops from a few fixed points, each at its own steady rate with a
 //   little jitter. A drop is the impact, a click and a thud, and most of
 //   the time the plink: the bubble it traps, sharply rising.
@@ -78,6 +81,8 @@ struct Water : Engine {
     Pink pinkL, pinkR;
     Svf bedL, bedR, hissL, hissR;
     Walk bedWalk;
+    Svf pan[3];                     // boiling: the pan's own tones
+    float simmerT = 0.f;
 
     // pour
     enum { GAP, POURING, TAIL };
@@ -138,6 +143,8 @@ struct Water : Engine {
         pinkL = Pink(); pinkR = Pink();
         bedL.reset(); bedR.reset(); hissL.reset(); hissR.reset();
         bedWalk.x = 0.f; bedWalk.tau = 2.f;
+        for (int k = 0; k < 3; k++) pan[k].reset();
+        simmerT = 0.f;
         stage = GAP; stageT = 0.f; stageLen = 0.3f;
         level = 0.f; jetEnv = 0.f; sprayEnv = 0.f; wall.reset();
         flutter.x = 0.f; flutter.tau = 0.008f;
@@ -325,7 +332,12 @@ struct Water : Engine {
         float xiBig = 0.25f * riseK;
         float rumble = 0.12f * h * h * std::exp(0.5f * bedWalk.x);
         // the pot singing before the boil, gone once it rolls
-        float hiss = 0.25f * h * (1.f - h) * (1.f - h) * std::exp(0.3f * bedWalk.x);
+        float hiss = 0.03f * h * (1.f - h) * (1.f - h) * std::exp(0.3f * bedWalk.x);
+        // the simmer: small bubbles, too many to count, rising and falling
+        // together a little
+        float simmer = expmap(h, 40.f, 1000.f) * std::exp(0.25f * bedWalk.x);
+        static const float panHz[3] = {390.f, 680.f, 1040.f}, panG[3] = {1.f, 0.8f, 0.5f};
+        for (int k = 0; k < 3; k++) pan[k].set(sr, panHz[k] / std::sqrt(sizeK), 5.f);
         hissL.set(sr, 3500.f, 0.7f);
         hissR.set(sr, 3500.f, 0.7f);
         float rates[kSrc];
@@ -350,10 +362,20 @@ struct Water : Engine {
                     if (r > 4.f * sizeK) bus.event[n] = 1;
                 }
             }
+            simmerT -= isr;
+            while (simmerT <= 0.f) {
+                simmerT += rng.expo(1.f / simmer);
+                float r = bubbleRadius(rng, 2.f, 9.f, 1.3f) * sizeK;
+                spawn(ctx, r, 0.1f * riseK * std::exp(0.3f * rng.gauss()), 0.014f * std::sqrt(r) * std::exp(0.5f * rng.gauss()), rng.below(nSrc), 0, 3.f);
+            }
             gather();
+            float all = 0.f, ring = 0.f;
+            for (int i = 0; i < nSrc; i++) all += src[i].acc;
+            for (int k = 0; k < 3; k++) ring += panG[k] * pan[k].bpNorm(all);
+            ring *= 1.f / nSrc;
             for (int i = 0; i < nSrc; i++) {
                 Source& s = src[i];
-                s.spot.put(s.acc + s.click.step(rng) + s.thud.step(rng), bus, n);
+                s.spot.put(0.8f * s.acc + ring + s.click.step(rng) + s.thud.step(rng), bus, n);
                 s.acc = 0.f;
             }
             float wl = pinkL.step(rng.bi()), wr = pinkR.step(rng.bi());
