@@ -105,39 +105,37 @@ patch as Farnell saved it with that knob at its default.
 
 ### Rain
 
-Farnell's rain patches (ch. 38). Rain is the same drop many times; the
-variety is in what it hits, so each surface is one of the book's drop
-generators striking something:
+Drops of real sizes, falling at their real speeds, onto a surface that
+answers in its own way. The first version was Farnell's (ch. 38); this one
+is built from the physics of rain and measured against field recordings.
+Heavier rain has more drops and bigger ones.
 
-- **Asphalt**: rain on a hard surface. Streams of short clicks at random
-  moments, each a little parabolic pulse whose width sets its pitch, through
-  a highpass.
-- **Leaves**: rain on a leaf. A drop generator per bough, each in its own
-  place, ticking through a highpass.
+- **Leaves**: each drop hits a leaf of its own, short and high. Water
+  gathers above and falls again as fewer, bigger, duller drops.
 - **Glass**: rain on a window, from inside. Each near drop knocks on the
   pane, which rings for a moment around 1 kHz, as in recordings of real
   windows; where the drop lands decides which of the pane's tones it wakes,
   so no two knocks are the same. The rain outside comes dull through the
   glass.
-- **Metal roof**: the same pane as a sheet of steel, as the book suggests
-  for its rain on a tin roof: bigger, brighter, ringing longer.
-- **Tent**: the pane as a slack plastic sheet, low and damped, struck by
-  the longer pulse of a surface that gives.
-- **Puddles**: rain on water. Each drop is a small bubble whose pitch rises
-  as it dies away: a "plip".
+- **Metal roof**: a sharp tick where the drop lands, and the sheet ringing
+  after it for a tenth of a second and more: the roof drums.
+- **Asphalt**: a hard tick and a splash, then the splash's own droplets a
+  moment later.
+- **Puddles**: rain on water. Small drops trap a tiny bubble, a high
+  whistle; big ones now and then trap a big bubble, whose pitch rises as it
+  dies away: a "plink".
+- **Tent**: from inside, the cloth gives: each drop is a dull pat, and heavy
+  rain a drumming.
 
-Over any surface lies the book's ambient rain: a pink wash for the rain
-further off, and a patter of near drops filling in between the single
-drops and the wash.
+Rain is heard at three distances: near drops one by one, a denser and
+quieter ring of drops further off, and a wash of everything beyond.
 
-- **intensity**: how many drop generators run, one to eight, thickening
-  smoothly; the wash and the patter grow with it.
-- **drop**: drop size. Small drops click high and quick; big ones thud and
-  come slower.
+- **intensity**: how hard it rains, from a drizzle to a downpour.
+- **drop**: drop size. Bigger drops land louder and duller.
 - **wash**: the level of the wash, from nothing to a steady hiss behind the
   drops.
-- **patter**: the level of the patter.
-- **wind**: a slow gust that leans on how fast the drops come.
+- **patter**: how many drops fall in the ring further off.
+- **wind**: slow gusts that swell the drops and the wash together.
 
 ### Water
 
