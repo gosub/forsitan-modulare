@@ -329,8 +329,9 @@ book), one patch per animal, but for the field cricket:
   syllables, about thirty a second, at 4.7 kHz.
 - **Tree cricket**: the collection's Japanese cricket, a 3 kHz tone
   warbling quickly in soft pulses, switching on and off at random.
-- **Grasshopper**: the collection's rattler, a narrow band of noise in fast
-  pulses swelling and fading every two seconds.
+- **Grasshopper**: a meadow grasshopper, after a recording of one. A phrase
+  of some fourteen strokes of the legs on the wings, which grows and stops
+  dead, then a silence of a few seconds. **pulse** sets how many strokes.
 - **Cicada**: the book's cicada, two high bands of noise, ring modulated
   and pulsed, its call changing every few seconds between a fast rattle, a
   slower pulse and a long drone.
