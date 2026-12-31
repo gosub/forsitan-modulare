@@ -114,10 +114,11 @@ generators striking something:
   a highpass.
 - **Leaves**: rain on a leaf. A drop generator per bough, each in its own
   place, ticking through a highpass.
-- **Glass**: rain on a window. Drops on the book's dispersive pane, two
-  short delays feeding each other through narrow bands that are ring
-  modulated and thrown back, which gives the pane its metallic shimmer. One
-  pane left, one right.
+- **Glass**: rain on a window, from inside. Each near drop knocks on the
+  pane, which rings for a moment around 1 kHz, as in recordings of real
+  windows; where the drop lands decides which of the pane's tones it wakes,
+  so no two knocks are the same. The rain outside comes dull through the
+  glass.
 - **Metal roof**: the same pane as a sheet of steel, as the book suggests
   for its rain on a tin roof: bigger, brighter, ringing longer.
 - **Tent**: the pane as a slack plastic sheet, low and damped, struck by

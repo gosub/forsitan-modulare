@@ -30,8 +30,10 @@
 //   Asphalt     a hard tick and splash noise, then the splash's own
 //               droplets landing a few ms later, and on the wet film now
 //               and then a tiny high bubble.
-//   Glass       from inside: the pane's modes, shared, ringing with every
-//               tick, and the rain outside heard through the glass, dull.
+//   Glass       from inside: the pane's modes, shared, around 1 kHz as in
+//               recordings of rain on windows, each drop waking them by
+//               where it lands, so no two knocks ring alike; and the rain
+//               outside heard through the glass, dull.
 //   Puddles     a drop into water, as van den Doel models it: drops of 0.8
 //               to 1.1 mm trap a bubble almost every time (regular
 //               entrainment, the high whistle near 13 kHz that marks rain on
@@ -104,7 +106,7 @@ struct Rain : Engine {
     }
     float trim() const override {
         // between 0.3 V RMS at the defaults and the peaks with every knob up
-        static const float t[6] = {4.2f, 5.2f, 3.6f, 7.f, 3.f, 3.9f};
+        static const float t[6] = {4.2f, 5.2f, 3.6f, 5.f, 3.f, 3.9f};
         return t[variant];
     }
     enum { LEAVES, METAL, ASPHALT, GLASS, PUDDLES, TENT };
@@ -118,6 +120,8 @@ struct Rain : Engine {
     Mode sheet[2][kSheet];
     int nSheet = 0;
     float sheetIn[2] = {0.f, 0.f}, sheetPrev[2] = {0.f, 0.f};
+    // the pane takes each blow mode by mode
+    float paneIn[2][kSheet], panePrev[2][kSheet];
     Spot sheetSpot[2];
     // the leaves: three modes each, fixed per seed
     float leafHz[kLeaves][3], leafDecay[kLeaves];
@@ -162,7 +166,7 @@ struct Rain : Engine {
             leafDecay[k] = rng.range(0.003f, 0.008f);
         }
         // the shared sheet: a roof, a pane, a tent's fabric
-        nSheet = var == METAL ? kSheet : var == GLASS ? 14 : var == TENT ? 10 : 0;
+        nSheet = var == METAL ? kSheet : var == GLASS ? 20 : var == TENT ? 10 : 0;
         for (int s = 0; s < 2; s++) {
             for (int k = 0; k < kSheet; k++) {
                 Mode& m = sheet[s][k];
@@ -173,15 +177,21 @@ struct Rain : Engine {
                     dec = 0.06f + 0.25f * std::sqrt(500.f / hz);
                     g = rng.range(0.3f, 1.f) * std::sqrt(1000.f / hz);
                 } else if (var == GLASS) {
-                    hz = expmap(rng.uni(), 900.f, 7000.f);
-                    dec = rng.range(0.02f, 0.07f);
-                    g = rng.range(0.3f, 1.f);
+                    // one mode in each twentieth of the range, so that no
+                    // seed leaves a hole or a cluster
+                    hz = expmap((k + rng.uni()) / 20.f, 380.f, 4200.f);
+                    dec = 0.14f * std::sqrt(1000.f / hz) * rng.range(0.7f, 1.3f);
+                    // the slope that drives it rises with frequency: undone
+                    // here, then a hill over 1 kHz
+                    float o = std::log2(hz / 1300.f);
+                    g = 24.f * (1000.f / hz) * std::exp(-0.3f * o * o) * rng.range(0.6f, 1.f);
                 } else {
                     hz = expmap(rng.uni(), 300.f, 1600.f);
                     dec = rng.range(0.008f, 0.03f);
                     g = rng.range(0.4f, 1.f);
                 }
                 m.set(sr, hz, dec, g);
+                paneIn[s][k] = 0.f; panePrev[s][k] = 0.f;
             }
             sheetIn[s] = 0.f; sheetPrev[s] = 0.f;
             sheetSpot[s].reset();
@@ -191,7 +201,7 @@ struct Rain : Engine {
         bedHpL.reset(); bedHpR.reset(); bedLpL.reset(); bedLpR.reset();
         // the bed's shape per surface, from the recordings' long spectra
         static const float hp[6] = {200.f, 300.f, 300.f, 120.f, 1000.f, 350.f};
-        static const float lp[6] = {8000.f, 5000.f, 6000.f, 700.f, 9000.f, 1500.f};
+        static const float lp[6] = {8000.f, 5000.f, 6000.f, 1300.f, 9000.f, 1500.f};
         bedHp = hp[var]; bedLp = lp[var];
         gust.x = 0.f; gust.tau = 4.f;
         nearT = rng.uni() * 0.05f; midT = rng.uni() * 0.02f; canopyT = rng.uni() * 0.3f;
@@ -285,9 +295,14 @@ struct Rain : Engine {
             }
         } break;
         case GLASS: {
-            h->direct = 0.25f;
-            h->splash.fire(sr, rng.range(0.3f, 0.8f), amp * 0.2f, 4000.f, true);
+            h->direct = 0.16f;
+            h->splash.fire(sr, rng.range(0.3f, 0.8f), amp * 0.16f, 2000.f, true);
             life = 0.006f;
+            // where the drop lands is how much of each mode it wakes
+            if (z < kNear) {
+                float* in = paneIn[zone[z].az > 0.f ? 1 : 0];
+                for (int k = 0; k < nSheet; k++) in[k] += amp * rng.bi();
+            }
         } break;
         case PUDDLES: {
             h->direct = 0.3f;
@@ -319,7 +334,7 @@ struct Rain : Engine {
         }
         h->life = (int)(life * sr) + h->len;
         // the shared sheet takes the blow on its side, near drops only
-        if (nSheet && z < kNear) sheetIn[zone[z].az > 0.f ? 1 : 0] += amp * (variant == TENT ? 2.f : 1.f);
+        if (nSheet && variant != GLASS && z < kNear) sheetIn[zone[z].az > 0.f ? 1 : 0] += amp * (variant == TENT ? 2.f : 1.f);
         if (lvl > 0.9f && d > 1.3f) bus.event[n] = 1;
     }
 
@@ -385,7 +400,15 @@ struct Rain : Engine {
                     float x = (sheetIn[s] - sheetPrev[s]) * 2.f, y = 0.f;
                     sheetPrev[s] = sheetIn[s];
                     sheetIn[s] = 0.f;
-                    for (int k = 0; k < nSheet; k++) y += sheet[s][k].step(x);
+                    if (variant == GLASS) {
+                        for (int k = 0; k < nSheet; k++) {
+                            y += sheet[s][k].step((paneIn[s][k] - panePrev[s][k]) * 2.f);
+                            panePrev[s][k] = paneIn[s][k];
+                            paneIn[s][k] = 0.f;
+                        }
+                    } else {
+                        for (int k = 0; k < nSheet; k++) y += sheet[s][k].step(x);
+                    }
                     sheetSpot[s].put(y * 0.6f, bus, n);
                 }
             }
