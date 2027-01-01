@@ -58,7 +58,7 @@ struct Aircraft : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {0.178f, 0.83f, 0.37f};
+        static const float t[3] = {0.178f, 0.83f, 0.33f};
         return t[variant];
     }
     enum { JET, PROP, HELI };
@@ -224,6 +224,8 @@ struct Aircraft : Engine {
         AcRotor rotor;
         AcTail tail;
         MvLop tailLop, bodyLop;
+        OnePole washA, washB;    // the helicopter's air
+        float wash = 0.f;
         MvDelay<8192> body; // vrdel: lop~ 3000, 25 ms + 0.2 x blade
         float gearPh[3];
         float engHz = 63.86f, rpmK = 1.f, rotorK = 1.f;
@@ -335,6 +337,7 @@ struct Aircraft : Engine {
                 a.rotor.reson = 0.1905f; a.rotor.shift = 0.1587f; a.rotor.symmetry = 0.3968f;
                 a.engHz = (1.f + 90.f * 0.6984f) * a.rpmK;
                 a.piston.init(sr, a.engHz);
+                a.washA.reset(); a.washB.reset(); a.wash = 0.f; a.washA.setFreq(sr, 500.f); a.washB.setFreq(sr, 1900.f);
                 a.tail.init(sr);
                 a.tailLop.set(sr, 0.6f); a.tailLop.y = 2.f * 0.5873f;
                 for (int i = 0; i < 3; i++) a.gearPh[i] = 0.f;
@@ -417,10 +420,11 @@ struct Aircraft : Engine {
                 float sym = clampf(0.4f + 0.3f * cf, 0.05f, 0.95f);
                 a.rotor.symmetry = lerpf(sym, 0.5f, b2);
                 a.rotor.shift = lerpf(0.08f, 0.3f, th);
-                float engMix = 0.2857f * (1.f + 2.f * b2) * (0.8f + 0.4f * th);
+                float engMix = 0.15f * (1.f + 2.f * b2) * (0.8f + 0.4f * th);
                 float rotMix = (1.f - 0.5f * b2) * (0.7f + 0.6f * th);
                 float tailMix = 0.4444f * (1.f + 0.6f * std::max(0.f, -cf));
-                float gearMix = 0.1587f * 0.1f * (1.f + 2.f * b2);
+                float washG = 0.85f * (0.6f + 0.8f * th), washK = 1.f - std::exp(-1.f / (0.004f * sr));
+                float gearMix = 0.1587f * 0.05f * (1.f + 2.f * b2);
                 float periodMs = (200.f * a.rotor.period + 10.f) * a.rotorK / pitch;
                 float eHz = a.engHz;
                 float gInc[3];
@@ -437,7 +441,14 @@ struct Aircraft : Engine {
                         a.gearPh[i] -= mvFloor(a.gearPh[i]);
                         gear += ga[i] * mvCos(a.gearPh[i]);
                     }
-                    float x = a.bodyLop.step(eng * engMix + rot * rotMix + tl * tailMix + gear * gearMix);
+                    // the blades do not chop silence: the air they throw down
+                    // and the turbine roar all the time, and each blade
+                    // heaves that roar up
+                    float bl = std::max(0.f, a.rotor.blade);
+                    a.wash += washK * (bl * bl - a.wash);
+                    float aw = a.washB.lp(w3);
+                    float air_ = (a.washA.lp(aw) * 1.5f + aw * 0.5f) * (0.22f + 1.2f * a.wash) * washG;
+                    float x = a.bodyLop.step(eng * engMix + rot * rotMix + tl * tailMix + gear * gearMix + air_);
                     a.body.push(x);
                     float y = a.body.vd((25.f + 0.2f * a.rotor.blade) * 0.001f * sr);
                     a.mv.put(y * 4.f, bus, n);

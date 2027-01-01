@@ -439,7 +439,8 @@ wheel: the joints lie by the track and every axle of every car strikes
 them in turn, so the rhythm comes from the speed and the layout of the
 bogies. The rolling is the rolling can of the book's rolling practical,
 uneven ground and a regular roll at the wheel's turn, tuned to wheel and
-rail and heard along the whole train, so the Doppler shift is heard at its
+rail, over the broad roar of steel on steel that recordings of trains
+mostly are; it is heard along the whole train, so the Doppler shift is heard at its
 ends and not in the middle. The traction is the electric motor of ch. 44
 under every car of a tram or a metro and in the train's locomotive, which
 as often as not is a diesel instead, the car engine of ch. 45 as eight
@@ -458,7 +459,9 @@ it: the brake squeal, the tram's bell, and the enclosure.
 Farnell's jet engine (ch. 47) and helicopter (ch. 48), flown across the
 sky. The jet is a burning roar of filtered, clipped noise and a turbine
 whine of five tones; the helicopter is a piston engine, the main rotor's
-blade slap, the tail rotor and the gearbox. The book has no propeller
+blade slap, the tail rotor and the gearbox, and under them, after
+recordings, the roar of the air, which never stops and which each blade
+heaves up. The book has no propeller
 plane: it is built from the helicopter's own parts, its piston engine at a
 flat four's firing rate and its rotor timed at the propeller's blades, with
 less slap and more edge noise. Each is loud in its own direction: a jet's
