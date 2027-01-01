@@ -29,6 +29,11 @@
 //           level is the line integral of 1 / r^2 over the train, placed at
 //           its nearest point, so Doppler is heard on the ends and not in
 //           the middle.
+//   roar    after recordings, over which the patch's rolling alone is a
+//           thin rattle with silence in it: a broad noise falling gently
+//           from the low mids, growing with the speed, in the same line
+//           source. For the same reason the joints' bands are wider than the
+//           clock's: a rail thuds and clanks, it does not ring at 3 kHz.
 // What is not from a patch, kept because a knob or a variant needs it:
 // the brake squeal (BRAKES: two narrow bp~ at a few kHz on a wandering
 // pitch, and a grind), the tram's bell (its identity), and ENCLOSURE (a
@@ -57,7 +62,7 @@ struct Train : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[3] = {1.06f, 3.3f, 1.24f};
+        static const float t[3] = {1.4f, 3.7f, 1.4f};
         return t[variant];
     }
     enum { TRAIN, TRAM, METRO };
@@ -92,6 +97,8 @@ struct Train : Engine {
 
     // ---- CLOCK/mclick.pd: bands of noise under squared decays -------------
     enum { kAxles = 64, kJoints = 4, kBands = 4 };
+    // the bands are wide, so the top one, with more noise in it, is held down
+    static float jointG(int k) { static const float g[kBands] = {1.f, 0.8f, 0.55f, 0.3f}; return g[k]; }
     struct Joint {
         Spot spot;
         PdBp band[kBands];
@@ -114,7 +121,7 @@ struct Train : Engine {
                 float tk = t[k]++;
                 if (tk < rise) e = tk / rise;
                 else e = std::max(0.f, 1.f - (tk - rise) / len[k]);
-                y += band[k].step(k ? noise : raw) * e * e;
+                y += band[k].step(k ? noise : raw) * e * e * jointG(k);
             }
             return y * 3.f * amp;
         }
@@ -139,6 +146,7 @@ struct Train : Engine {
         float groundPh = 0.f, held = 0.f, heldPrev = 0.f, wheelPh = 0.f, rollPrev = 0.f;
         MvHip rollHip;
         PdBp rollRes[4];
+        OnePole roarA, roarB, roarC; // the roar of steel on steel, under the patch's rolling
         float rollG = 0.f;
         // brakes
         PdBp squeal[2];
@@ -290,7 +298,7 @@ struct Train : Engine {
             for (int k = 0; k < kBands; k++) {
                 float hz = rail[variant][k] * (k ? t.ringScale * rng.range(0.95f, 1.05f) : rng.range(0.8f, 1.2f));
                 J.band[k].reset();
-                J.band[k].set(sr, hz, k ? 30.f : 4.f);
+                J.band[k].set(sr, hz, k ? 11.f : 3.f);
                 J.len[k] = ringT[variant][k] * 0.001f * sr;
                 J.t[k] = 1e9f;
             }
@@ -331,6 +339,8 @@ struct Train : Engine {
             static const float rf[4] = {380.f, 760.f, 1700.f, 3100.f};
             for (int k = 0; k < 4; k++) { t.rollRes[k].reset(); t.rollRes[k].set(sr, rf[k] * rng.range(0.92f, 1.08f), 20.f); }
         }
+        t.roarA.reset(); t.roarB.reset(); t.roarC.reset();
+        t.roarA.setFreq(sr, 260.f); t.roarB.setFreq(sr, 2400.f); t.roarC.setFreq(sr, 5000.f);
         // brakes: whether this one slows down, from where, and how much
         t.braking = rng.chance(variant == TRAIN ? 0.8f * brakes * brakes : std::min(1.f, 1.4f * brakes));
         t.brk = 0.f;
@@ -437,6 +447,8 @@ struct Train : Engine {
             float u = t.v / 6.f;
             static const float rollK[3] = {1.f, 2.4f, 1.1f};
             t.rollG = rollK[variant] * std::sqrt(0.1f * u);
+            static const float roarK[3] = {0.55f, 0.30f, 0.60f};
+            float roarG = roarK[variant] * std::pow(vr, 1.1f);
             t.sqG = 0.f;
             if (t.brk > 0.f) {
                 float sd = t.sqDrift.tick(sr / kBlock, rng, 0.8f);
@@ -497,6 +509,10 @@ struct Train : Engine {
                 float rx = t.rollHip.step((ground + regz) * t.rollG);
                 float roll = (t.rollRes[0].step(rx) * 0.2f + t.rollRes[1].step(rx) * 0.3f
                               + t.rollRes[2].step(rx) * 0.3f + t.rollRes[3].step(rx) * 0.2f) * 60.f + rx * 2.f;
+                // what a passing train mostly is: a broad roar, falling
+                // gently from the low mids, level with the speed
+                float rw = t.roarC.lp(t.roarB.lp(white));
+                roll += (t.roarA.lp(rw) * 1.9f + rw * 0.36f) * roarG;
                 if (t.sqG > 1e-4f)
                     roll += (t.squeal[0].step(white) + t.squeal[1].step(white) * 0.6f) * t.sqG * 6.f;
                 if (t.grindG > 1e-4f) roll += t.grind.bp(white) * t.grindG;
