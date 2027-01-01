@@ -297,15 +297,17 @@ modulator into the syrinx, two resonances for the trachea, a beak. Farnell
 says the hard part is not the voice but the control data, and proposes
 breakpoint lists; that is what a species is: its notes as pitch and
 loudness envelopes, its phrases, how it strings them into bouts and how
-long it rests. The house sparrow, the two owls, the gull and the crow come
-from the models in Bill Schottstaedt's `animals.scm` (the Snd package),
-taken from sonograms and converted by `tools/locus/gen_birds.py`. The
+long it rests. The house sparrow, the two owls and the gull come from the
+models in Bill Schottstaedt's `animals.scm` (the Snd package), taken from
+sonograms and converted by `tools/locus/gen_birds.py`. The
 blackbird's phrases are traced from a public domain recording ("Turdus
 merula 2.ogg" on Wikimedia Commons), and its motifs also swap endings; the
 robin is written to the registers, lengths and rates measured on a
 recording (`tools/locus/write_songs.py`). The cuckoo, collared dove, scops
 owl and tawny owl are written from descriptions of their songs
-(`tools/locus/birds_eu.json`).
+(`tools/locus/birds_eu.json`). The crow has a voice of its own, after
+recordings: a caw is half tone and half rasp, a rattle of uneven pulses in
+a tract that rings near 1.6 and 6 kHz.
 
 - **count**: one bird up to twenty-four, of which only the species' usual
   share sings at once (so the middle is two cuckoos, not seven).

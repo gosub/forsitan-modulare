@@ -50,6 +50,10 @@
 // the others (cuckoo, collared dove, scops owl) are written from published
 // descriptions of the songs.
 //
+// The crow alone does not use the syrinx patch: a caw is no whistle but a
+// rattle, and the patch made it a low clean reed. Its voice is ours, after
+// an analysis of twelve recordings (see BirdsVoice::caw).
+//
 // Frogs (frogs.hpp) use the same machinery in Farnell's frog form, from the
 // "frog" and "frog2" patches in the insects collection (insectsall.pd): a
 // one-sided pulse 1 / (1 + (42 wrap(phi))^2) at the call's pitch into three
@@ -148,6 +152,29 @@ struct BirdsVoice {
     BirdsVcf tr1, tr2, tr3;
     BirdsHip beak, beak2;
     bool lowCut = false;             // the note has no first partial
+    // the crow: no whistle but a rattle, see caw()
+    bool crow = false;
+    float cPh = 0.f, cE = 0.f, cN = 0.f, cDecE = 0.f, cDecN = 0.f, cP = 1.f, cA = 1.f, cR = 0.5f;
+    Svf cF[4], cLp;
+    float caw(float sr, Rng& rng, float f) {
+        // A crow's two sides of the syrinx beat irregularly against each
+        // other: a train of sharp pulses near 350 Hz, no two alike in length
+        // or strength, each with its breath of noise, half tone and half
+        // rasp. The tract leaves almost nothing under 1 kHz and rings in a
+        // broad band at 1.6 kHz, another over it, and one near 6 kHz.
+        cPh += f * cP / sr;
+        if (cPh >= 1.f) {
+            cPh -= 1.f;
+            cP = clampf(1.f + 0.05f * cR * rng.gauss(), 0.75f, 1.3f);
+            cA = rng.range(1.f - 0.8f * cR, 1.f);
+            cE += cA; cN = cA;
+        }
+        float x = cE - 0.1f + 0.2f * rng.bi() * (0.2f + cN);
+        cE *= cDecE; cN *= cDecN;
+        float y = cLp.lp(cF[0].bpNorm(x) + 0.5f * cF[1].bpNorm(x) + 0.25f * cF[2].bpNorm(x)) + 0.35f * cF[3].bpNorm(x);
+        y *= 2.5f;
+        return y / (1.f + 0.6f * std::fabs(y)); // the rasp of a throat at full voice
+    }
 
     void reset() {
         on = false;
@@ -265,6 +292,20 @@ struct BirdsVoice {
             beak.set(sr, std::min(cut, 0.4f * sr));
             beak2.set(sr, std::min(cut, 0.4f * sr));
             syrPh = 0.f; bPh = 0.f;
+            if (crow) {
+                // a bigger bird has a longer tract, by less than its voice
+                float q = std::sqrt(p) * rng.range(0.96f, 1.04f);
+                cF[0].set(sr, 1620.f * q, 4.5f); cF[1].set(sr, 2450.f * q, 4.f);
+                cF[2].set(sr, 1180.f * q, 3.f); cF[3].set(sr, 6000.f * q, 4.f);
+                cLp.set(sr, 3000.f * q, 0.8f);
+                for (Svf& s : cF) s.reset();
+                cLp.reset();
+                cR = rng.range(0.4f, 1.f); // one caw is cleaner, another all rasp
+                cPh = 0.f; cE = cN = 0.f; cP = cA = 1.f;
+                cDecE = std::exp(-1.f / (0.0002f * sr)); cDecN = std::exp(-1.f / (0.0008f * sr));
+                beak.set(sr, 600.f); beak2.set(sr, 600.f);
+                lowCut = true;
+            }
         }
     }
 
@@ -294,7 +335,8 @@ struct BirdsVoice {
             f += N.jitterHz * pitch * (jA + (jB - jA) * jPh);
         }
         float y;
-        if (frog) {
+        if (crow) y = caw(sr, rng, std::max(50.f, f));
+        else if (frog) {
             // frog.pd: 1 / (1 + (42 wrap(phi))^2), three formants, hip~ 10
             syrPh += std::max(0.f, f) * isr;
             if (N.fmHz > 0.f) {
@@ -387,6 +429,7 @@ struct BirdsSinger {
                 const Step& S = kSteps[P.at + step];
                 const Species& sp = kSpecies[species];
                 float p = pitch * S.pitch * (1.f + sp.wobble * rng.bi());
+                voice.crow = species == CROW;
                 voice.start(sr, rng, kNotes[S.note], p, S.level, stretch);
                 step++;
             }
