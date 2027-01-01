@@ -174,6 +174,9 @@ struct Motor : Engine {
     bool first = true;
     bool primed = false;
     float in = 0.f;     // the way into the exhaust, opened over 50 ms
+    // the gas itself: a tear of noise at each firing, no two as strong
+    Svf gasA, gasB;
+    float fireK = 1.f, fireT = 1.f;
 
     void reset(Context& ctx, int var) override {
         variant = var;
@@ -211,6 +214,10 @@ struct Motor : Engine {
         // the pipe starts empty and answers late, after a change of engine
         // has faded in: let in at once, the knocks would come out as clicks
         in = 0.f;
+        gasA.reset(); gasB.reset();
+        float gk = variant == 3 ? 1.f : 0.5f;
+        gasA.set(sr, 900.f * gk, 0.7f); gasB.set(sr, 2600.f * gk, 0.8f);
+        fireK = fireT = 1.f;
     }
 
     void control(Context& ctx, const Controls& c) override {
@@ -263,6 +270,7 @@ struct Motor : Engine {
         const Preset& p = preset(variant);
         Rng& rng = *ctx.rng;
         float isr = 1.f / ctx.sr;
+        static const float gasK[4] = {0.08f, 0.07f, 0.08f, 0.5f};
         static const float off[4] = {0.75f, 0.5f, 0.25f, 0.f};
         const float* ot0 = p.ot[0];
         const float* ot1 = p.ot[1];
@@ -272,7 +280,7 @@ struct Motor : Engine {
             if (kLeft > 0) { kLine += kStep; if (--kLeft == 0) kLine = kTarget; }
             float ph = (float)phase;
             phase += freq * isr;
-            if (phase >= 1.0) { phase -= 1.0; bus.event[n] = 1; }
+            if (phase >= 1.0) { phase -= 1.0; bus.event[n] = 1; fireT = rng.range(1.f - std::min(0.8f, gasK[variant] * 0.9f * jitMul), 1.f); }
             if (!primed) {
                 // the delay line holds the phasor's past, as if it had run
                 for (int k = kTd - 1; k >= 1; k--) td.push(wrap(ph - k * freq * isr));
@@ -326,7 +334,13 @@ struct Motor : Engine {
             e2b.push(s20);
             float wg = outHip2.step(outHip1.step(s17 + v2 + s20 + v4));
 
-            spot.put(0.5f * (cyl + wg) * p.gain, bus, n);
+            float y = 0.5f * (cyl + wg) * p.gain;
+            if (gasK[variant] > 0.f) {
+                fireK += 0.01f * (fireT - fireK);
+                float w = rng.bi() * (0.12f + std::max(0.f, cyl)) * in;
+                y = (y + (gasA.bpNorm(w) + 0.8f * gasB.bpNorm(w)) * gasK[variant] * (0.6f + 0.4f * otMul)) * fireK;
+            }
+            spot.put(y, bus, n);
         }
     }
 };

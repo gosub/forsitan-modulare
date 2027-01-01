@@ -525,7 +525,9 @@ engine's inertia. The variants are the patch's own controls set
 differently: a generator held near a steady speed, two cylinders and a
 short muffler; the idling car, the patch as saved; a marine diesel, slow,
 with a long, live pipe and heavy knocks; a two-stroke, one cylinder firing
-twice a cycle into a short ringing chamber. The event jack fires at each
+twice a cycle into a short ringing chamber. Each firing also tears a
+little noise out of the exhaust, no two as strong, most of all in the
+two-stroke. The event jack fires at each
 engine cycle.
 
 - **rpm**: the revs.
