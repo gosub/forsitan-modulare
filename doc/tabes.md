@@ -85,18 +85,19 @@ before (see **dub lvl**).
   - **full**: a punch-in **replace**. What was under the head is gone and only
     what you play remains. Useful for fixing one phrase without re-recording
     the whole loop.
-  - **zero**: rehearse. You hear yourself over the loop but nothing is
-    written and nothing is erased.
+  - **zero**: nothing is written and nothing is erased. To rehearse over the
+    loop like this, turn off **Monitor overdub at dub lvl** (see below), or
+    you will not hear yourself.
 - Punch in and out are crossfaded over about 10 ms. A step written into the
   tape would be a click baked in *permanently*, heard on every future pass, so
   the ramp matters more here than anywhere else in the module.
 - While dubbing you hear the input over the loop (in the default monitor
-  mode), so you can play along. You hear it at full level, whatever **dub
-  lvl** says, so a quiet layer comes back softer than you played it. Turn on
-  **Monitor overdub at dub lvl** in the right-click menu (off by default) to
-  hear the input as loud as the layer being written. It works in the
-  **Always** mode too, and lasts only while you dub. With it on, **dub lvl**
-  at zero is silent: to rehearse, turn it off.
+  mode), so you can play along. You hear it at **dub lvl**, as loud as the
+  layer being written, and in the **Always** mode too it drops to that level
+  while you dub. Turn off **Monitor overdub at dub lvl** in the right-click
+  menu to hear the input at full level instead; a quiet layer then comes back
+  softer than you played it. Patches saved before this option existed open
+  with it off, as they were.
 - **dub** is inert while recording and on blank tape, and starting a new
   recording cancels it.
 - **splice throws overdubs away.** It restores the tape as originally

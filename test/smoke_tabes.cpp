@@ -636,8 +636,8 @@ static void testTabesOverdub() {
         report("tabes", "dub_punch_max_step", maxStep, maxStep < 1.f);
     }
 
-    // the monitor level while dubbing: full by default, DUB LEVEL with the
-    // menu option on, in both modes that monitor; and as loud as the layer is
+    // the monitor level while dubbing: DUB LEVEL by default, full with the
+    // menu option off, in both modes that monitor; and as loud as the layer is
     // when it comes back. Silence is recorded first, decay 0, so the output
     // is the monitor alone on the dub pass and the layer alone on the next.
     {
@@ -670,9 +670,27 @@ static void testTabesOverdub() {
             // the same stretch of tape, one rotation after the dub's middle
             layer = run(0.f, m.loopLen - (int)(0.05f * SR));
         };
+        report("tabes", "dub_mon_default_on", Tabes().dubMonitorAtLevel,
+               Tabes().dubMonitorAtLevel);
+        {
+            // no key in the data: a patch from before the option, so off;
+            // and a choice survives a save
+            Tabes m;
+            json_t* old = json_pack("{s:i}", "monitorMode", 0);
+            m.dataFromJson(old);
+            json_decref(old);
+            report("tabes", "dub_mon_old_patch_off", m.dubMonitorAtLevel,
+                   !m.dubMonitorAtLevel);
+            Tabes on;
+            json_t* saved = on.dataToJson();
+            m.dataFromJson(saved);
+            json_decref(saved);
+            report("tabes", "dub_mon_saved", m.dubMonitorAtLevel,
+                   m.dubMonitorAtLevel);
+        }
         float b, d, l;
         dubMonitor(Tabes::MONITOR_WHILE_REC, false, b, d, l);
-        report("tabes", "dub_mon_default_full", d, std::fabs(d - 4.f) < 0.01f);
+        report("tabes", "dub_mon_off_full", d, std::fabs(d - 4.f) < 0.01f);
         dubMonitor(Tabes::MONITOR_WHILE_REC, true, b, d, l);
         report("tabes", "dub_mon_at_level", d, std::fabs(d - 1.2f) < 0.01f);
         report("tabes", "dub_mon_matches_layer", l, std::fabs(l - d) < 0.05f);

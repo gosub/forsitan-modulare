@@ -141,7 +141,7 @@ struct Tabes : Module {
     int monitorMode = MONITOR_WHILE_REC;   // context menu
     // context menu: while dubbing, monitor the input at DUB LEVEL, as loud as
     // the layer being written, instead of at full level
-    bool dubMonitorAtLevel = false;
+    bool dubMonitorAtLevel = true;
 
     float curSampleRate = 0.f;
     uint32_t noiseState = 0x6c078965u;
@@ -675,8 +675,8 @@ struct Tabes : Module {
             monitorMode = clamp((int)json_integer_value(j), 0, 2);
         else if (json_t* j = json_object_get(root, "monitor"))   // pre-2.7.0 patches
             monitorMode = json_boolean_value(j) ? MONITOR_ALWAYS : MONITOR_WHILE_REC;
-        if (json_t* j = json_object_get(root, "dubMonitorAtLevel"))
-            dubMonitorAtLevel = json_boolean_value(j);
+        // a patch from before the option keeps the full-level monitor it had
+        dubMonitorAtLevel = json_is_true(json_object_get(root, "dubMonitorAtLevel"));
     }
 };
 
