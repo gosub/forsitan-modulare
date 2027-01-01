@@ -82,7 +82,7 @@ struct Footsteps : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 0.75f, 0.22f, 1.5f};
+        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 0.78f, 0.22f, 1.5f};
         return t[variant];
     }
     enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND };
@@ -195,7 +195,7 @@ struct Footsteps : Engine {
         float spyAt = -1.f, spyT = 1.f, spyLen = 0.3f, spyAmp = 0.f;
         float outAt = -1.f, outT = 1.f, outLen = 0.15f, outAmp = 0.f;
         Walk lumpLow;
-        float splAtt = 0.03f, splBub = 0.f;
+        float splDec = 0.03f, splBub = 0.f;
         int tick = 0;   // the filters that move are retuned every 16 samples
         OnePole slapHp, slapLp, splHp, splLp, spyHp, spyHp2, spyLp;
         Svf slapBp, outBp;
@@ -599,8 +599,8 @@ struct Footsteps : Engine {
     // Puddles only, not in the patch: a foot into shallow water, after nine
     // recordings (Freesound, CC0, measurement only). Every step is a small
     // splash: a slap on the surface, then the water pushed aside and closing
-    // in again, which swells and thins over a fifth to two fifths of a
-    // second. What makes it wet is bubbles: a crowd of short soft notes of
+    // in again, which thins fast at first and is gone in a third of a second
+    // or so. What makes it wet is bubbles: a crowd of short soft notes of
     // all sizes (van den Doel's, as Water has them), too many to hear one,
     // under a smooth thin hiss. The same shape in noise alone is a step in
     // sand or snow. Spray thrown up and falling back is a second thing,
@@ -631,12 +631,13 @@ struct Footsteps : Engine {
         a.slapLp.setFreq(sr, 5000.f);
         a.splT = 0.f;
         a.splLen = rng.range(0.32f, 0.55f) * lerpf(1.f, 0.65f, v);
-        a.splAtt = rng.range(0.03f, 0.09f) * lerpf(1.f, 0.6f, v);
+        a.splDec = rng.range(0.025f, 0.045f);
         a.splAmp = wk;
         a.splBub = rng.range(700.f, 1100.f);
-        // the front of the foot pushes a second rush, or hardly
+        // the sole rolling on pushes a second rush: hardly any in water this
+        // shallow, unless ROLL asks for it
         a.gushAt = rng.range(0.25f, 0.6f);
-        a.gush = rng.range(0.f, 0.7f);
+        a.gush = rng.range(0.f, 1.2f) * rollSlider;
         a.splHp.setFreq(sr, 1500.f);
         a.splLp.setFreq(sr, 8000.f);
         a.lumpLow.tau = 0.025f;
@@ -675,7 +676,9 @@ struct Footsteps : Engine {
             float u = a.splT, t = u * a.splLen;
             a.lumpLow.step(rng, isr);
             float k = (u - a.gushAt) * 7.f;
-            float e = std::min(1.f, 0.3f + 0.7f * t / a.splAtt) * (1.f - u) * ((1.f - u) * (1.f - u) + a.gush / (1.f + k * k * k * k));
+            // most of it with the slap, gone in a few hundredths; what stays
+            // is the water closing in, well under it
+            float e = std::min(1.f, 0.4f + t / 0.01f) * (1.f - u) * (std::exp(-t / a.splDec) + 0.22f * (1.f - u) * (1.f - u) + a.gush / (1.f + k * k * k * k));
             float m = std::exp(0.4f * a.lumpLow.x);
             if (rng.uni() < a.splBub * (0.25f + 0.75f * e) * m * isr) splashBubble(a, sr, rng, 0.12f * a.splAmp * e, 3.5f);
             // the sheet of water: a thin hiss, with no grain of its own
@@ -707,7 +710,7 @@ struct Footsteps : Engine {
         }
         for (int b = 0; b < kBubbles; b++)
             if (a.bub[b].on) y += a.bub[b].step();
-        return softLimit(y, 0.55f); // a heavy foot in a deep one must not spike
+        return softLimit(y, 0.42f); // a heavy foot in a deep one must not spike
     }
 };
 

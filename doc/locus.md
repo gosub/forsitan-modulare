@@ -503,7 +503,8 @@ and dies away again, duller as the distance grows.
 - **irregular**: an even gait to strides and steps that change from one to
   the next.
 - **roll**: how much the outer edge of the foot sounds between heel and
-  ball, the patch's value at the middle.
+  ball, the patch's value at the middle. In Puddles, a second rush of water
+  as the sole rolls on.
 
 ### Motor
 
