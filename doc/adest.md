@@ -14,10 +14,10 @@ The module is a port of **Paradox**, the firmware of Hermetic Modular for
 their Alchemy Lab module (MIT,
 [github.com/awonak/paradox](https://github.com/awonak/paradox)). The sound
 engine does the same calculations as the firmware. A test compares the two,
-and they give the same samples for all factory snapshots (refer to
-[Tests](#tests)). In the plugin, very small differences in the calculations
-can occur. Because the patch feeds back into itself, the exact samples can
-then become different. The sound stays the same.
+and they give the same samples for all factory snapshots. In the plugin, very
+small differences in the calculations can occur. Because the patch feeds back
+into itself, the exact samples can then become different. The sound stays the
+same.
 
 The [notes of Manuel Odendahl](https://wesen.github.io/articles/he-is-here/)
 describe the **here?** stage of the initial patch.
@@ -175,24 +175,6 @@ The delay lines use approximately 35 MB at 48 kHz and 141 MB at 192 kHz. When
 you change the sample rate, the output fades out, the module makes new lines,
 and the output fades in. If there is not sufficient memory, the module is
 silent and the context menu shows a message. The CPU use is low.
-
-## Tests
-
-- `test/smoke_adest` (in `make check`): sound and bounds at the defaults and
-  from every snapshot; a new whole number on RnD draws seeds for its control
-  only, a fraction or 0 draws none; seeds survive a patch round trip and
-  render identically; the CV law; **mix** passing the inputs; a sample rate
-  change; a fuzz over every knob.
-- `test/adest_probe` builds the Paradox firmware's `paradox_dsp.cpp` from a
-  checkout (not vendored; a two-line libDaisy stub in `test/paradox_stub/`
-  lets it compile) and compares every output sample of all sixteen
-  snapshots, at **mix** 0, 0.5 and 1, against the engine. The expected
-  difference is 0, and it is.
-
-  ```
-  git clone https://github.com/awonak/paradox /path/to/paradox
-  cd test && make adest_probe PARADOX_DIR=/path/to/paradox && ./adest_probe
-  ```
 
 ## Credits
 
