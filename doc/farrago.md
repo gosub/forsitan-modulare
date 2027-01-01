@@ -3,8 +3,6 @@
 A stereo effect with many engines. Each engine is a different process. The
 four engine knobs change their function when you change the engine.
 
-This manual is written in ASD-STE100 Simplified Technical English.
-
 The twenty engines are in three groups:
 
 - Wavecycle: Wavesets, Reform, Fractal, Splinter, Hover.
