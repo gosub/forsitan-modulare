@@ -33,8 +33,8 @@
 //             brighter at the peak, and the hiss above it, in gouts (the
 //             water does not pour evenly); a plunging break adds the thump
 //             of the air pocket it traps
-//   fizz      dense tiny clicks, spray falling and bubbles bursting, a
-//             moment behind the roar and longer
+//   fizz      spray falling and bubbles bursting, a moment behind the roar
+//             and longer: dense tiny clicks on sand, elsewhere mostly a hiss
 //   backwash  the water drawn back, well under the roar, by beach:
 //             Sand     a falling hiss in gouts and a fine crackle
 //             Pebbles  the stones dragged down in the draining water: a
@@ -255,7 +255,7 @@ struct Surf : Engine {
             s.fh1.setFreq(sr, 1800.f); s.fh2.setFreq(sr, 1800.f); s.fl.setFreq(sr, 4500.f);
             s.rh1.setFreq(sr, 2200.f); s.rh2.setFreq(sr, 2200.f); s.rl.setFreq(sr, variant == SAND ? 5000.f : 13000.f);
             s.bw.set(sr, (variant == PEBBLES ? 1100.f : variant == ROCKS ? 1200.f : 2500.f) * sp, variant == ROCKS ? 0.4f : 0.6f);
-            if (variant != SAND) s.fl.setFreq(sr, 9000.f); // the spray, sharper than on sand
+            if (variant != SAND) s.fl.setFreq(sr, 6000.f); // the spray, sharper than on sand
             if (variant == PEBBLES) {
                 // the stones of this stretch of beach, fist to thumb: under
                 // the water they knock low and die within milliseconds
@@ -416,7 +416,11 @@ struct Surf : Engine {
                     }
                     if (e[2] > 1e-5f) {
                         float d = dust(rng, 9000.f * e[2], dt);
-                        y += s.fl.lp(s.fh2.hp(s.fh1.hp(d))) * (variant == SAND ? 0.6f : 1.3f) * e[2] * (0.5f + foam);
+                        // off the sand the foam is too fine to hear its
+                        // grain: mostly a hiss, as loud as the clicks it
+                        // stands for, with a few of them left on top
+                        if (variant != SAND) d = 0.45f * d + 0.87f * rng.bi() * std::sqrt(e[2]);
+                        y += s.fl.lp(s.fh2.hp(s.fh1.hp(d))) * (variant == SAND ? 0.6f : 0.65f) * e[2] * (0.5f + foam);
                     }
                     if (e[3] > 1e-5f) {
                         float u = e[3] * (0.4f + 1.2f * under);
