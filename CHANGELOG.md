@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [2.18.0] - 2027-01-01
+### Added
+  - **venefica**, an oscillator into a PT2399 delay with filters inside its
+    loop, after Make Noise's Bruxa and the Strega Tones, with an envelope
+    that reaches every stage and a glass that shows a symbol for the state
+    of the sound.
+  - **libella**, pellicula's expander: a stereo mix with each voice panned
+    where it was at the hit, and a poly end-of-cycle and envelope.
+  - **medulla**, a sampler that takes a recording apart into its tonal and
+    its noisy part and stretches each with the engine that suits it; in BEAT
+    mode it stretches a drum loop without stretching its hits, and slices it.
+  - **fides**, a physically modelled piano: 88 keys, hammers, dampers, pedal
+    and soundboard, no samples.
+  - **lusor**, a generative pianist: it writes phrases for two hands in
+    sixteen styles and plays them in eleven manners, as poly V/oct, gate,
+    velocity and a pedal gate.
+  - **farrago**, a stereo effect with twenty engines: wavecycle surgery,
+    wrong codecs, chord grains, frequency shifting, a loop hunter and nine
+    spectral processes.
+  - **locus**, procedural field recording: nineteen engines from rain and
+    surf to birds, traffic and machines, and seven whole scenes, after Andy
+    Farnell's *Designing Sound*.
+  - **adest**, eight sine voices coupled through one bus into a reverb that
+    levels itself: a port of Paradox, the Alchemy Lab firmware, after
+    Lazyfish's Reaktor ensemble "h e i s h e r e".
+  - **textor**: **Root pitch: octaves only** in the menu, so the fragments of
+    root mode stay in the key of what was played.
+  - **tabes**: **Monitor overdub at dub lvl** in the menu.
+### Changed
+  - **tabes**: while overdubbing, the input is heard at **dub lvl**, as loud
+    as the layer being written. Patches saved before keep the full level.
+### Fixed
+  - **cumuli** could stand still at its slowest rates.
+
 ## [2.17.4] - 2026-11-09
 ### Added
   - **limen**: `get_param` and `set_param` take a param's name, as
