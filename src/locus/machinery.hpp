@@ -25,11 +25,15 @@
 // pendulum clocks: a clock's tick is a click with narrow bands, and steel
 // struck in a hall is not. So here each machine is made of what it is
 // heard as:
-//   steel     a struck part rings: six modes of a free beam (1, 2.76, 5.40,
-//             8.93, 13.3, 18.6), each a damped phasor, the high ones dying
-//             first; a strike adds to what is ringing, so a part hit again
-//             does not click. The contact is a short lowpassed burst, harder
-//             strikes brighter
+//   clank     a blow on a machine is mostly noise: a burst in four broad
+//             bands up to 8 kHz, the high ones gone in some hundredths of a
+//             second, the low ones a little later, often struck twice
+//   steel     what rings of it: a plate bolted to a frame, up to twelve
+//             close, uneven modes that die in a few tenths of a second.
+//             (They were the six modes of a free beam, ringing for one or
+//             two seconds, which is a wind chime.) Only the hammered piece
+//             rings out, high up. A strike adds to what is ringing, so a
+//             part hit again does not click
 //   thud      a heavy blow: three low plate modes (1, 1.6, 2.3 of 45-70 Hz)
 //             and a dark burst
 //   air       compressed air let out: noise through a wide band at 2.5-5
@@ -39,7 +43,7 @@
 //   motor     motor2.pd of chapter 44, as before: the hum of the drive
 // and the rooms are those layered:
 //   Factory   the drive's hum, two stamping presses on their own cycles
-//             (a thud and the die ringing), a conveyor's rollers, air let
+//             (a thud and a clank, then another), a conveyor's rollers, air let
 //             out of the tooling, parts dropped into a steel bin
 //   Workshop  a small motor, a hammer on steel in bursts of strokes, a
 //             grinder that bites and lets go, a drill press, a bin, air
@@ -47,7 +51,7 @@
 //             knocking, water gurgling through), a relief valve hissing,
 //             the pipes knocking now and then
 //   Press     a hydraulic press: the pump whines up as the ram loads, the
-//             ram lands (thud, the frame ringing), the air goes out, the
+//             ram lands (a thud and a crash), the air goes out, the
 //             whine sinks; a second press out of step, a conveyor, a bin
 // Knobs: SPEED the motor's drive and every cycle's rate (half to twice);
 // LOAD the motor's brush and tube (motor2's brush-level and tube-res) and
@@ -210,10 +214,11 @@ struct Machinery : Engine {
 
     // A struck part: up to six damped phasors. strike() adds to what rings.
     struct Modes {
-        enum { kN = 6 };
+        enum { kN = 12 };
         float zr[kN], zi[kN], rr[kN], ri[kN], g[kN], wt[kN], t60[kN];
         int n = 0;
         float level = 0.f;   // a rough magnitude, for skipping silence
+        float dull = 0.6f;   // how fast a soft strike loses the high modes
         void tune(float sr, float f0, const float* ratio, int nm, float decay, float tilt, Rng& rng) {
             n = 0;
             for (int k = 0; k < nm && k < kN; k++) {
@@ -229,6 +234,24 @@ struct Machinery : Engine {
             level = 0.f;
             ring(sr, 1.f);
         }
+        // a plate held in a frame: nm uneven modes from lo to hi Hz, no
+        // one of them its pitch, all short
+        void plate(float sr, float lo, float hi, int nm, float decay, Rng& rng) {
+            n = 0;
+            for (int k = 0; k < nm && k < kN; k++) {
+                float f = lo * std::pow(hi / lo, (k + rng.range(0.1f, 0.9f)) / nm);
+                if (f > 0.42f * sr) break;
+                float w = kTwoPi * f / sr;
+                rr[k] = std::cos(w); ri[k] = std::sin(w);
+                t60[k] = decay * std::pow(lo / f, 0.35f) * rng.range(0.6f, 1.2f);
+                wt[k] = rng.range(0.4f, 1.f);
+                zr[k] = zi[k] = 0.f;
+                n++;
+            }
+            dull = 0.25f;
+            level = 0.f;
+            ring(sr, 1.f);
+        }
         // how long it rings, times its own decay
         void ring(float sr, float mul) {
             for (int k = 0; k < n; k++) g[k] = std::exp(-6.9f / (std::max(0.01f, t60[k] * mul) * sr));
@@ -236,7 +259,7 @@ struct Machinery : Engine {
         // bright: 0 dull (the low modes only) .. 1 every mode at its weight
         void strike(float amp, float bright, Rng& rng) {
             for (int k = 0; k < n; k++) {
-                float a = amp * wt[k] * std::pow(bright, 0.6f * k) * rng.range(0.6f, 1.f);
+                float a = amp * wt[k] * std::pow(bright, dull * k) * rng.range(0.6f, 1.f);
                 // the place struck moves the modes' signs
                 zr[k] += rng.chance(0.5f) ? a : -a;
             }
@@ -262,6 +285,34 @@ struct Machinery : Engine {
         void reset() { for (int k = 0; k < kN; k++) zr[k] = zi[k] = 0.f; level = 0.f; }
     };
 
+    // The blow itself: noise in four broad bands, each dying at its own pace.
+    struct Clank {
+        Svf bp[4];
+        float e[4] = {}, k[4] = {}, tau[4] = {}, gain[4] = {};
+        bool live = false;
+        void tune(float sr, const float* hz, const float* ms, const float* g, Rng& rng) {
+            for (int i = 0; i < 4; i++) {
+                bp[i].set(sr, std::min(hz[i] * rng.range(0.8f, 1.25f), 0.42f * sr), 1.3f);
+                tau[i] = ms[i] * 0.001f * rng.range(0.8f, 1.25f);
+                gain[i] = g[i];
+            }
+            ring(sr, 1.f);
+        }
+        void ring(float sr, float mul) { for (int i = 0; i < 4; i++) k[i] = std::exp(-1.f / (tau[i] * mul * sr)); }
+        void fire(float amp, float bright, Rng& rng) {
+            for (int i = 0; i < 4; i++)
+                e[i] = std::max(e[i], amp * gain[i] * std::pow(bright, 0.5f * i) * rng.range(0.6f, 1.f));
+            live = true;
+        }
+        float step(Rng& rng) {
+            float x = rng.bi(), y = 0.f;
+            for (int i = 0; i < 4; i++) { y += bp[i].bpNorm(x * e[i]); e[i] *= k[i]; }
+            return y;
+        }
+        void tidy() { if (live && e[0] + e[1] + e[2] + e[3] < 1e-5f) live = false; }
+        void reset() { for (int i = 0; i < 4; i++) { bp[i].reset(); e[i] = 0.f; } live = false; }
+    };
+
     enum Kind { STAMP, CONVEYOR, AIR, BIN, HAMMER, GRINDER, DRILL, PISTON, PIPES, PRESSRAM };
 
     struct Machine {
@@ -271,6 +322,8 @@ struct Machinery : Engine {
         float timer = 0.f, phase = 0.f;
         int count = 0;                 // strokes left in a burst
         Modes steel, low;
+        Clank clank;
+        float steelG = 1.f, clankG = 1.f;
         NoiseBurst contact, dark;
         OnePole contactLp, darkLp;
         float bounceIn = -1.f, bounceAmp = 0.f;
@@ -348,16 +401,27 @@ struct Machinery : Engine {
     }
 
     void tuneMachine(Machine& m, float sr, Rng& rng) {
-        static const float beam[6] = {1.f, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f};
+        static const float mid[4] = {450.f, 1400.f, 3600.f, 7500.f};
+        static const float deep[4] = {220.f, 800.f, 2400.f, 6000.f};
+        static const float high[4] = {900.f, 2200.f, 4600.f, 8000.f};
+        auto clank = [&](const float* hz, float ms, float g0, float g1, float g2, float g3) {
+            const float t[4] = {ms, 0.7f * ms, 0.45f * ms, 0.3f * ms}, g[4] = {g0, g1, g2, g3};
+            m.clank.tune(sr, hz, t, g, rng);
+        };
+        // how much of a blow rings, how much is noise
+        auto mix = [&](float ringing, float noise) { m.steelG = ringing; m.clankG = noise; };
+        m.clankG = 0.f;
         static const float plate[3] = {1.f, 1.6f, 2.3f};
         switch (m.kind) {
         case STAMP:
-            m.steel.tune(sr, rng.range(180.f, 320.f), beam, 6, 1.4f, 1.2f, rng);
+            m.steel.plate(sr, rng.range(320.f, 450.f), 5000.f, 12, 0.3f, rng);
+            clank(mid, 60.f, 1.f, 1.f, 0.9f, 0.7f); mix(0.25f, 1.f);
             m.low.tune(sr, rng.range(48.f, 66.f), plate, 3, 0.35f, 0.8f, rng);
             m.rate = rng.range(0.5f, 0.9f);
             break;
         case PRESSRAM:
-            m.steel.tune(sr, rng.range(110.f, 190.f), beam, 6, 2.2f, 1.f, rng);
+            m.steel.plate(sr, rng.range(180.f, 260.f), 3500.f, 12, 0.5f, rng);
+            clank(deep, 100.f, 1.f, 1.f, 0.8f, 0.5f); mix(0.25f, 1.f);
             m.low.tune(sr, rng.range(40.f, 55.f), plate, 3, 0.5f, 0.7f, rng);
             m.rate = rng.range(0.15f, 0.25f);
             m.wHz = rng.range(180.f, 260.f);
@@ -365,27 +429,32 @@ struct Machinery : Engine {
             m.wAmpT = 0.12f;  // the pump idles between strokes
             break;
         case BIN:
-            m.steel.tune(sr, rng.range(300.f, 700.f), beam, 6, 0.9f, 1.4f, rng);
+            m.steel.plate(sr, rng.range(700.f, 1100.f), 7500.f, 12, 0.35f, rng);
+            clank(high, 22.f, 0.7f, 1.f, 1.f, 0.7f); mix(0.3f, 0.8f);
             m.low.tune(sr, rng.range(90.f, 140.f), plate, 3, 0.25f, 0.8f, rng);
             m.rate = rng.range(0.15f, 0.35f);
             break;
         case HAMMER:
-            m.steel.tune(sr, rng.range(420.f, 900.f), beam, 6, 1.1f, 1.3f, rng);
+            m.steel.plate(sr, rng.range(1500.f, 2100.f), 8000.f, 9, 0.45f, rng);
+            clank(high, 14.f, 0.8f, 1.f, 1.f, 0.8f); mix(0.5f, 1.f);
             m.low.tune(sr, rng.range(110.f, 160.f), plate, 3, 0.12f, 0.8f, rng);
             m.rate = rng.range(0.12f, 0.25f);
             break;
         case PIPES:
-            m.steel.tune(sr, rng.range(260.f, 520.f), beam, 6, 0.8f, 1.5f, rng);
+            m.steel.plate(sr, rng.range(180.f, 300.f), 1900.f, 9, 0.25f, rng);
+            clank(deep, 25.f, 1.f, 0.8f, 0.5f, 0.2f); mix(0.4f, 0.7f);
             m.low.tune(sr, rng.range(70.f, 100.f), plate, 3, 0.2f, 0.8f, rng);
             m.rate = rng.range(0.08f, 0.2f);
             break;
         case PISTON:
-            m.steel.tune(sr, rng.range(700.f, 1100.f), beam, 4, 0.15f, 1.5f, rng);
+            m.steel.plate(sr, rng.range(500.f, 700.f), 4000.f, 8, 0.1f, rng);
+            clank(mid, 15.f, 0.7f, 0.8f, 0.5f, 0.3f); mix(0.5f, 0.6f);
             m.low.tune(sr, rng.range(45.f, 60.f), plate, 3, 0.22f, 0.8f, rng);
             m.rate = rng.range(0.8f, 1.3f);
             break;
         case CONVEYOR:
-            m.steel.tune(sr, rng.range(900.f, 1500.f), beam, 4, 0.12f, 1.5f, rng);
+            m.steel.plate(sr, rng.range(700.f, 1000.f), 5000.f, 8, 0.1f, rng);
+            clank(mid, 15.f, 0.7f, 0.8f, 0.6f, 0.4f); mix(0.6f, 0.6f);
             m.low.tune(sr, rng.range(80.f, 120.f), plate, 3, 0.1f, 0.8f, rng);
             m.rate = rng.range(5.f, 8.f);
             break;
@@ -457,7 +526,7 @@ struct Machinery : Engine {
             for (int i = 0; i < kMachines; i++) {
                 Machine& m = mach[i];
                 m.kind = lay[i];
-                m.steel.reset(); m.low.reset();
+                m.steel.reset(); m.low.reset(); m.clank.reset();
                 m.contact.e = 0.f; m.contact.tone.reset(); m.dark.e = 0.f; m.dark.tone.reset();
                 m.contactLp.reset(); m.darkLp.reset();
                 m.bounceIn = -1.f;
@@ -531,12 +600,12 @@ struct Machinery : Engine {
         float ring = expmap(impact, 0.5f, 2.f);
         if (std::fabs(ring - ringNow) > 1e-4f) {
             ringNow = ring;
-            for (Machine& m : mach) m.steel.ring(sr, ring);
+            for (Machine& m : mach) { m.steel.ring(sr, ring); if (m.clankG > 0.f) m.clank.ring(sr, std::sqrt(ring)); }
         }
         for (int i = 0; i < kMachines; i++) {
             Machine& m = mach[i];
             m.level = i == 0 ? 1.f : clampf(poly * (kMachines - 1) + 1.f - i, 0.f, 1.f);
-            m.steel.tidy(); m.low.tidy();
+            m.steel.tidy(); m.low.tidy(); m.clank.tidy();
             for (int b = 0; b < m.bubs.size(); b++) if (m.bubs.v[b].on) m.bubs.v[b].tidy();
             m.drift.step(rng, dt);
             if (i < active) schedule(ctx, m, dt);
@@ -553,6 +622,7 @@ struct Machinery : Engine {
         float a = amp * m.level * expmap(load, 0.6f, 1.5f);
         if (a > 0.5f) fired = true;
         m.steel.strike(0.5f * a, hard, rng);
+        if (m.clankG > 0.f) m.clank.fire(a, hard, rng);
         if (low > 0.f) {
             m.low.strike(low * a, 0.6f, rng);
             m.dark.fire(sr, rng.range(4.f, 9.f), 0.8f * low * a, 400.f, false);
@@ -584,6 +654,10 @@ struct Machinery : Engine {
             if (m.timer <= 0.f) {
                 m.timer = 1.f / r * rng.range(0.97f, 1.03f);
                 blow(ctx, m, 1.f, 1.f);
+                // the die lands, then the sheet or the stop: seldom one blow
+                m.count = 1 + rng.below(2);
+                m.bounceIn = rng.range(0.03f, 0.1f) * sr;
+                m.bounceAmp = rng.range(0.4f, 0.8f);
                 if (rng.chance(0.3f)) hiss(m, 0.25f, 0.005f, 0.25f, sr);
             }
             break;
@@ -731,6 +805,7 @@ struct Machinery : Engine {
                     m.bounceIn -= 1.f;
                     if (m.bounceIn < 0.f) {
                         m.steel.strike(0.5f * m.bounceAmp * m.level, hard * 0.8f, rng);
+                        if (m.clankG > 0.f) m.clank.fire(m.bounceAmp * m.level, hard, rng);
                         m.contact.fire(sr, 0.4f, 0.3f * m.bounceAmp * m.level * hard, 8000.f, false);
                         if (m.count > 0) {
                             m.count--;
@@ -739,7 +814,8 @@ struct Machinery : Engine {
                         }
                     }
                 }
-                if (m.steel.level > 1e-6f) y += m.steel.step() * 0.35f;
+                if (m.steel.level > 1e-6f) y += m.steel.step() * 0.35f * m.steelG;
+                if (m.clank.live) y += m.clank.step(rng) * m.clankG;
                 if (m.low.level > 1e-6f) { float l = m.low.step(); y += l * 0.9f; lowSum += l; }
                 if (m.contact.e > 1e-4f) y += m.contactLp.lp(m.contact.step(rng));
                 if (m.dark.e > 1e-4f) y += m.darkLp.lp(m.dark.step(rng)) * 2.f;
@@ -777,6 +853,7 @@ struct Machinery : Engine {
                         m.rollPh -= 1.f;
                         m.steel.strike(0.05f * m.level * rng.range(0.5f, 1.f), 0.5f, rng);
                         m.low.strike(0.12f * m.level * rng.range(0.6f, 1.f), 0.5f, rng);
+                        m.clank.fire(0.08f * m.level, 0.5f, rng);
                     }
                     if (rng.uni() < (200.f + 1500.f * rattle) * isr)
                         m.contact.fire(sr, 0.3f, 0.12f * rattle * m.level * rng.range(0.3f, 1.f), 8000.f, false);

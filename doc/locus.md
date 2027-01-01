@@ -550,16 +550,18 @@ Farnell's clock (ch. 43), and four machine rooms around his motor (ch. 44).
   clocks, each its own rate, pitch and case.
 - **Factory**, **Workshop**, **Pump**, **Press** have no patch of their
   own. Each is a room of machines over the book's electric motor, and each
-  machine is made of what it is heard as: struck steel that rings (the
-  modes of a beam, the high ones dying first), heavy thuds, compressed air
-  let out, the whine of a hydraulic pump or a grinder. Factory is two
+  machine is made of what it is heard as: blows that are mostly noise, a
+  burst in four broad bands, often struck twice, with a little short ringing
+  of plates bolted to a frame (only the hammered piece rings out), heavy
+  thuds, compressed air let out, the whine of a hydraulic pump or a
+  grinder. Factory is two
   stamping presses on their own cycles, a conveyor's rollers, air from the
   tooling and parts dropped in a steel bin; Workshop a hammer on steel in
   bursts of strokes, a grinder that bites and lets go, a drill press;
   Pump piston pumps, each stroke a thud, the valve knocking and water
   gurgling, with a relief valve and knocking pipes; Press a hydraulic
-  press whose pump whines up as the ram loads, then the ram lands, the
-  frame rings and the air goes out. Under the machines is the room's own
+  press whose pump whines up as the ram loads, then the ram lands with a
+  crash and the air goes out. Under the machines is the room's own
   roar, loudest in the factory.
 
 The knobs act on the clocks, or on the machines:
