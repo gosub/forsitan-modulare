@@ -2,208 +2,212 @@
 
 ![lusor](../img/lusor.png)
 
-**A generative pianist. It writes phrases for two hands and plays them, with
-timing, loudness and pedal; you say how it plays, not which notes.**
+**lusor is a pianist. It writes music for two hands and plays it, with timing,
+loudness and pedal. You select how it plays. You do not select the notes.**
 
-*lusor* is Latin for a player, one who plays, at a game or on an instrument.
-It does not make sound. It sends polyphonic pitch, gate and velocity, and a
-pedal gate, to a piano module or to any polyphonic voice.
+*lusor* is Latin for a player, of a game or of an instrument.
 
-What it plays is made in layers: a form of phrases that end on cadences, a
-harmony that moves towards each cadence, a figure in the left hand and a
-melody in the right over the same chords. Then it is performed: the tempo
-bends inside a phrase, phrases rise and fall in loudness, the melody leads
-the accompaniment by a few milliseconds, the pedal is changed with the
-chords. Nothing is sampled or learned from recordings: it is tables and
-rules, and the same seed always gives the same piece.
+The module makes no sound. It sends polyphonic pitch, gate and velocity, and a
+pedal gate. Connect them to a piano module or to a polyphonic voice.
+
+The module writes the music in this order:
+
+1. The form: phrases that end on a cadence.
+2. The harmony, which moves to each cadence.
+3. A figure for the left hand and a melody for the right hand.
+4. The performance: the tempo moves, the loudness rises and falls, the melody
+   plays a little before the other notes, and the pedal changes with the chords.
+
+The module uses tables and rules. It uses no recordings and no machine
+learning. The same seed always gives the same music.
 
 ## Quick start
 
-1. Patch **v/oct**, **gate** and **vel** to a polyphonic voice (16 channels),
-   and **sust** to its pedal input if it has one.
-2. It is already playing: a tune over a broken-chord bass in C major.
-3. Turn **style** for another kind of writing and **play** for another way
-   of performing it. The display says which.
-4. Turn **energy** and **artic**: you hear them on the next note. Turn
-   **dens** and **reg**: you hear them from the next bar line.
+1. Connect **v/oct**, **gate** and **vel** to a polyphonic voice with 16
+   channels.
+2. If the voice has a pedal input, connect **sust** to it. The module plays
+   immediately: a melody in C major with broken chords in the bass.
+3. Turn **style** to select a different type of music.
+4. Turn **play** to select a different way to play it. The display shows the
+   two names.
+5. Turn **energy** and **artic**. You hear the change on the next note.
+6. Turn **dens** and **reg**. You hear the change from the next bar.
 
 ## The panel
 
+
+
 ### The display
 
-The first line is the style of writing and the performance style. The second
-is the key: root, scale and key mode.
+The first line shows the style and the performance style. The second line shows
+the key: root, scale and key mode.
 
 ### What it plays
 
-| control | what it does |
+| control | function |
 |---|---|
-| **style** | The style of writing (below). A new style begins with the next phrase. |
-| **play** | The performance style, eleven of them (below). |
-| **root** | The tonic, C to B. |
-| **scale** | Major (up) or minor (down). Which seven notes that means depends on the style: see the table. |
-| **key** | *Strict* (down): every note is in the scale. *Harmonic*: chords and passing notes from outside it, at the rate **chrom** sets. *Free* (up): more of them. |
+| **style** | The type of music (refer to the table below). A new style starts at the next phrase. |
+| **play** | The performance style. There are eleven (refer to the table below). |
+| **root** | The root note, from C to B. |
+| **scale** | Major (up) or minor (down). The notes of the scale change with the style (refer to the table below). |
+| **key** | *Strict* (down): all notes are in the scale. *Harmonic* (center): some chords and notes are not in the scale. **chrom** sets how many. *Free* (up): more notes are not in the scale. |
 
-*Blues* in *strict* is held to its mode, which takes the major third from
-its dominant chord; turn **key** to *free* and **chrom** up for the real
-dominant sevenths and the blue notes.
+Note: with **key** on *strict*, *blues* has no major third in its dominant
+chord. For the usual blues sound, set **key** to *free* and turn **chrom** up.
 
-In *pointillist* there is no key to be in or out of: **scale** picks one of
-two sets of notes with no tonic to lean on, and **key** and **chrom** say
-how often a note ignores the set, up to all twelve notes alike.
+Note: *pointillist* has no key. **scale** selects one of two sets of notes.
+**key** and **chrom** set how frequently a note is not in the set.
 
 | style | what you hear | major / minor |
 |---|---|---|
-| chorale | four even voices, a chord on every beat | major / harmonic minor |
-| sonatina | a tune over a broken-chord bass | major / harmonic minor |
-| nocturne | a slow tune over wide rolled chords, pedal down | major / harmonic minor |
-| waltz | three in a bar: a bass note, then the chord twice | major / harmonic minor |
-| ballad | slow jazz: ninth chords, root then chord in the left hand, a light swing | major / harmonic minor |
-| swing | medium jazz: a walking bass or short chords off the beat, long-short eighths | major / harmonic minor |
-| modal | chords of fourths over a held bass note, one chord for a bar or more | mixolydian / dorian |
-| minimal | no tune: a short figure in each hand, repeated, shifting against the other | major / natural minor |
-| impression | ninth chords sliding in parallel under a five-note tune, pedal down | lydian / natural minor |
-| stride | the left hand leaps between a low bass note and a chord on every beat, under a syncopated, lightly swung tune | major / harmonic minor |
-| song | four chords round and round, one a bar: repeated chords in the right hand, the bass in octaves; it never cadences until it stops | major / natural minor |
-| drift | no pulse to speak of: a few long, soft notes far apart, a low note when the chord changes, bars where the right hand is silent, pedal down | major / natural minor |
-| pointillist | single notes far apart all over the keyboard, short ones and a few held, each at its own loudness; no tonal centre | whole-tone and one note more / octatonic |
-| toccata | one unbroken line of fast notes passed from hand to hand: arpeggios, runs, a moving note against a repeated one; a full chord where the phrase ends | major / harmonic minor |
-| blues | twelve bars round and round: a phrase, the same again, an answer; a boogie figure in the left hand, swung, a tune on five notes with gaps in it | mixolydian / natural minor |
-| invention | two single lines: the right hand states a one-bar figure, the left answers with it a bar later, and so on by turns, a step higher or lower each time | major / harmonic minor |
+| chorale | Four equal voices. A chord on each beat. | major / harmonic minor |
+| sonatina | A melody above broken chords. | major / harmonic minor |
+| nocturne | A slow melody above wide chords. The pedal is down. | major / harmonic minor |
+| waltz | Three beats in a bar: one bass note, then the chord two times. | major / harmonic minor |
+| ballad | Slow jazz with ninth chords. The left hand plays the root, then the chord. Light swing. | major / harmonic minor |
+| swing | Medium jazz. A walking bass, or short chords between the beats. Long and short eighth notes. | major / harmonic minor |
+| modal | Chords of fourths above a long bass note. One chord for one bar or more. | mixolydian / dorian |
+| minimal | No melody. Each hand repeats a short figure, and the two figures move against each other. | major / natural minor |
+| impression | Ninth chords that move in parallel below a melody of five notes. The pedal is down. | lydian / natural minor |
+| stride | The left hand plays a low note, then a chord, on each beat. The melody is syncopated, with a light swing. | major / harmonic minor |
+| song | Four chords that repeat, one in each bar. The right hand repeats the chords, and the bass plays octaves. There is no cadence until the music stops. | major / natural minor |
+| drift | Almost no beat. Some long, soft notes, far apart. A low note when the chord changes. In some bars the right hand is silent. The pedal is down. | major / natural minor |
+| pointillist | Single notes across the full keyboard, far apart. Most are short. Each note has its own loudness. | whole-tone and one more note / octatonic |
+| toccata | One line of fast notes that goes from hand to hand. A full chord at the end of the phrase. | major / harmonic minor |
+| blues | Twelve bars that repeat: a phrase, the same phrase, an answer. The left hand plays a boogie figure with swing. The melody has five notes. | mixolydian / natural minor |
+| invention | Two single lines. The right hand plays a figure of one bar. The left hand answers one bar later. Then the figure starts one step higher or lower. | major / harmonic minor |
 
 | play | how it sounds |
 |---|---|
-| rigid | on the grid, one loudness a hand, no pedal |
-| singing | the tune a little ahead and above, phrases that rise and fall |
-| romantic | much rubato, much pedal, a long slowing into each close |
-| nervous | detached, uneven, the beats pushed |
-| contemplative | soft, slow into cadences, long breaths |
-| laid back | the tune sits behind the beat |
-| driving | everything slightly ahead of the beat, the beats marked, the tempo held |
-| light | quiet, short and dry, the top voice brought out |
-| heavy | loud, the bass brought out, chords rolled from the bottom up, the pedal down |
-| hesitant | a small wait before the notes that matter: the long ones, the high one, the one after a leap |
-| dramatic | a long climb to the phrase's peak, then suddenly soft |
+| rigid | On the beat. Each hand has one loudness. No pedal. |
+| singing | The melody is a little early and louder. The phrases rise and fall. |
+| romantic | The tempo moves much. Much pedal. The music slows down at the end of each phrase. |
+| nervous | Short, irregular notes. The beats are early. |
+| contemplative | Soft. Slow at the cadences, with long pauses. |
+| laid back | The melody is later than the beat. |
+| driving | All notes are a little early. The beats are strong, and the tempo is constant. |
+| light | Quiet, short and dry. The highest voice is louder. |
+| heavy | Loud, with a strong bass. The chords start from the lowest note. The pedal is down. |
+| hesitant | A short wait before the important notes. |
+| dramatic | The loudness rises slowly to the peak of the phrase. Then the music is suddenly soft. |
 
 ### How it plays
 
-| control | what it does |
+| control | function |
 |---|---|
-| **dens** | Notes per beat. The right hand follows it in every style. The left hand chooses among the figures of its style: in **minimal**, **blues**, **swing** and **toccata** it moves a lot, in **waltz** and **chorale** hardly at all. |
-| **energy** | Loudness, how far loud and soft are apart, and how often the chordal and climax textures come. |
-| **vary** | How far the choices stray from the likely one. Low is plain, high is restless. |
-| **reg** | Where on the keyboard: both hands up or down, an octave each way. |
-| **bal** | Left hand against right. In the middle both play; fully left or right, one hand rests. |
-| **rubato** | How much the tempo bends inside a phrase. At zero every note is on the beat grid. At full a note can be more than half a beat off the clock inside a long phrase; the phrase still ends on it. |
-| **artic** | Short and detached at zero, as written in the middle, overlapping at full. |
-| **chrom** | How much comes from outside the scale. Does nothing while **key** is strict. |
-| **phrase** | Phrase length: two-bar phrases at zero, eight-bar ones at full. *Blues* is always in phrases of four bars, *song* of four or eight. |
+| **dens** | The number of notes in each beat. The right hand follows it in all styles. The left hand follows it well in **minimal**, **blues**, **swing** and **toccata**, and very little in **waltz** and **chorale**. |
+| **energy** | The loudness, the difference between loud and soft, and how frequently the full chords come. |
+| **vary** | How unusual the notes are. Low values give simple music. High values give restless music. |
+| **reg** | The position on the keyboard. It moves the two hands up or down by a maximum of one octave. |
+| **bal** | The balance of the left hand and the right hand. At the center, the two hands play. At each end, one hand is silent. |
+| **rubato** | How much the tempo moves in a phrase. At zero, each note is on the beat. At the maximum, a note can be more than half a beat early or late. The phrase always ends on the beat. |
+| **artic** | The length of the notes. At zero, they are short. At the center, they have the written length. At the maximum, they overlap. |
+| **chrom** | How many notes are not in the scale. It has no effect when **key** is strict. |
+| **phrase** | The length of the phrases, from two bars to eight bars. *Blues* always has four bars. *Song* has four or eight. |
 
 ### The jacks under the controls
 
-Every knob and switch but **seed** has a jack right under it.
+Each knob and switch has a jack immediately below it. **seed** does not have
+one.
 
-| jack under | what a voltage does |
+| jack below | what a voltage does |
 |---|---|
-| a plain knob (**dens**, **energy**, **vary**, **reg**, **bal**, **rubato**, **artic**, **chrom**, **phrase**) | Adds to the knob: 10 V is its whole travel, negative voltages turn it down. |
-| **style**, **play** | Steps on from the knob's position: 10 V is the whole list. |
-| **key** | Steps on from the switch: 5 V a step. |
-| **scale** | A gate: while it is high you get the scale the switch does not show. |
-| **root** | 1 V an octave, added to the knob, to the nearest semitone. |
-| **tempo** | 1 V an octave around the knob: +1 V is twice as fast. Not used while **clock** is patched. |
-| **run**, **rst** | The same as the button above: a gate for **run**, a trigger for **rst**. |
+| **dens**, **energy**, **vary**, **reg**, **bal**, **rubato**, **artic**, **chrom**, **phrase** | Adds to the knob. 10 V is the full range. A negative voltage turns the knob down. |
+| **style**, **play** | Moves from the position of the knob. 10 V is the full list. |
+| **key** | Moves from the position of the switch. 5 V is one step. |
+| **scale** | A gate. While it is high, the module uses the other scale. |
+| **root** | 1 V for each octave. The voltage adds to the knob and goes to the nearest semitone. |
+| **tempo** | 1 V for each octave. +1 V is two times as fast. It has no effect when **clock** is connected. |
+| **run**, **rst** | The same function as the button: a gate for **run**, a trigger for **rst**. |
 
-The display shows the style, the manner and the key as the jacks have made
-them.
+The display shows the style, the performance style and the key with the effect
+of the jacks.
 
-How soon a knob is heard depends on what it changes:
+Some changes come immediately, and some come later:
 
-- **At once**, from the next note struck: how loud (**energy**, and **bal**
-  between the hands), how long each note is held (**artic**) and how the
-  tempo bends (**rubato**). **bal** turned all the way to one side silences
-  the other hand at once too.
-- **From the next bar line**: everything that changes which notes are
-  written. The phrase being played is written again with the new setting
-  and takes over there. That includes the rest of what **energy**, **bal**
-  and **artic** do (chord tones under the tune, the pedal).
-- **From the next phrase**, because a phrase is planned around them: a new
-  **style**, a new **phrase** length, and a change of texture from
-  **energy**.
+- **On the next note**: the loudness (**energy** and **bal**), the length of the
+  notes (**artic**) and the movement of the tempo (**rubato**). If you turn
+  **bal** fully to one side, the other hand stops immediately.
+- **On the next bar**: all changes of the written notes. The module writes the
+  phrase again with the new setting. This includes the other effects of
+  **energy**, **bal** and **artic** (the chord notes below the melody and the
+  pedal).
+- **On the next phrase**: a new **style**, a new **phrase** length, and a change
+  of the type of chords from **energy**.
 
 ### Time
 
-| control | what it does |
+| control | function |
 |---|---|
-| **tempo** | 30 to 240 beats a minute, when nothing is patched to **clock**. |
-| **clock** | The jack under **seed**: an external clock. One pulse a beat, or 2, 4, 24 or 48 (menu). The tempo is the mean of the last eight pulses. |
-| **run** | The lit button, or a gate on the jack under it: high plays, low stops and lets every key go. It resumes where it stopped. |
-| **rst** | The button, or a trigger on the jack under it: every gate and the pedal go low at once and the piece starts again from its first bar. |
-| **seed** | 1 to 99, each a different piece. Turning it resets. |
+| **tempo** | From 30 to 240 beats each minute, when **clock** is not connected. |
+| **clock** | The jack below **seed**, for an external clock. It accepts 1, 2, 4, 24 or 48 pulses each beat (context menu). The tempo is the average of the last eight pulses. |
+| **run** | A button with a light, or a gate at the jack below it. High: the module plays. Low: it stops and releases all keys. It starts again from the same point. |
+| **rst** | A button, or a trigger at the jack below it. All gates and the pedal go low, and the music starts again from the first bar. |
+| **seed** | From 1 to 99. Each number is a different piece of music. When you turn it, the music starts again. |
 
-With a clock patched, lusor still plays rubato, but it cannot drift: it
-meets the clock exactly where every phrase begins and at the bar line of
-every phrase's last chord. Between those points it may be early or late by
-a fraction of a beat. Set **rubato** to zero, or **play** to rigid, to keep every note on
-the grid.
+With a clock, the notes can still be a little early or late. But the music is
+exactly on the clock at the start of each phrase and at the bar of its last
+chord. To keep all notes on the beat, set **rubato** to zero or **play** to
+rigid.
 
-If the clock stops, lusor waits two beats, then lets every key and the pedal
-go; it picks up again when the clock returns. If the cable is pulled it
-carries on at the **tempo** knob.
+If the clock stops, the module waits for two beats. Then it releases all keys
+and the pedal. It continues when the clock starts again. If you disconnect the
+cable, the module uses the **tempo** knob.
 
 ### Outputs
 
-| jack | what it carries |
+| jack | function |
 |---|---|
-| **v/oct** | Pitch, polyphonic, 0 V at middle C. |
+| **v/oct** | The pitch, polyphonic. 0 V is middle C. |
 | **gate** | 10 V while a key is down, polyphonic. |
-| **vel** | Velocity, 0 to 10 V, polyphonic. |
-| **sust** | The sustain pedal: 10 V while it is down. |
+| **vel** | The velocity, from 0 V to 10 V, polyphonic. |
+| **sust** | The sustain pedal. 10 V while it is down. |
 | **eop** | A trigger at the end of each phrase. |
 
-All three polyphonic outputs always carry the number of channels set in the
-menu (16 unless changed). A note's pitch and velocity are on the jacks one
-sample before its gate rises. A new note takes the channel that has been
-silent longest, so a voice's release is cut as late as possible; only when
-every channel is in use does the oldest note give way. When the same key is
-struck again its gate drops for a millisecond first.
+The three polyphonic outputs always have the number of channels that you set in
+the context menu. The default is 16. The pitch and the velocity of a note come
+one sample before its gate.
 
-The gates are the fingers only: a key held by the pedal has a low gate. A
-voice with no pedal input will sound drier than the same notes on a piano.
+A new note uses the channel that was silent for the longest time. If all
+channels are in use, the oldest note stops. If the same key plays again, its
+gate goes low for 1 ms first.
+
+Note: the gates show only the fingers. If the pedal holds a note, its gate is
+low. Thus a voice with no pedal input sounds drier than a piano.
 
 ## Context menu
 
-- **Clock input**: 1, 2, 4, 24 or 48 pulses a beat.
-- **Polyphony**: 4, 8, 12 or 16 channels. With fewer channels than notes,
-  the oldest note is cut.
+- **Clock input**: 1, 2, 4, 24 or 48 pulses each beat.
+- **Polyphony**: 4, 8, 12 or 16 channels. If there are more notes than channels,
+  the oldest note stops.
 - **When run goes off**:
-  - *Stop at once* (the default) silences everything the moment **run**
-    goes off.
-  - *Finish the current phrase* plays on to the end of the phrase under way,
-    then stops.
-  - *Finish at the answering phrase* does the same, and when that phrase
-    ends on a question plays its answer too, so the stop falls on a close;
-    never more than one phrase further.
+  - **Stop at once** (the default): the music stops immediately.
+  - **Finish the current phrase**: the music stops at the end of the phrase.
+  - **Finish at the answering phrase**: the same, but if the phrase ends as a
+    question, the module also plays the answer. It plays a maximum of one more
+    phrase.
 
-  The run light is dim while it finishes. Turning **run** on again before
-  the end cancels the stop; turned on after it, the next phrase begins.
+  While the module completes the phrase, the light of **run** is dim. If you set
+  **run** on again before the end, the music does not stop. If you set it on
+  after the end, the next phrase starts.
 
 ## Patch ideas
 
-- **Two voices.** Send the same outputs to a piano and, through a slew or a
-  delay, to a pad: the pad follows the pianist.
-- **Conducted.** A clock with swing or a tempo ramp on **clock**: lusor
-  follows the conductor and still phrases against it.
-- **Steered by the patch.** An envelope follower on **energy**, a slow LFO
-  on **dens**: it plays more when the rest of the patch does.
-- **A piece in sections.** **eop** into a sequencer's clock, the sequencer
-  into **style** or **play**: a new manner every few phrases.
-- **A section.** Use **eop** to switch something else every phrase: a filter
-  setting, another sequence, the **root**.
+- **Two voices.** Send the outputs to a piano. Also send them to a pad, through
+  a slew or a delay. The pad follows the pianist.
+- **Conducted.** Connect a clock with swing or a clock that changes its tempo.
+  The module follows the clock and keeps its phrases.
+- **Controlled by the patch.** Connect an envelope follower to **energy** and a
+  slow LFO to **dens**. The module plays more when the patch is louder.
+- **Music in sections.** Connect **eop** to the clock of a sequencer, and the
+  sequencer to **style** or **play**. The music changes after some phrases.
+- **A change at each phrase.** Use **eop** to change something different: a
+  filter, a sequence or the **root**.
 
 ## Notes
 
-- Two lusors with the same seed and settings play the same piece.
-- What it writes is measured by `test/lusor_probe`, the module by
-  `test/smoke_lusor`. The design is in [design/lusor.md](design/lusor.md).
-- Not built: separate outputs for each hand, a chord output and input,
-  half pedalling.
+- Two modules with the same seed and the same settings play the same music.
+- `test/lusor_probe` measures the music, and `test/smoke_lusor` tests the
+  module. The design is in [design/lusor.md](design/lusor.md).
+- The module does not have separate outputs for each hand, a chord input or
+  output, or a half pedal.

@@ -2,73 +2,73 @@
 
 ![libella](../img/libella.png)
 
-**pellicula's expander: the eight voices in a stereo mix, each panned
-where it was when it was hit, plus each voice's end and envelope as
-polyphonic CV.**
+**libella is an expander for pellicula. It gives a stereo mix of the eight
+voices. Each voice gets its pan position when it is hit. Two more outputs give
+the end and the envelope of each voice.**
 
-*libella* is Latin for a little balance (the diminutive of *libra*), and
-also a spirit level; the panel carries a small balance where the title
-would be. Put it **directly to the right of a pellicula**: it does nothing
-on its own, and every output stays at 0 V until a pellicula is on its
-left.
+*libella* is Latin for a small balance (from *libra*), and also for a spirit
+level. The panel shows a small balance in place of the title.
+
+Put the module **immediately to the right of a pellicula**. If there is no
+pellicula on its left, all outputs stay at 0 V.
 
 ## Pan
 
-Every voice goes into **L** and **R** with an equal-power law: centred, it
-sits at -3 dB on each side; hard left, at full level on L and nothing on R.
-pellicula's own **mix** output is unchanged and still mono.
+Each voice goes to **L** and **R**. At the center, its level is -3 dB on each
+side. Fully left, it has its full level on L and is silent on R. The **mix**
+output of pellicula does not change.
 
-A voice's position is decided **at the hit** and held until the next one,
-as pellicula holds its sample and decay. Moving the pan while a voice
-rings does not sweep its tail; the next hit lands in the new place. With a
-random source on **pan**, every hit lands somewhere new.
+A voice gets its position **when it is hit**, and keeps it until the next hit.
+If you move the pan while a voice plays, the voice does not move. With a random
+voltage on **pan**, each hit has a different position.
 
 ### spread
 
-With **pan** unpatched, **spread** fans the voices across the field, as
-pavo does: at 0 all eight sit in the centre, at 100% voice 1 is hard left,
-voice 8 hard right and the others evenly between.
+If **pan** is not connected, **spread** puts the voices at different positions.
+At 0, all voices are at the center. At 100%, voice 1 is fully left, voice 8 is
+fully right, and the other voices are at equal distances between them.
 
 ### pan
 
--5 V is left, +5 V right, 0 V the centre, and **spread** scales it: at
-50%, +5 V puts a voice half way to the right.
+-5 V is left, 0 V is the center, and +5 V is right. **spread** sets the range:
+at 50%, +5 V puts a voice halfway to the right.
 
-A **mono** cable places every voice, each at the moment it is hit: a
-random voltage here sends every hit somewhere new. A **polyphonic** cable
-places voice 1 by channel 1, voice 2 by channel 2, and so on; a voice with
-no channel on it (voices 3 to 8 under a two-channel cable, say) is fanned
-by **spread** as if pan were unpatched. This is where libella parts from
-pellicula's own poly jacks, where a mono cable drives only voice 1.
+- With a **mono** cable, the voltage sets the position of each voice when it is
+  hit.
+- With a **polyphonic** cable, channel 1 sets voice 1, channel 2 sets voice 2,
+  and so on. A voice with no channel gets its position from **spread**.
+
+Note: this is different from the inputs of pellicula, where a mono cable
+controls only voice 1.
 
 ## eoc
 
-A polyphonic trigger, one channel per voice, fired when the voice **ends**:
-when its sample runs out, or when its decay has fallen below -60 dB,
-whichever comes first. A voice cut by its choke group ends too; a voice
-hit again while it still sounds does not end, and fires only when the new
-hit is over.
+This output has one channel for each voice. It sends a trigger when the voice
+**ends**: at the end of the sample, or when its decay goes below -60 dB. If a
+different voice of the same choke group stops a voice, that voice also ends.
+If you hit a voice again while it plays, the trigger comes only at the end of
+the last hit.
 
-From the menu, **EOC output behaviour** turns it into a **gate**: high
-while the voice sounds, low once it ends.
+To get a **gate**, use **EOC output behaviour** in the context menu. The gate
+is high while the voice plays.
 
 ## env
 
-A polyphonic CV, one channel per voice: the voice's decay envelope, 10 V at
-the hit and falling with pellicula's **decay**, 0 V when the voice is
-silent. With decay at its maximum the envelope stays at 10 V until the
-sample ends. It does not follow the voice's **level**.
+This output has one channel for each voice. It gives the decay envelope of the
+voice: 10 V at the hit, and then down with the **decay** of pellicula. It is
+0 V when the voice is silent. With decay at the maximum, it stays at 10 V until
+the end of the sample. The **level** of the voice does not change it.
 
 ## The lights
 
-The lights on **L** and **R** show each side's level.
+The lights on **L** and **R** show the level of each side.
 
 ## Menu
 
-- **EOC output behaviour**: **Trigger** (default), a 1 ms pulse when a
-  voice ends, or **Gate**, high while it sounds.
+- **EOC output behaviour**:
+  - **Trigger** (the default): a pulse of 1 ms when a voice ends.
+  - **Gate**: high while the voice plays.
 
 ## Timing
 
-Rack passes an expander's message one frame late, so everything libella
-puts out is one sample behind pellicula's own outputs.
+All outputs of libella are one sample later than the outputs of pellicula.
