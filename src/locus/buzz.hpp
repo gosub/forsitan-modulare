@@ -34,6 +34,10 @@
 // wander is the patch's at 48 kHz at any rate. The patches' random on/off
 // gate (noise through two lop~ 0.2, its sign) and their fixed pan are left
 // to the flight below, which lands and places the insects.
+// After recordings, where the patches were far too thin: the fly keeps its
+// beat (hip~ 120, not 700, and 195 Hz) and is softened over 2.2 kHz; the bee
+// and the swarm beat at 235-240 Hz and are mostly that beat and the next few
+// partials, the patch's band at 6 kHz only a trace over them.
 //
 // What is ours, the flight: each insect wanders round a resting place on a
 // damped spring, with darts (Erratic), lands now and then (flies, bees) and
@@ -65,7 +69,7 @@ struct Buzz : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {29.4f, 2.0f, 25.f, 26.f};
+        static const float t[4] = {29.4f, 2.0f, 1.6f, 1.3f};
         return t[variant];
     }
     enum { MOSQUITO, FLY, BEE, SWARM };
@@ -122,7 +126,7 @@ struct Buzz : Engine {
         Spot spot;
         float d0 = 0.f, d1 = 0.f, g0 = 0.f, g1 = 0.f;
         void reset() { line.clear(); spot.reset(); d0 = d1 = g0 = g1 = 0.f; }
-        void update(Context& ctx, float x, float y, float z, bool jump) {
+        void update(Context& ctx, float x, float y, float z, bool jump, bool fades) {
             float horiz = std::sqrt(x * x + y * y);
             float dist = std::max(0.12f, std::sqrt(horiz * horiz + z * z));
             float az = x / std::max(0.05f, horiz) * (horiz / (horiz + 0.15f));
@@ -132,6 +136,8 @@ struct Buzz : Engine {
             // inside a metre and a half the softened law of Space gives way
             // to something closer to the inverse law: the whine at the ear
             float near = std::min(6.f, 1.5f / std::min(1.5f, dist));
+            // and across the room a single insect is soon faint
+            if (fades && dist > 1.5f) near = 1.5f / dist;
             g0 = jump ? near : g1;
             g1 = near;
             spot.update(*ctx.space, az, dist / kNominal, jump);
@@ -168,6 +174,8 @@ struct Buzz : Engine {
         Lop la1, la2, lb1, lb2;  // fly: lop~ 4 x2, lop~ 5 x2; mosquito/bee: lop~ 0.2, lop~ 1
         Hip h1, h2;              // the wings' hip~ 700
         PdBp bp1, bp2;           // the wings' bp~
+        Svf body;                // a bee's own weight of sound, low
+        float air = 0.f, hp = 0.f;
         BuzzMover mover;
     };
     Insect in[kMax];
@@ -200,9 +208,9 @@ struct Buzz : Engine {
     const Kind& kind() const {
         static const Kind k[4] = {
             {600.f, 0.06f, 0.7f, 0.12f, 1.2f, 3.5f, 0.6f, 30.f, 3.f, 2.0f, 0.8f},
-            {220.f, 0.10f, 2.5f, 0.25f, 1.5f, 5.0f, 1.6f, 8.f, 4.f, 3.0f, 1.f},
-            {300.f, 0.05f, 3.5f, 0.3f, 2.0f, 6.0f, 1.0f, 10.f, 3.f, 3.0f, 1.f},
-            {300.f, 0.07f, 1.4f, 0.6f, 4.0f, 9.0f, 1.4f, 0.f, 0.f, 2.5f, 1.f},
+            {195.f, 0.10f, 2.5f, 0.25f, 1.5f, 5.0f, 1.6f, 8.f, 4.f, 3.0f, 1.f},
+            {235.f, 0.05f, 3.5f, 0.3f, 2.0f, 6.0f, 1.0f, 10.f, 3.f, 3.0f, 1.f},
+            {240.f, 0.08f, 1.4f, 0.6f, 4.0f, 9.0f, 1.4f, 0.f, 0.f, 2.5f, 1.f},
         };
         return k[variant];
     }
@@ -243,9 +251,12 @@ struct Buzz : Engine {
             } else {
                 a.la1.set(sr, 0.2f); a.lb1.set(sr, 1.f);
             }
-            a.h1.set(sr, 700.f); a.h2.set(sr, 700.f);
+            // the patch cuts at 700 Hz and leaves a fly without its beat
+            float cut = variant == FLY ? 120.f : 700.f;
+            a.h1.set(sr, cut); a.h2.set(sr, cut);
             float bf = variant == MOSQUITO ? 8000.f : 6000.f;
             a.bp1.set(sr, bf, 12.f); a.bp2.set(sr, bf, 12.f);
+            a.body.set(sr, 520.f * std::sqrt(a.f0 / k.beat), 1.3f);
         }
         place(rng, cax, cay, k.home0, k.home1);
         cx = cax; cy = cay; cvx = cvy = 0.f;
@@ -412,7 +423,7 @@ struct Buzz : Engine {
                     }
                 }
             }
-            a.mover.update(ctx, a.x, a.y, a.z, wasSilent);
+            a.mover.update(ctx, a.x, a.y, a.z, wasSilent, variant == FLY || variant == BEE);
 
         }
     }
@@ -424,6 +435,7 @@ struct Buzz : Engine {
         if (eventDue) { bus.event[0] = 1; eventDue = false; }
         const float* t = cs;
         float nscale = std::sqrt(ctx.sr / 48000.f);
+        float airK = 1.f - std::exp(-kTwoPi * 2200.f * isr), hpK = 1.f - std::exp(-kTwoPi * 110.f * isr), flyK = 1.f - std::exp(-kTwoPi * 2200.f * isr);
         for (int i = 0; i < kMax; i++) {
             Insect& a = in[i];
             if (a.amp <= 0.f) continue;
@@ -444,6 +456,8 @@ struct Buzz : Engine {
                     a.ph1 += std::max(0.f, f) * isr; a.ph1 -= (float)(int)a.ph1;
                     a.ph2 += std::max(0.f, f + 3.f * depthMul * nb) * isr; a.ph2 -= (float)(int)a.ph2;
                     out = (a.h1.step(flywing(t, a.ph1, res)) + a.h2.step(flywing(t, a.ph2, res))) * 0.1f;
+                    a.air += flyK * (out - a.air);
+                    out = a.air;
                 } else {
                     // mosquito / bee from insectsall.pd
                     float nz = rng.bi() * nscale;
@@ -455,6 +469,17 @@ struct Buzz : Engine {
                     a.ph2 += std::max(0.f, f2) * isr; a.ph2 -= (float)(int)a.ph2;
                     float p1 = a.ph1 > thresh ? 1.f : 0.f, p2 = a.ph2 > thresh ? 1.f : 0.f;
                     out = (a.bp1.step(p1) + a.bp2.step(p2)) * 0.02f;
+                    if (variant != MOSQUITO) {
+                        // the patch keeps only a band at 6 kHz, which makes
+                        // a thin whistle of a bee: what a bee is heard by is
+                        // the beat itself and the next few partials, with a
+                        // softer buzz over them and the patch's band on top
+                        float x = (p1 + p2) * 0.5f;
+                        a.air += airK * (x - a.air);
+                        float low = a.body.lp(x) + 0.32f * a.air;
+                        a.hp += hpK * (low - a.hp);
+                        out = low - a.hp + out * 0.1f;
+                    }
                 }
                 out *= lv;
                 if (variant == SWARM) a.mover.putStill(out, bus, n);

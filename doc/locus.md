@@ -360,7 +360,8 @@ Farnell's flying insects (ch. 50 and the insect collection):
   (the book: modulating each wing separately sounds completely wrong).
 - **Mosquito**: the collection's mosquito, two thin pulse trains at about
   600 Hz through a high band, one a little off the other.
-- **Bee**: the collection's bee, the same patch lower, about 300 Hz.
+- **Bee**: the same two wings lower, about 235 Hz, and heard mostly in that
+  beat and the next few partials, as in recordings.
 - **Swarm**: many bees round a cloud that does the wandering and the
   passing.
 
