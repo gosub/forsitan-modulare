@@ -395,7 +395,7 @@ pond.
 - **count**: one frog to thirty-two.
 - **activity**: rests, bout length and call rate.
 - **sync**: the middle is every frog for itself; above it they fall into
-  step and call together, below it they push apart and take turns, as real
+  step and call together, the same phrase, below it they push apart and take turns, as real
   choruses of peepers and tree frogs do.
 - **pitch**: 0.7 to 1.4 times.
 - **response**: a call wakes a resting frog of the same kind, which joins in.

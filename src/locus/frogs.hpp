@@ -75,6 +75,10 @@ struct Frogs : Engine {
     float restMul = 1.f, boutMul = 1.f, rateMul = 1.f, coupling = 0.f, pitchMul = 1.f, response = 0.5f;
     // the mean field per species
     float meanC[birdsdata::SPECIES_COUNT], meanS[birdsdata::SPECIES_COUNT];
+    // in step, frogs of a kind call the same phrase: what the last one began,
+    // and how long ago
+    int lastPh[birdsdata::SPECIES_COUNT];
+    float lastAge[birdsdata::SPECIES_COUNT];
 
     bool pond() const { return variant == birdsdata::kFrogCount; }
     int speciesOf(int i) const {
@@ -112,7 +116,7 @@ struct Frogs : Engine {
             // and the first calls within a second, even a slow toad
             if (i == 0) f.theta = 1.f - std::min(0.9f, rng.range(0.2f, 1.f) * callRate(sp));
         }
-        for (int k = 0; k < birdsdata::SPECIES_COUNT; k++) meanC[k] = meanS[k] = 0.f;
+        for (int k = 0; k < birdsdata::SPECIES_COUNT; k++) { meanC[k] = meanS[k] = 0.f; lastPh[k] = 0; lastAge[k] = 1e6f; }
     }
 
     void control(Context& ctx, const Controls& c) override {
@@ -125,6 +129,7 @@ struct Frogs : Engine {
         // -1..1 around the middle, squared with its sign so the middle is wide
         float k = (c.p[1] - 0.5f) * 2.f;
         coupling = k * std::fabs(k) * 2.5f;
+        float step = std::max(0.f, k); // how closely they keep to one another
         pitchMul = expmap(c.p[2], 0.7f, 1.4f);
         response = c.p[3];
         Space& sp = *ctx.space;
@@ -142,6 +147,7 @@ struct Frogs : Engine {
             n[f.s.species]++;
         }
         for (int s = 0; s < SPECIES_COUNT; s++) {
+            lastAge[s] += dt;
             meanC[s] = n[s] ? sc[s] / n[s] : 0.f;
             meanS[s] = n[s] ? ss[s] / n[s] : 0.f;
         }
@@ -158,7 +164,7 @@ struct Frogs : Engine {
             float base = callRate(S) * rateMul;
             float th = kTwoPi * f.theta;
             float pull = coupling * base * (meanS[b.species] * std::cos(th) - meanC[b.species] * std::sin(th));
-            f.theta += std::max(0.f, base * f.omega + pull) * dt;
+            f.theta += std::max(0.f, base * (1.f + (f.omega - 1.f) * (1.f - 0.7f * step)) + pull) * dt;
             bool wrap = f.theta >= 1.f;
             if (wrap) f.theta -= (float)(int)f.theta;
             if (b.resting) {
@@ -181,7 +187,10 @@ struct Frogs : Engine {
                     if (u <= 0.f) break;
                 }
             }
-            b.begin(S.phraseAt + ph, 1.f + S.stretch * rng.bi(), f.pitch * pitchMul);
+            if (step > 0.f && rng.chance(step) && lastAge[b.species] < 0.6f) ph = lastPh[b.species];
+            lastPh[b.species] = ph;
+            lastAge[b.species] = 0.f;
+            b.begin(S.phraseAt + ph, 1.f + S.stretch * (1.f - 0.85f * step) * rng.bi(), f.pitch * pitchMul);
             b.pendingEvent = true;
             if (--b.boutLeft <= 0) {
                 b.resting = true;
