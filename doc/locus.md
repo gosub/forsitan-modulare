@@ -588,8 +588,8 @@ pipe of two delays feeding each other. Beside the pipe is the breath of the
 air it moves, after recordings. The fan winds up and down slowly
 when **speed** moves, as the patch's does. The variants are the patch's
 controls set differently: the Fan is the patch as saved, two blades; the
-Air conditioner a slow three-bladed propeller over a heavier motor, in a
-box rather than a pipe; the Duct a fan far up a long duct, the pipe live;
+Air conditioner a steady rush of air from a box, with a compressor's mains
+hum under it and only a trace of its three slow blades, after recordings; the Duct a fan far up a long duct, the pipe live;
 the Extractor small and fast behind a grille, in a short housing. Fan sends
 no events.
 

@@ -76,21 +76,25 @@ struct Fan : Engine {
         float aMs, fbA, bMs, fbB; // the pipe
         float factor;           // distance
         float airHz, airLevel;  // the air it moves, heard beside the pipe
+        float tone, stir;       // the blades' own tone, and how far they stir the air
+        float hum, rumble;      // a compressor: its mains hum, and the box shaking
     };
     static const Preset& preset(int v) {
         static const Preset p[4] = {
             // Fan: the patch's preset (main-speed 22, two blades, width 4,
             // fan-noise 0.2, fan-level 0.5, motor 20 / 0.2 / 0.05 / 0.1 /
             // 0.3, pipe 22 ms 0.3, 70 ms 0.499)
-            {11.f, 44.f, 1, 4.f, 0.2f, 700.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 22.f, 0.3f, 70.f, 0.499f, 0.8f, 320.f, 0.09f},
-            // Air conditioner: a slow three-bladed propeller over a heavier
-            // motor, a box rather than a pipe
-            {6.f, 24.f, 2, 3.f, 0.3f, 500.f, 0.5f, 25.f, 0.1f, 0.08f, 0.1f, 0.4f, 13.f, 0.3f, 31.f, 0.4f, 1.f, 500.f, 0.055f},
+            {11.f, 44.f, 1, 4.f, 0.2f, 700.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 22.f, 0.3f, 70.f, 0.499f, 0.8f, 320.f, 0.09f, 1.f, 1.f, 0.f, 0.f},
+            // Air conditioner: after recordings, a steady rush of air out of
+            // a box, a compressor's mains hum under it and only a trace of
+            // the three slow blades: with their tone as strong as a fan's it
+            // was an engine idling
+            {6.f, 24.f, 2, 3.f, 0.3f, 500.f, 0.5f, 25.f, 0.03f, 0.08f, 0.1f, 0.4f, 13.f, 0.3f, 31.f, 0.4f, 1.f, 500.f, 0.055f, 0.12f, 0.2f, 0.0045f, 0.05f},
             // Duct: the fan far up a long ventilation duct, the pipe live
-            {10.f, 40.f, 3, 5.f, 0.25f, 600.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 37.f, 0.35f, 150.f, 0.5f, 1.f, 250.f, 0.10f},
+            {10.f, 40.f, 3, 5.f, 0.25f, 600.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 37.f, 0.35f, 150.f, 0.5f, 1.f, 250.f, 0.10f, 1.f, 1.f, 0.f, 0.f},
             // Extractor: small and fast behind a grille, a short housing,
             // the motor geared lower
-            {20.f, 80.f, 4, 6.f, 0.35f, 1200.f, 0.5f, 12.f, 0.25f, 0.1f, 0.1f, 0.3f, 9.f, 0.25f, 26.f, 0.35f, 0.8f, 800.f, 0.045f},
+            {20.f, 80.f, 4, 6.f, 0.35f, 1200.f, 0.5f, 12.f, 0.25f, 0.1f, 0.1f, 0.3f, 9.f, 0.25f, 26.f, 0.35f, 0.8f, 800.f, 0.045f, 1.f, 1.f, 0.f, 0.f},
         };
         return p[v];
     }
@@ -104,7 +108,8 @@ struct Fan : Engine {
     Line<kB> lb;
     PdLop speedLop;
     PdBp fanBand, brushBand;
-    OnePole airA, airB;
+    OnePole airA, airB, boxLp;
+    float humPh = 0.f;
     float airG = 0.f;
     DcBlock dc;
     Spot spot;
@@ -129,7 +134,7 @@ struct Fan : Engine {
         fanBand.reset(); brushBand.reset();
         fanBand.set(sr, p.noiseHz, 1.f);
         brushBand.set(sr, 4000.f, 1.f);
-        airA.reset(); airB.reset();
+        airA.reset(); airB.reset(); boxLp.reset(); boxLp.setFreq(sr, 110.f); humPh = rng.uni();
         airA.setFreq(sr, p.airHz); airB.setFreq(sr, 4.f * p.airHz);
         dc = DcBlock();
         dc.setSampleRate(sr);
@@ -176,7 +181,7 @@ struct Fan : Engine {
             // the fan
             float cs = std::cos(kTwoPi * ph * halfBlades) * width;
             float pulse = 1.f / (1.f + cs * cs);
-            float fan = (pulse + 0.4f * pulse * fanBand.step(rng.bi()) * fanNoise) * p.fanLevel;
+            float fan = (p.tone * pulse + 0.4f * pulse * fanBand.step(rng.bi()) * fanNoise) * p.fanLevel;
 
             // the motor
             float d = ph * p.motorRatio;
@@ -197,8 +202,16 @@ struct Fan : Engine {
 
             // the air itself: a broad breath which the blades stir
             float w = airB.lp(rng.bi());
-            float air = (airA.lp(w) + 0.12f * w) * (0.75f + 0.5f * pulse) * airG * in;
+            float air = (airA.lp(w) + 0.12f * w) * (1.f + p.stir * (0.5f * pulse - 0.25f)) * airG * in;
             air *= std::sqrt(sp / (0.5f * (p.speedLo + p.speedHi)));
+            if (p.hum > 0.f) {
+                // the compressor: the iron pulls twice a mains cycle, 100 Hz
+                // and what is over it, and shakes the sheet metal
+                humPh += 100.f * isr; humPh -= (float)(int)humPh;
+                float a = kTwoPi * humPh;
+                air += in * (p.hum * (std::sin(a) + 0.4f * std::sin(2.f * a) + 0.3f * std::sin(3.f * a + 1.f) + 0.12f * std::sin(5.f * a + 2.f))
+                             + p.rumble * boxLp.lp(rng.bi()));
+            }
             spot.put(dc.step(fbb) + air, bus, n);
         }
     }
