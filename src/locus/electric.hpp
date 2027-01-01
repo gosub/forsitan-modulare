@@ -35,6 +35,13 @@
 // patch's 0.2 at the middle), BUZZ the flicker's 500 (x0.25 .. x4),
 // UNSTABLE the phasors' 0.2 Hz slip (0 .. 0.4 Hz), CRACKLE the snaps' 0.05
 // (0 .. 0.1).
+// After recordings, three things are not the patch's. The hum never falls
+// silent between two swells of the flicker (kSteady), and the mains one
+// carries the upper partials of loose laminations. And no two sparks are
+// alike: each half cycle strikes one of its own strength, length and moment,
+// or none, a short tear of noise over the chirp, where the patch's are a
+// row of equal pulses, a tone at 100 Hz. Sparks and snaps sit lower against
+// the hum than in the patch.
 // Pd's objects keep their formulas: lop~, hip~, bp~ with Pd's own cosine
 // (zero above a quarter of the rate), clip~, threshold~, vd~. The noise into
 // the slow lowpasses is scaled by sqrt(sr / 48 kHz) so the flicker and the
@@ -60,7 +67,7 @@ struct Electric : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {4.f, 4.f, 3.3f, 18.5f};
+        static const float t[4] = {6.4f, 6.0f, 3.3f, 14.f};
         return t[variant];
     }
 
@@ -108,6 +115,9 @@ struct Electric : Engine {
     };
 
     // the comb's line, 100 ms at 384 kHz
+    // the hum under the flicker: the patch's own falls silent between two
+    // swells, a transformer does not
+    static constexpr float kSteady = 2.5e-5f;
     enum { kComb = 65536 };
     float comb[kComb];
     int cw = 0;
@@ -118,7 +128,7 @@ struct Electric : Engine {
     Lop ch1, ch2;               // chplz's factor
     Lop rg1, rg2, rgEdge;       // randgate
     Lop hl1, hl2, hEdge;        // the hum's level, gating the sparks
-    Hip chHip;
+    Hip chHip, lam;
     // threshold~ and snap
     bool armed = true;
     float envA = 0.f, envB = 0.f, decA = 0.f, decB = 0.f, lastSnap = 1.f;
@@ -148,6 +158,11 @@ struct Electric : Engine {
         hl1 = Lop(); hl2 = Lop(); hEdge = Lop();
         hl1.set(sr, 15.f); hl2.set(sr, 15.f); hEdge.set(sr, 30.f);
         chHip = Hip(); chHip.set(sr, 300.f);
+        lam = Hip(); lam.set(sr, 600.f);
+        spLo.reset(); spHi.reset();
+        spLo.set(sr, 2100.f, 0.6f); spHi.set(sr, 6200.f, 0.7f);
+        spE = 0.f; spWait = false; spTick = 160.f / sr;
+        strike(rng);
         armed = true;
         envA = envB = 0.f;
         decA = 1.f / (0.01f * sr);
@@ -170,7 +185,7 @@ struct Electric : Engine {
         fb = 0.4f * c.p[0];
         buzz = 500.f * expmap(c.p[1], 0.25f, 4.f);
         slip = 0.4f * c.p[2];
-        snapG = 0.1f * c.p[3];
+        snapG = 0.05f * c.p[3];
     }
 
     // chplz: phasor times factor; under 1 it is v, the chirp v cos(...)
@@ -179,6 +194,30 @@ struct Electric : Engine {
         float v = x < 1.f ? x : 0.f;
         float u = v + 0.1f;
         return chHip.step(std::cos(kTwoPi * 12.f * u * u) * v);
+    }
+    // one spark, struck once a half cycle: the patch's chirp, but no two
+    // alike in strength, length or moment, some missing, and each tearing
+    // the air: a burst of noise, fierce and short, as in recordings
+    float spA = 1.f, spK = 1.f, spAt = 0.f, spE = 0.f, spDec = 0.f, spTick = 0.f;
+    bool spWait = false;
+    Svf spLo, spHi;
+    void strike(Rng& rng) {
+        spA = rng.chance(0.12f) ? 0.f : 0.25f + 0.75f * rng.uni();
+        spK = rng.range(0.7f, 1.5f);
+        spAt = rng.range(0.f, 0.35f);
+        spDec = std::exp(-1.f / (rng.range(0.0006f, 0.0035f) * sr));
+        spWait = true;
+    }
+    // ph falls 1..0 over the half cycle
+    float spark(Rng& rng, float ph, float k) {
+        float chirp = chplz(ph, k * spK) * spA;
+        if (spWait && 1.f - ph >= spAt) { spWait = false; spE = spA; }
+        // and the tail crackles: single grains, fewer and fewer
+        if (rng.chance(spTick)) spE = std::max(spE, spA * rng.uni());
+        spE *= spDec;
+        float w = rng.bi() * spE;
+        float n = spHi.bpNorm(w) * 2.2f + spLo.bpNorm(w) * 1.1f;
+        return 0.35f * chirp + n;
     }
     // randgate 3 thresh
     float randgate(Rng& rng) {
@@ -209,9 +248,9 @@ struct Electric : Engine {
             if (variant == 2) {
                 // sparks1
                 ph2 -= f2x / sr;
-                if (ph2 < 0.0) ph2 += 1.0;
+                if (ph2 < 0.0) { ph2 += 1.0; strike(rng); }
                 float k = 4.f + 700.f * std::max(0.f, ch2.step(ch1.step(rng.bi() * nk)));
-                float s = chplz((float)ph2, k);
+                float s = spark(rng, (float)ph2, k);
                 float g = randgate(rng);
                 bool open = g > 0.5f;
                 if (open && !gateWasOpen) bus.event[n] = 1;
@@ -222,23 +261,23 @@ struct Electric : Engine {
                 ph1 += inc1; if (ph1 >= 1.0) ph1 -= 1.0;
                 ph2 += inc2; if (ph2 >= 1.0) ph2 -= 1.0;
                 float l = fl2.step(fl1.step(rng.bi() * nk));
-                float flick = buzz * l * l;
+                float flick = buzz * (kSteady + l * l);
                 float h = clampf((float)(ph1 + ph2) - 1.f, -0.5f, 0.5f) * flick;
                 y = combStep(h, 20.f + flick);
             } else {
                 // humandsparks
                 ph1 += inc1; if (ph1 >= 1.0) ph1 -= 1.0;
-                ph2 -= inc2; if (ph2 < 0.0) ph2 += 1.0;
+                ph2 -= inc2; if (ph2 < 0.0) { ph2 += 1.0; strike(rng); }
                 float l = fl2.step(fl1.step(rng.bi() * nk));
-                float flick = buzz * l * l;
+                float flick = buzz * (kSteady + l * l);
                 float h = clampf(((float)(ph1 + ph2) - 1.f) * flick, -0.9f, 0.1f);
                 // sparks, gated twice
                 float k = 3.f + 700.f * std::max(0.f, ch2.step(ch1.step(rng.bi() * nk)));
-                float s = chplz((float)ph2, k);
+                float s = spark(rng, (float)ph2, k);
                 float g = randgate(rng);
                 float hl = hl2.step(hl1.step(h)) * 500.f;
                 float hg = hEdge.step(clampf(1e9f * (std::max(hl, 0.1f) - 0.1f), 0.f, 1.f));
-                float sp = s * g * hg * 0.6f;
+                float sp = s * g * hg * 0.2f;
                 // threshold~ 0.03, rearmed below 0
                 lastSnap += isr;
                 if (armed && h > 0.03f) {
@@ -263,6 +302,9 @@ struct Electric : Engine {
                 } else {
                     sn = fOut.step(f1.step(0.f) * 2.5f + f2.step(0.f) * 1.2f + f3.step(0.f) * 2.f + f4.step(0.f) * 2.f);
                 }
+                // loose laminations: the plates rattle on the hum and carry
+                // its upper partials
+                h += 1.6f * lam.step(h);
                 y = combStep(h + sp + sn * snapG, 20.f + flick);
             }
             spot.put(y, bus, n);

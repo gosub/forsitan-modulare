@@ -593,8 +593,9 @@ no events.
 
 Farnell's hum and sparks (ch. 39). Mains 50 Hz and Mains 60 Hz are his
 transformer with bad insulation: a buzzing hum at twice the mains whose
-tone walks slowly round, flickering in level; sparks, a short chirp at the
-end of each cycle, let through in random bursts while the hum is strong;
+tone walks slowly round, flickering in level but never silent; sparks, a
+short tear of noise over a chirp in each half cycle, no two alike, let
+through in random bursts while the hum is strong;
 snaps when the hum swells too far; all through a short ringing comb.
 Arcing is the sparks alone; Transformer the hum alone, at 50 Hz.
 
