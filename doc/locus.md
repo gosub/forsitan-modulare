@@ -478,8 +478,9 @@ the surface turns that force into sound. Dirt is a thud over a crackle,
 Gravel's crunch is filtered noise, Wood a few narrow board resonances,
 Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not
 in the patch: after recordings of people in puddles, each step is a small
-splash, a slap on the surface and an uneven rush of the water pushed aside,
-then a little water drawn up as the foot lifts. Spray that falls back in a
+splash: a slap on the surface, then the water pushed aside and closing in, a
+crowd of small bubbles, too many to hear one, under a thin hiss. A little
+water is drawn up as the foot lifts. Spray that falls back in a
 fine patter comes now and then at a stroll, with almost every step at a run.
 Pavement is
 not in the patch either: hard soles on stone, where the shoe is the sound,

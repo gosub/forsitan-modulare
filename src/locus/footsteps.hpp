@@ -88,7 +88,7 @@ struct Footsteps : Engine {
     enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND };
 
     enum { kWalkers = 6 };
-    enum { kBubbles = 8 };
+    enum { kBubbles = 32 };
     enum { kCos = 2048 };
 
     // Pd's cos~ / osc~ table, read with linear interpolation; x in cycles
@@ -189,16 +189,16 @@ struct Footsteps : Engine {
         Foot foot[2];
         // puddles
         VdBubble bub[kBubbles];
-        float bubAt[kBubbles], bubAmp[kBubbles];
         // the slap, the splash after it, the spray, the foot drawn out
         float slapE = 0.f, slapDec = 0.f;
-        float splT = 1.f, splLen = 0.2f, splAmp = 0.f, splHz = 3000.f, gushAt = 0.4f, gush = 0.f;
+        float splT = 1.f, splLen = 0.2f, splAmp = 0.f, gushAt = 0.4f, gush = 0.f;
         float spyAt = -1.f, spyT = 1.f, spyLen = 0.3f, spyAmp = 0.f;
         float outAt = -1.f, outT = 1.f, outLen = 0.15f, outAmp = 0.f;
-        Walk lump, lumpLow;
+        Walk lumpLow;
+        float splAtt = 0.03f, splBub = 0.f;
         int tick = 0;   // the filters that move are retuned every 16 samples
         OnePole slapHp, slapLp, splHp, splLp, spyHp, spyHp2, spyLp;
-        Svf splBp, lowBp, outBp;
+        Svf slapBp, outBp;
         // pavement: the shoe, its modes and the pulses that strike them
         int shoe = 0;
         float shoeK = 1.f;
@@ -598,22 +598,23 @@ struct Footsteps : Engine {
 
     // Puddles only, not in the patch: a foot into shallow water, after nine
     // recordings (Freesound, CC0, measurement only). Every step is a small
-    // splash: a slap of some ten milliseconds across the whole band, and out
-    // of it the water pushed aside, a lumpy rush of noise from 700 Hz to
-    // 10 kHz, a tenth to a third of a second long, sinking as it thins,
-    // with bubbles under it too many and too soft to hear one. No step is a
-    // drop. Spray thrown up and falling back is a second thing, which a
-    // stroll seldom does and a run nearly always. Lifting the foot draws a
-    // little water after it, softer and darker.
+    // splash: a slap on the surface, then the water pushed aside and closing
+    // in again, which swells and thins over a fifth to two fifths of a
+    // second. What makes it wet is bubbles: a crowd of short soft notes of
+    // all sizes (van den Doel's, as Water has them), too many to hear one,
+    // under a smooth thin hiss. The same shape in noise alone is a step in
+    // sand or snow. Spray thrown up and falling back is a second thing,
+    // which a stroll seldom does and a run nearly always. Lifting the foot
+    // draws a little water after it.
     static void dryPuddle(Walker& a) {
-        for (int k = 0; k < kBubbles; k++) { a.bub[k].on = false; a.bubAt[k] = -1.f; a.bubAmp[k] = 0.f; }
+        for (int k = 0; k < kBubbles; k++) a.bub[k].on = false;
         a.slapE = 0.f;
         a.splT = a.spyT = a.outT = 1.f;
         a.spyAt = a.outAt = -1.f;
-        a.lump.x = a.lumpLow.x = 0.f;
-        a.slapHp.reset(); a.slapLp.reset(); a.splHp.reset(); a.splLp.reset();
+        a.lumpLow.x = 0.f;
+        a.slapLp.reset(); a.splHp.reset(); a.splLp.reset();
         a.spyHp.reset(); a.spyHp2.reset(); a.spyLp.reset();
-        a.splBp.reset(); a.lowBp.reset(); a.outBp.reset();
+        a.slapBp.reset(); a.outBp.reset();
     }
     void splash(Context& ctx, Walker& a) {
         Rng& rng = *ctx.rng;
@@ -624,26 +625,21 @@ struct Footsteps : Engine {
         // no two steps find the same depth of water
         float wk = weightMul * lerpf(0.85f, 1.2f, v) * std::exp(0.22f * rng.gauss());
         wk = std::min(wk, 2.f);
-        a.slapE = 0.6f * wk;
-        a.slapDec = std::exp(-6.9f / (rng.range(0.02f, 0.04f) * sr));
-        a.slapHp.setFreq(sr, 500.f);
-        a.slapLp.setFreq(sr, rng.range(4000.f, 7000.f));
+        a.slapE = 0.5f * wk;
+        a.slapDec = std::exp(-6.9f / (rng.range(0.015f, 0.03f) * sr));
+        a.slapBp.set(sr, rng.range(600.f, 1100.f), 0.5f);
+        a.slapLp.setFreq(sr, 5000.f);
         a.splT = 0.f;
-        a.splLen = rng.range(0.16f, 0.36f) * lerpf(1.f, 0.75f, v);
-        a.splAmp = 0.38f * wk;
+        a.splLen = rng.range(0.32f, 0.55f) * lerpf(1.f, 0.65f, v);
+        a.splAtt = rng.range(0.03f, 0.09f) * lerpf(1.f, 0.6f, v);
+        a.splAmp = wk;
+        a.splBub = rng.range(700.f, 1100.f);
         // the front of the foot pushes a second rush, or hardly
-        a.gushAt = rng.range(0.2f, 0.6f);
+        a.gushAt = rng.range(0.25f, 0.6f);
         a.gush = rng.range(0.f, 0.7f);
-        a.splHz = rng.range(2600.f, 4000.f);
-        a.splHp.setFreq(sr, 600.f);
-        a.splLp.setFreq(sr, 9000.f);
-        a.lump.tau = 0.008f; a.lumpLow.tau = 0.02f;
-        for (int k = 0; k < kBubbles; k++) {
-            // under the rush, never after it, where one would be a drip
-            float u = rng.range(0.05f, 0.5f);
-            a.bubAt[k] = a.splLen * u;
-            a.bubAmp[k] = 0.02f * wk * (1.f - u) * (1.f - u) * rng.range(0.4f, 1.f);
-        }
+        a.splHp.setFreq(sr, 1500.f);
+        a.splLp.setFreq(sr, 8000.f);
+        a.lumpLow.tau = 0.025f;
         if (rng.chance(0.06f + 0.9f * std::pow(v, 0.7f))) {
             a.spyAt = rng.range(0.05f, 0.1f);
             a.spyLen = rng.range(0.25f, 0.45f);
@@ -654,7 +650,17 @@ struct Footsteps : Engine {
         // the foot lifts some way into the step
         a.outAt = rng.range(0.9f, 1.15f) / rate;
         a.outLen = rng.range(0.1f, 0.2f);
-        a.outAmp = 0.12f * wk * rng.range(0.4f, 1.f);
+        a.outAmp = 0.5f * wk * rng.range(0.4f, 1.f);
+    }
+    // one of the crowd: small, and gone in a few milliseconds, as in water
+    // this shallow; a big one would gurgle
+    void splashBubble(Walker& a, float sr, Rng& rng, float amp, float big) {
+        for (int b = 0; b < kBubbles; b++) {
+            if (a.bub[b].on) continue;
+            float r = bubbleRadius(rng, 0.5f, big, 1.2f);
+            a.bub[b].fire(sr, r, rng.range(0.f, 0.06f), amp * std::exp(0.5f * rng.gauss()), 0, 0, 2.f);
+            return;
+        }
     }
     float water(Context& ctx, Walker& a, float sr, Rng& rng) {
         (void)ctx;
@@ -662,30 +668,19 @@ struct Footsteps : Engine {
         float isr = 1.f / sr;
         bool tune = (a.tick++ & 15) == 0;
         if (a.slapE > 1e-4f) {
-            y += a.slapLp.lp(a.slapHp.hp(rng.bi())) * a.slapE;
+            y += a.slapLp.lp(a.slapBp.bp(rng.bi())) * a.slapE;
             a.slapE *= a.slapDec;
         }
         if (a.splT < 1.f) {
             float u = a.splT, t = u * a.splLen;
-            a.lump.step(rng, isr); a.lumpLow.step(rng, isr);
-            // up in a few milliseconds, then thinning; lumps on top
+            a.lumpLow.step(rng, isr);
             float k = (u - a.gushAt) * 7.f;
-            float e = std::min(1.f, t / 0.012f) * (1.f - u) * ((1.f - u) * (1.f - u) + a.gush / (1.f + k * k * k * k));
-            if (tune || t <= 0.f) {
-                a.splBp.set(sr, a.splHz * (1.f - 0.5f * u), 0.35f);
-                a.lowBp.set(sr, 1100.f - 300.f * u, 0.6f);
-            }
-            float hi = a.splBp.bp(rng.bi()) * std::exp(0.75f * a.lump.x - 0.2f);
-            float lo = a.lowBp.bp(rng.bi()) * std::exp(0.8f * a.lumpLow.x - 0.2f);
-            y += a.splLp.lp(a.splHp.hp(hi + 0.8f * lo)) * e * a.splAmp;
+            float e = std::min(1.f, 0.3f + 0.7f * t / a.splAtt) * (1.f - u) * ((1.f - u) * (1.f - u) + a.gush / (1.f + k * k * k * k));
+            float m = std::exp(0.4f * a.lumpLow.x);
+            if (rng.uni() < a.splBub * (0.25f + 0.75f * e) * m * isr) splashBubble(a, sr, rng, 0.12f * a.splAmp * e, 3.5f);
+            // the sheet of water: a thin hiss, with no grain of its own
+            y += a.splLp.lp(a.splHp.hp(rng.bi())) * e * a.splAmp * 0.28f;
             a.splT += isr / a.splLen;
-        }
-        for (int b = 0; b < kBubbles; b++) {
-            if (a.bubAt[b] >= 0.f) {
-                a.bubAt[b] -= isr;
-                if (a.bubAt[b] < 0.f) a.bub[b].fire(sr, rng.range(1.2f, 4.f), rng.range(0.02f, 0.08f), a.bubAmp[b], 0);
-            }
-            if (a.bub[b].on) y += a.bub[b].step();
         }
         if (a.spyAt >= 0.f) {
             a.spyAt -= isr;
@@ -695,7 +690,8 @@ struct Footsteps : Engine {
             // droplets, hundreds of them: a fine patter, not a count of drops
             float u = a.spyT, e = std::min(1.f, u / 0.2f) * (1.f - u);
             float d = rng.uni() < 2500.f * e * isr ? rng.bi() * std::exp(0.5f * rng.gauss()) : 0.f;
-            y += a.spyLp.lp(a.spyHp2.hp(a.spyHp.hp(d))) * e * a.spyAmp;
+            y += a.spyLp.lp(a.spyHp2.hp(a.spyHp.hp(d))) * e * a.spyAmp * 0.7f;
+            if (rng.uni() < 120.f * e * isr) splashBubble(a, sr, rng, 0.5f * 0.12f * a.spyAmp * e, 2.f);
             a.spyT += isr / a.spyLen;
         }
         if (a.outAt >= 0.f) {
@@ -704,11 +700,13 @@ struct Footsteps : Engine {
         }
         if (a.outT < 1.f) {
             float u = a.outT, e = std::sin(kPi * u);
-            a.lumpLow.step(rng, isr);
             if (tune || u <= 0.f) a.outBp.set(sr, 900.f + 900.f * u, 0.7f);
-            y += a.outBp.bp(rng.bi()) * e * e * std::exp(0.7f * a.lumpLow.x) * a.outAmp;
+            y += a.outBp.bp(rng.bi()) * e * e * a.outAmp * 0.06f;
+            if (rng.uni() < 220.f * e * isr) splashBubble(a, sr, rng, 0.5f * 0.12f * a.outAmp * e, 3.5f);
             a.outT += isr / a.outLen;
         }
+        for (int b = 0; b < kBubbles; b++)
+            if (a.bub[b].on) y += a.bub[b].step();
         return softLimit(y, 0.55f); // a heavy foot in a deep one must not spike
     }
 };
