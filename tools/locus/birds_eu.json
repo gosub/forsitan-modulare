@@ -294,46 +294,46 @@
       ,
     {
       "id": "POOLFROG", "density": 1.0, "name": "Green frog",
-      "source": "written from descriptions of the call of the European green frogs (Pelophylax, the pool and edible frogs, the ones of the Italian cra-cra): rough croaks a quarter to half a second long, each a train of 25-35 pulses a second with its energy near 1.2-1.8 kHz, in runs of three to six, a chorus answering",
-      "partials": [[5, 0.5], [6, 1], [7, 0.9], [8, 0.5], [3, 0.25], [10, 0.2]],
+      "source": "written after an analysis of recordings (Freesound, CC0; measurement only); voiced by the croak in birds.hpp, which takes the pitch, the envelope and the pulse rate from here",
+      "partials": [[3, 0.55], [9, 1]],
       "notes": {
-        "cra":  {"dur": 0.32, "freq": [0, 205, 0.4, 225, 1, 210], "amp": [0, 0, 0.1, 1, 0.7, 0.9, 1, 0], "rough": [0.2, 300],
-                 "pulse": {"rate": 30, "duty": 0.55, "env": [0, 0, 0.3, 1, 1, 0]}},
-        "crak": {"dur": 0.18, "freq": [0, 215, 1, 230], "amp": [0, 0, 0.1, 1, 1, 0], "rough": [0.2, 300],
-                 "pulse": {"rate": 34, "duty": 0.55, "env": [0, 0, 0.3, 1, 1, 0]}}
+        "cra":  {"dur": 0.36, "freq": [0, 180, 0.3, 200, 1, 215], "amp": [0, 0, 0.3, 0.8, 0.75, 1, 1, 0],
+                 "pulse": {"rate": 37, "duty": 1, "env": [0, 1, 1, 1]}},
+        "crak": {"dur": 0.2, "freq": [0, 190, 1, 225], "amp": [0, 0, 0.3, 0.9, 0.8, 1, 1, 0],
+                 "pulse": {"rate": 40, "duty": 1, "env": [0, 1, 1, 1]}}
       },
       "phrases": [
-        {"seq": [["cra", 1, 0.9, 0.12], ["cra", 1.02, 1, 0.12], ["cra", 1, 0.95, 0.15], ["crak", 1, 0.8, 0]]},
-        {"seq": [["crak", 1, 0.8, 0.1], ["cra", 1, 1, 0.12], ["cra", 0.98, 0.9, 0.12], ["cra", 1, 0.9, 0.12], ["cra", 0.97, 0.8, 0.14], ["crak", 1, 0.7, 0]]},
-        {"seq": [["cra", 1, 1, 0.14], ["cra", 1, 0.9, 0]]}
+        {"seq": [["cra", 1, 0.85, 0.2], ["cra", 1.02, 1, 0.22], ["cra", 1, 0.95, 0.24], ["crak", 1, 0.8, 0]]},
+        {"seq": [["crak", 1, 0.8, 0.14], ["cra", 1, 1, 0.2], ["cra", 0.98, 0.9, 0.21], ["cra", 1, 0.9, 0.22], ["cra", 0.97, 0.8, 0.2], ["crak", 1, 0.7, 0]]},
+        {"seq": [["cra", 1, 1, 0.22], ["cra", 1, 0.9, 0]]}
       ],
       "bout": [3, 10], "gap": [1.0, 3.0], "rest": 15, "repeat": 0.4, "stretch": 0.1, "wobble": 0.03, "level": 0.9
     },
     {
       "id": "HYLA", "density": 1.0, "name": "European tree frog",
-      "source": "written from descriptions of the call of Hyla arborea (the raganella): loud fast series of short raps, some six a second, each about 50 ms and itself a burst of pulses, energy near 2-2.5 kHz, series of ten to thirty",
-      "partials": [[9, 0.7], [10, 1], [11, 0.8], [5, 0.3], [12, 0.3]],
+      "source": "written after an analysis of recordings (Wikimedia Commons; measurement only); voiced by the croak in birds.hpp, which takes the pitch, the envelope and the pulse rate from here",
+      "partials": [[1, 0.4], [2, 1]],
       "notes": {
-        "rap": {"dur": 0.05, "freq": [0, 215, 1, 225], "amp": [0, 0, 0.2, 1, 0.6, 0.8, 1, 0],
-                "pulse": {"rate": 160, "duty": 0.6, "env": [0, 0, 0.3, 1, 1, 0]}}
+        "rap": {"dur": 0.1, "freq": [0, 1000, 0.5, 1035, 1, 1030], "amp": [0, 0.1, 0.45, 1, 0.8, 0.95, 1, 0],
+                "pulse": {"rate": 85, "duty": 1, "env": [0, 1, 1, 1]}}
       },
       "phrases": [
-        {"seq": [["rap", 1, 0.7, 0.11], ["rap", 1, 0.85, 0.11], ["rap", 1, 0.95, 0.11], ["rap", 1, 1, 0.11], ["rap", 1, 1, 0.11], ["rap", 1, 1, 0.11], ["rap", 1, 1, 0.11], ["rap", 1, 1, 0.11], ["rap", 1, 0.95, 0.11], ["rap", 1, 0.95, 0.11], ["rap", 1, 0.9, 0.11], ["rap", 1, 0.9, 0.11], ["rap", 1, 0.85, 0.11], ["rap", 1, 0.8, 0]]},
-        {"seq": [["rap", 1, 0.8, 0.12], ["rap", 1, 0.95, 0.12], ["rap", 1, 1, 0.12], ["rap", 1, 1, 0.12], ["rap", 1, 0.95, 0.12], ["rap", 1, 0.9, 0.12], ["rap", 1, 0.85, 0]]}
+        {"seq": [["rap", 1, 0.6, 0.06], ["rap", 1, 0.75, 0.06], ["rap", 1, 0.85, 0.06], ["rap", 1, 0.95, 0.06], ["rap", 1, 1, 0.06], ["rap", 1, 1, 0.06], ["rap", 1, 1, 0.06], ["rap", 1, 1, 0.06], ["rap", 1, 1, 0.06], ["rap", 1, 1, 0.06], ["rap", 1, 0.95, 0.06], ["rap", 1, 0.95, 0.06], ["rap", 1, 0.9, 0.06], ["rap", 1, 0.9, 0.06], ["rap", 1, 0.85, 0.06], ["rap", 1, 0.8, 0]]},
+        {"seq": [["rap", 1, 0.7, 0.065], ["rap", 1, 0.85, 0.065], ["rap", 1, 1, 0.065], ["rap", 1, 1, 0.065], ["rap", 1, 1, 0.065], ["rap", 1, 0.95, 0.065], ["rap", 1, 0.9, 0.065], ["rap", 1, 0.9, 0.065], ["rap", 1, 0.85, 0]]}
       ],
       "bout": [3, 12], "gap": [1.0, 4.0], "rest": 20, "repeat": 0.5, "stretch": 0.08, "wobble": 0.02, "level": 0.8
     },
     {
       "id": "COMMONTOAD", "density": 0.4, "name": "Common toad",
-      "source": "written from descriptions of the call of Bufo bufo: a soft, low, rather quiet qwark or oo-oo, short pulsed notes with energy near 500-700 Hz, a few in a row",
-      "partials": [[3, 1], [4, 0.8], [2, 0.35], [5, 0.3]],
+      "source": "written after an analysis of recordings (Freesound, CC0; measurement only); voiced by the croak in birds.hpp, which takes the pitch, the envelope and the pulse rate from here",
+      "partials": [[1, 1], [2, 0.06]],
       "notes": {
-        "qwark": {"dur": 0.16, "freq": [0, 150, 0.5, 160, 1, 145], "amp": [0, 0, 0.2, 1, 0.7, 0.8, 1, 0],
-                  "pulse": {"rate": 22, "duty": 0.6, "env": [0, 0, 0.3, 1, 1, 0]}}
+        "quep": {"dur": 0.1, "freq": [0, 1080, 0.5, 1140, 1, 1120], "amp": [0, 0.3, 0.45, 1, 0.55, 0.8, 1, 0],
+                 "pulse": {"rate": 115, "duty": 1, "env": [0, 1, 1, 1]}}
       },
       "phrases": [
-        {"seq": [["qwark", 1, 1, 0.25], ["qwark", 0.98, 0.9, 0.25], ["qwark", 1, 0.85, 0]]},
-        {"seq": [["qwark", 1, 1, 0.3], ["qwark", 1, 0.9, 0]]}
+        {"seq": [["quep", 1, 1, 0.7], ["quep", 0.98, 0.9, 0.8], ["quep", 1, 0.85, 0]]},
+        {"seq": [["quep", 1, 1, 0.8], ["quep", 1, 0.9, 0]]}
       ],
       "bout": [2, 6], "gap": [2.0, 5.0], "rest": 25, "repeat": 0.5, "stretch": 0.1, "wobble": 0.03, "level": 0.5
     }

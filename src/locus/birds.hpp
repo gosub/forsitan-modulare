@@ -176,6 +176,54 @@ struct BirdsVoice {
         return y / (1.f + 0.6f * std::fabs(y)); // the rasp of a throat at full voice
     }
 
+    // the European frogs, see croak()
+    struct Croak {
+        float f1, g1, q1;    // the low band, Hz, its level and its Q
+        float f2, g2, q2;    // the high band
+        float rise, fall;    // one pulse: seconds up, seconds down
+        float floor;         // what still sounds between the pulses
+        float uneven;        // how much the pulses differ
+        float noise;         // breath against voice
+    };
+    static const Croak& croakOf(int k) {
+        static const Croak c[3] = {
+            {590.f, 0.55f, 6.f, 1850.f, 1.f, 4.5f, 0.0025f, 0.0070f, 0.20f, 0.45f, 0.70f}, // green frog
+            {1030.f, 0.40f, 9.f, 2080.f, 1.f, 9.f, 0.0012f, 0.0050f, 0.12f, 0.35f, 0.30f}, // tree frog
+            {1130.f, 1.f, 12.f, 2260.f, 0.06f, 8.f, 0.0020f, 0.0045f, 0.18f, 0.20f, 0.03f}, // common toad
+        };
+        return c[k - 1];
+    }
+    int croakKind = 0;               // 0: none; 1 green, 2 tree frog, 3 toad
+    float kPh = 0.f, kE = 0.f, kT = 0.f, kA = 1.f, kUp = 0.f, kDown = 0.f, kRate = 0.f, kP = 1.f;
+    Svf kF[2], kLp;
+    float croakStep(float sr, Rng& rng, float f) {
+        // A frog's voice is a steady tone from the cords, shaken by the
+        // cartilages: each pulse leaps up and dies away, and between two the
+        // sac still rings. Two bands come out of it, the low one as plain to
+        // hear as the high one, and no two pulses are equally strong.
+        const Croak& c = croakOf(croakKind);
+        kPh += kRate * kP / sr;
+        if (kPh >= 1.f) {
+            kPh -= 1.f;
+            kP = clampf(1.f + 0.06f * rng.gauss(), 0.8f, 1.25f);
+            kA = rng.range(1.f - c.uneven, 1.f);
+            kT = kA;
+        }
+        // up to the pulse's height quickly, then away
+        if (kT > 0.f) {
+            kE += kUp * (1.15f * kT - kE);
+            if (kE >= kT) kT = 0.f;
+        } else {
+            kE *= kDown;
+        }
+        cPh += f / sr;
+        float x = 0.f;
+        if (cPh >= 1.f) { cPh -= 1.f; x = sr / std::max(50.f, f); }
+        x = x - 1.f + c.noise * 12.f * rng.bi();
+        x *= c.floor + (1.f - c.floor) * kE;
+        return 0.35f * kLp.lp(c.g1 * kF[0].bpNorm(x) + c.g2 * kF[1].bpNorm(x));
+    }
+
     void reset() {
         on = false;
         tr1.reset(); tr2.reset(); tr3.reset(); beak.reset(); beak2.reset();
@@ -245,7 +293,19 @@ struct BirdsVoice {
         if (note.tractMix > 0.f) g2 = 0.45f;
         fixed2 = note.tractMix > 0.f ? note.tractHz * std::sqrt(p) : 0.f;
         lowCut = false;
-        if (frog) {
+        if (croakKind) {
+            const Croak& c = croakOf(croakKind);
+            kF[0].reset(); kF[1].reset(); kLp.reset();
+            kLp.set(sr, std::min(1.35f * c.f2 * p, 0.45f * sr), 0.8f);
+            kF[0].set(sr, std::min(c.f1 * p, 0.45f * sr), c.q1);
+            kF[1].set(sr, std::min(c.f2 * p, 0.45f * sr), c.q2);
+            kUp = 1.f - std::exp(-2.f / (c.rise * sr));
+            kDown = std::exp(-1.f / (c.fall * sr));
+            kRate = note.pulseRate / stretch;
+            kPh = 1.f; kE = kT = 0.f; kP = 1.f; cPh = rng.uni();
+            beak.set(sr, 250.f);
+            lowCut = false;
+        } else if (frog) {
             // frog.pd: the unscaled formant is the Q 60 one, the two at 0.45
             // are Q 80 and Q 40
             tr1.setQ(60.f); tr2.setQ(80.f); tr3.setQ(40.f);
@@ -317,7 +377,7 @@ struct BirdsVoice {
         float isr = 1.f / sr;
         float f = N.fOff + (N.freq.n ? N.fScale * env(N.freq, t, iF) : 0.f);
         float gate = 1.f;
-        if (pulseRate > 0.f && !(frog && N.pulseRate > 100.f)) {
+        if (!croakKind && pulseRate > 0.f && !(frog && N.pulseRate > 100.f)) {
             float x = pulsePh / N.pulseDuty;
             if (x < 1.f) {
                 if (N.pulse.n) gate = env(N.pulse, x, iP);
@@ -335,7 +395,8 @@ struct BirdsVoice {
             f += N.jitterHz * pitch * (jA + (jB - jA) * jPh);
         }
         float y;
-        if (crow) y = caw(sr, rng, std::max(50.f, f));
+        if (croakKind) y = croakStep(sr, rng, std::max(50.f, f));
+        else if (crow) y = caw(sr, rng, std::max(50.f, f));
         else if (frog) {
             // frog.pd: 1 / (1 + (42 wrap(phi))^2), three formants, hip~ 10
             syrPh += std::max(0.f, f) * isr;
@@ -430,6 +491,7 @@ struct BirdsSinger {
                 const Species& sp = kSpecies[species];
                 float p = pitch * S.pitch * (1.f + sp.wobble * rng.bi());
                 voice.crow = species == CROW;
+                voice.croakKind = species == POOLFROG ? 1 : species == HYLA ? 2 : species == COMMONTOAD ? 3 : 0;
                 voice.start(sr, rng, kNotes[S.note], p, S.level, stretch);
                 step++;
             }

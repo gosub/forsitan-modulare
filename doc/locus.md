@@ -381,9 +381,11 @@ insect's speed).
 
 The first five are North American: their calls come from `animals.scm` (see
 Birds), built from recordings. The European three, the green frog of the
-cra-cra, the tree frog and the common toad, are written for locus from
-descriptions of their calls, as animals.scm has none. All are voiced by the
-frog of Farnell's insect collection: a sharp pulse at the call's pitch
+cra-cra, the tree frog and the common toad, are written for locus after an
+analysis of recordings, as animals.scm has none. They have a voice of their
+own: a steady tone in two bands, a low one and a high one, shaken by quick
+uneven pulses and ringing on between them. The North American ones are
+voiced by the frog of Farnell's insect collection: a sharp pulse at the call's pitch
 through three resonant formants, the vocal sac, which stay put while the
 pulse rate moves, so the harmonics sweep through them as in Farnell's
 croak. Each frog calls in bouts, rests, and sits at its own place in the

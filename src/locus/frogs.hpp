@@ -19,11 +19,12 @@
 //   American toad    a long musical trill, 22 pulses a second for seconds
 //   Bullfrog         the deep jug-o-rum, a few in a row, then a long pause
 //   Chorus frog      the two-part ribbit
-// and three European frogs, written from descriptions of their calls in
-// birds_eu.json (animals.scm has none) for the same voice:
+// and three European frogs, written in birds_eu.json (animals.scm has none)
+// after recordings and voiced by the croak in birds.hpp, a tone in two bands
+// shaken by uneven pulses:
 //   Green frog       the pond's cra-cra: rough pulsed croaks in runs
 //   European tree frog  fast loud series of short raps
-//   Common toad      a soft low qwark, a few in a row
+//   Common toad      a short clear quep, one a second, a few in a row
 //   Pond             the three European frogs; Count adds them in turn
 //
 // Each frog is a call cycle (a phase): a call starts when it wraps. Frogs
@@ -56,7 +57,7 @@ struct Frogs : Engine {
         return v < birdsdata::kFrogCount ? birdsdata::kSpecies[birdsdata::kFrogFirst + v].name : "Pond";
     }
     float trim() const override {
-        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 8.f, 6.f, 12.f, 10.f};
+        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 0.5f, 0.85f, 3.0f, 0.8f};
         return t[variant];
     }
 
