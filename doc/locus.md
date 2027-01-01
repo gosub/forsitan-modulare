@@ -50,7 +50,7 @@ sometimes a little strange; that is intended.
 | trimpot + jack under each knob | CV added to the knob through the attenuverter: with the trimpot full right, 10 V sweeps the whole knob. |
 | **level** | Output level, 0 dB at the default, +6 dB at the top. |
 | **event** | A 1 ms trigger at every discrete event: a near raindrop, a crackle, a chirp or a song, a wave breaking, a footstep, a vehicle passing closest, a machine's strike, an engine cycle. Wind and Fan are continuous and send none. |
-| **L**, **R** | The stereo output, about 0.5 V RMS at the default knobs, peaks well inside ±10 V. Sparse, peaky sounds (footsteps, a country road, clockwork) sit lower, down to 0.2 V, so their peaks stay in range. With R unpatched, L carries the mono sum. |
+| **L**, **R** | The stereo output, about 0.5 V RMS at the default knobs, peaks well inside ±10 V. Sparse, peaky sounds (footsteps, a country road, clockwork) sit lower, down to 0.1 V, so their peaks stay in range. With R unpatched, L carries the mono sum. |
 
 The display and the knob names are drawn by the module; in the module
 browser they show Rain's.
@@ -63,8 +63,8 @@ browser they show Rain's.
   patch opens; *Fixed* plays the same patch the same way every time. *New
   seed now* draws another.
 - **Quality**: Eco, Normal, High. How many voices an engine may hold at
-  once (crackles, drops, insects, bubbles). Normal is fine for most scenes;
-  Eco halves it, High doubles it.
+  once (crackles, drops, birds, walkers, bubbles). Normal is fine for most
+  scenes; Eco halves it, High doubles it.
 - **Stereo width**: 0 to 100%.
 
 ## Engines
@@ -75,7 +75,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Engine | AMOUNT | P1 | P2 | P3 | P4 | Variants |
 | --- | --- | --- | --- | --- | --- | --- |
 | Rain | intensity | drop | wash | patter | wind | Leaves, Metal roof, Asphalt, Glass, Puddles, Tent |
-| Water | flow | turbul | depth | soft | width | Stream, Pour, Boiling, Drip |
+| Water | flow | size | rise | splash | width | Stream, Pour, Boiling, Drip |
 | Surf | swell | period | break | foam | undertow | Sand, Pebbles, Rocks |
 | Wind | speed | gusts | squall | whistle | obstacle | Open, Wires, Doorways, Warm |
 | Foliage | wind | density | leaf | swell | gusts | Leaves, Grass, Pines |
@@ -267,16 +267,15 @@ lapping.
 
 Farnell's thunder (ch. 40), played as a storm: strikes come at random, may
 overlap, and each is placed somewhere across the field. One strike, as the
-patch plays it: the strike itself, a volley of noise bursts that grow
-lower, quieter and longer as it runs; the rumble, noise sampled at a
-wandering rate into a rolling roar that darkens over several seconds; a
-deep swell that rises a second later and falls over nine; a rattling
-afterimage; the whole receding along the bolt, duller as it goes; then
-echoes off the land for up to 6 s, each from its own side. The tail is
-shorter and quieter than the patch's, whose rumble outgrows its strike, as
-recorded thunder does not do. One strike in three hits much harder than
-the others. The first
-strike after a reset comes within a second or two, and it is a strong one.
+patch plays it: the strike itself, a volley of noise bursts that grow lower,
+quieter and longer as it runs; the rumble, noise sampled at a wandering rate
+into a rolling roar that darkens over several seconds; a deep swell that
+rises a second later and falls over nine; a rattling afterimage; the whole
+receding along the bolt, duller as it goes; then echoes off the land for up
+to 6 s, each from its own side. The tail is shorter and quieter than the
+patch's, whose rumble outgrows its strike, as recorded thunder does not do.
+One strike in three hits much harder than the others. The first strike after
+a reset comes within a second or two, and it is a strong one.
 
 - **rate**: from a strike every 45 s on average to one every 2 s; the gaps
   scatter.
@@ -309,8 +308,9 @@ recordings (`tools/locus/birds_eu.json`). The crow has a voice of its own, after
 recordings: a caw is half tone and half rasp, a rattle of uneven pulses in
 a tract that rings near 1.6 and 6 kHz.
 
-- **count**: one bird up to twenty-four, of which only the species' usual
-  share sings at once (so the middle is two cuckoos, not seven).
+- **count**: one bird up to twelve (six in Eco, twenty-four in High), of
+  which only the species' usual share sings at once (so the middle is two
+  cuckoos, not seven).
 - **activity**: long rests and short bouts up to nearly constant song.
 - **diversity**: for one species, how many of its phrases each bird uses;
   for Mix, how many species take part, garden birds first.
@@ -338,8 +338,7 @@ Ours is the population: each animal's call cycle is coupled to the others',
 each rests now and then, each has its own small spread of rate and pitch
 and its own place.
 
-- **count**: one to twenty-four animals (Quality caps it: 6 in Eco, 12 in
-  Normal).
+- **count**: one animal to twelve (six in Eco, twenty-four in High).
 - **temp**: 10 to 40 °C. Insects call faster when warm (Dolbear's law): a
   quarter of the patch's rate at 10 °C, the patch's at 25 °C, nearly
   twice at 40 °C, and the pitch rises a little with it.
@@ -387,18 +386,17 @@ analysis of recordings, as animals.scm has none. They have a voice of their
 own: a steady tone in two bands, a low one and a high one, shaken by quick
 uneven pulses and ringing on between them. The green frog opens each croak
 with a hard "k", and sometimes gives the "k" alone, a few in a row; the tree
-frog's raps start with a lighter one. The North American ones are
-voiced by the frog of Farnell's insect collection: a sharp pulse at the call's pitch
+frog's raps start with a lighter one. The North American ones are voiced by
+the frog of Farnell's insect collection: a sharp pulse at the call's pitch
 through three resonant formants, the vocal sac, which stay put while the
-pulse rate moves, so the harmonics sweep through them as in Farnell's
-croak. Each frog calls in bouts, rests, and sits at its own place in the
-pond.
+pulse rate moves, so the harmonics sweep through them as in Farnell's croak.
+Each frog calls in bouts, rests, and sits at its own place in the pond.
 
-- **count**: one frog to thirty-two.
+- **count**: one frog to sixteen (eight in Eco, thirty-two in High).
 - **activity**: rests, bout length and call rate.
 - **sync**: the middle is every frog for itself; above it they fall into
-  step and call together, the same phrase, below it they push apart and take turns, as real
-  choruses of peepers and tree frogs do.
+  step and call together, the same phrase, below it they push apart and take
+  turns, as real choruses of peepers and tree frogs do.
 - **pitch**: 0.7 to 1.4 times.
 - **response**: a call wakes a resting frog of the same kind, which joins in.
 
@@ -437,17 +435,17 @@ the street now and then (see Scenes).
 
 The book has no train; Train is built from its patches. The clickety-clack
 is the clock tick of ch. 43, tuned as a rail joint with a low thump for the
-wheel: the joints lie by the track and every axle of every car strikes
-them in turn, so the rhythm comes from the speed and the layout of the
-bogies. The rolling is the rolling can of the book's rolling practical,
-uneven ground and a regular roll at the wheel's turn, tuned to wheel and
-rail, over the broad roar of steel on steel that recordings of trains
-mostly are; it is heard along the whole train, so the Doppler shift is heard at its
-ends and not in the middle. The traction is the electric motor of ch. 44
-under every car of a tram or a metro and in the train's locomotive, which
-as often as not is a diesel instead, the car engine of ch. 45 as eight
-slow cylinders. Not from a patch, kept because a knob or a variant needs
-it: the brake squeal, the tram's bell, and the enclosure.
+wheel: the joints lie by the track and every axle of every car strikes them
+in turn, so the rhythm comes from the speed and the layout of the bogies.
+The rolling is the rolling can of the book's rolling practical, uneven
+ground and a regular roll at the wheel's turn, tuned to wheel and rail, over
+the broad roar of steel on steel that recordings of trains mostly are; it is
+heard along the whole train, so the Doppler shift is heard at its ends and
+not in the middle. The traction is the electric motor of ch. 44 under every
+car of a tram or a metro and in the train's locomotive, which as often as
+not is a diesel instead, the car engine of ch. 45 as eight slow cylinders.
+Not from a patch, kept because a knob or a variant needs it: the brake
+squeal, the tram's bell, and the enclosure.
 
 - **rate**: how often a train comes.
 - **speed**: how fast.
@@ -458,19 +456,19 @@ it: the brake squeal, the tram's bell, and the enclosure.
 
 ### Aircraft
 
-Farnell's jet engine (ch. 47) and helicopter (ch. 48), flown across the
-sky. The jet is a burning roar of filtered, clipped noise and a turbine
-whine of five tones; the helicopter is a piston engine, the main rotor's
-blade slap, the tail rotor and the gearbox, and under them, after
-recordings, the roar of the air, which never stops and which each blade
-heaves up. The book has no propeller
-plane: it is built from the helicopter's own parts, its piston engine at a
-flat four's firing rate and its rotor timed at the propeller's blades, with
-less slap and more edge noise. Each is loud in its own direction: a jet's
-whine comes ahead of it and its roar behind; a rotor slaps when it heads
-for you and whooshes as it goes, with the rotor dipping and the engine
-peaking overhead, as the book reports from recordings. The ground
-reflection sweeps a comb as it nears, the book's "phasing on approach".
+Farnell's jet engine (ch. 47) and helicopter (ch. 48), flown across the sky.
+The jet is a burning roar of filtered, clipped noise and a turbine whine of
+five tones; the helicopter is a piston engine, the main rotor's blade slap,
+the tail rotor and the gearbox, and under them, after recordings, the roar
+of the air, which never stops and which each blade heaves up. The book has
+no propeller plane: it is built from the helicopter's own parts, its piston
+engine at a flat four's firing rate and its rotor timed at the propeller's
+blades, with less slap and more edge noise. Each is loud in its own
+direction: a jet's whine comes ahead of it and its roar behind; a rotor
+slaps when it heads for you and whooshes as it goes, with the rotor dipping
+and the engine peaking overhead, as the book reports from recordings. The
+ground reflection sweeps a comb as it nears, the book's "phasing on
+approach".
 
 - **rate**: how often one comes.
 - **altitude**: low over the roofs to high and far.
@@ -481,34 +479,32 @@ reflection sweeps a comb as it nears, the book's "phasing on approach".
 ### Footsteps
 
 Farnell's walker (ch. 49). The patch separates the walker from the ground,
-and so does this: a stride cycle sets each foot's contact, overlapping
-when walking and with a flight between them when running; each contact is
-the book's ground force, heel, the outer edge of the foot and ball; and
-the surface turns that force into sound. Dirt is a thud over a crackle,
-Gravel's crunch is filtered noise, Wood a few narrow board resonances,
-Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not
-in the patch: after recordings of people in puddles, each step is a small
-splash: a slap on the surface, then the water pushed aside and closing in, a
-crowd of small bubbles, too many to hear one, under a thin hiss. A little
-water is drawn up as the foot lifts. Spray that falls back in a
-fine patter comes now and then at a stroll, with almost every step at a run.
-Pavement is
-not in the patch either: hard soles on stone, where the shoe is the sound,
-modelled on recordings of shoes on concrete. Each contact is a few
-milliseconds of ringing low in the spectrum, a tock with no hiss after it,
-and a tenth of a second later the front of the sole lands. A flat sole
-rolls onto the heel in two or three small contacts and then slaps down
-whole, softer; a heel lands in one sharp clack and the front follows in
-tiny ticks. Half the walkers wear rubber soles (a dull pat), most of the
-rest leather (a darker tock), about one in eight heels. Wet pavement
-is the same shoes on a street after rain, after recordings: the heel smacks
-a thin film of water, and the sole lets go of it in a faint sticky patter;
-about one step in ten lands in a puddle. Sand is the patch's snow made darker
-and softer, a muffled crunch. Added: several
-walkers crossing the field. Each comes up from too far to be heard, passes,
-and dies away again, duller as the distance grows.
+and so does this: a stride cycle sets each foot's contact, overlapping when
+walking and with a flight between them when running; each contact is the
+book's ground force, heel, the outer edge of the foot and ball; and the
+surface turns that force into sound. Dirt is a thud over a crackle, Gravel's
+crunch is filtered noise, Wood a few narrow board resonances, Grass a soft
+thud and a high swish, Snow a packing crunch. Puddles is not in the patch:
+after recordings of people in puddles, each step is a small splash: a slap
+on the surface, then the water pushed aside and closing in, a crowd of small
+bubbles, too many to hear one, under a thin hiss. A little water is drawn up
+as the foot lifts. Spray that falls back in a fine patter comes now and then
+at a stroll, with almost every step at a run. Pavement is not in the patch
+either: hard soles on stone, where the shoe is the sound, modelled on
+recordings of shoes on concrete. Each contact is a few milliseconds of
+ringing low in the spectrum, a tock with no hiss after it, and a tenth of a
+second later the front of the sole lands. A flat sole rolls onto the heel in
+two or three small contacts and then slaps down whole, softer; a heel lands
+in one sharp clack and the front follows in tiny ticks. Half the walkers
+wear rubber soles (a dull pat), most of the rest leather (a darker tock),
+about one in eight heels. Wet pavement is the same shoes on a street after
+rain, after recordings: the heel smacks a thin film of water, and the sole
+lets go of it in a faint sticky patter; about one step in ten lands in a
+puddle. Sand is the patch's snow made darker and softer, a muffled crunch.
+Added: several walkers crossing the field. Each comes up from too far to be
+heard, passes, and dies away again, duller as the distance grows.
 
-- **people**: one walker to six.
+- **people**: one walker to three (one in Eco, six in High).
 - **pace**: a slow stroll (about 1.2 steps a second) to a run, the weight
   moving from heel to ball; 1.5 steps a second at the centre. Each person
   walks up to 12% slower or faster than that.
@@ -526,14 +522,13 @@ four cylinders firing in turn, each a little different as the fuel supply
 jitters; knocks and clanks from the transmission on every turn; the whole
 engine shaking; all through an exhaust pipe that is stretched and squeezed
 once a cycle. A change in revs glides over a quarter of a second, the
-engine's inertia. The variants are the patch's own controls set
-differently: a generator held near a steady speed, two cylinders and a
-short muffler; the idling car, the patch as saved; a marine diesel, slow,
-with a long, live pipe and heavy knocks; a two-stroke, one cylinder firing
-twice a cycle into a short ringing chamber. Each firing also tears a
-little noise out of the exhaust, no two as strong, most of all in the
-two-stroke. The event jack fires at each
-engine cycle.
+engine's inertia. The variants are the patch's own controls set differently:
+a generator held near a steady speed, two cylinders and a short muffler; the
+idling car, the patch as saved; a marine diesel, slow, with a long, live
+pipe and heavy knocks; a two-stroke, one cylinder firing twice a cycle into
+a short ringing chamber. Each firing also tears a little noise out of the
+exhaust, no two as strong, most of all in the two-stroke. The event jack
+fires at each engine cycle.
 
 - **rpm**: the revs.
 - **load**: sharper firing and harder knocks.
@@ -551,21 +546,20 @@ Farnell's clock (ch. 43), and four machine rooms around his motor (ch. 44).
   every step, two kinds of tick taking turns on every other step, the hand
   once in eight, all ringing a small case. **poly** fills a shop with
   clocks, each its own rate, pitch and case.
-- **Factory**, **Workshop**, **Pump**, **Press** have no patch of their
-  own. Each is a room of machines over the book's electric motor, and each
+- **Factory**, **Workshop**, **Pump**, **Press** have no patch of their own.
+  Each is a room of machines over the book's electric motor, and each
   machine is made of what it is heard as: blows that are mostly noise, a
   burst in four broad bands, often struck twice, with a little short ringing
   of plates bolted to a frame (only the hammered piece rings out), heavy
-  thuds, compressed air let out, the whine of a hydraulic pump or a
-  grinder. Factory is two
-  stamping presses on their own cycles, a conveyor's rollers, air from the
-  tooling and parts dropped in a steel bin; Workshop a hammer on steel in
-  bursts of strokes, a grinder that bites and lets go, a drill press;
-  Pump piston pumps, each stroke a thud, the valve knocking and water
-  gurgling, with a relief valve and knocking pipes; Press a hydraulic
-  press whose pump whines up as the ram loads, then the ram lands with a
-  crash and the air goes out. Under the machines is the room's own
-  roar, loudest in the factory.
+  thuds, compressed air let out, the whine of a hydraulic pump or a grinder.
+  Factory is two stamping presses on their own cycles, a conveyor's rollers,
+  air from the tooling and parts dropped in a steel bin; Workshop a hammer
+  on steel in bursts of strokes, a grinder that bites and lets go, a drill
+  press; Pump piston pumps, each stroke a thud, the valve knocking and water
+  gurgling, with a relief valve and knocking pipes; Press a hydraulic press
+  whose pump whines up as the ram loads, then the ram lands with a crash and
+  the air goes out. Under the machines is the room's own roar, loudest in
+  the factory.
 
 The knobs act on the clocks, or on the machines:
 
@@ -586,15 +580,15 @@ The knobs act on the clocks, or on the machines:
 ### Fan
 
 Farnell's ventilation system (ch. 46): a pulse at each blade's passing over
-noise it modulates, a motor turning faster than the fan, all through a
-pipe of two delays feeding each other. Beside the pipe is the breath of the
-air it moves, after recordings. The fan winds up and down slowly
-when **speed** moves, as the patch's does. The variants are the patch's
-controls set differently: the Fan is the patch as saved, two blades; the
-Air conditioner a steady rush of air from a box, with a compressor's mains
-hum under it and only a trace of its three slow blades, after recordings; the Duct a fan far up a long duct, the pipe live;
-the Extractor small and fast behind a grille, in a short housing. Fan sends
-no events.
+noise it modulates, a motor turning faster than the fan, all through a pipe
+of two delays feeding each other. Beside the pipe is the breath of the air
+it moves, after recordings. The fan winds up and down slowly when **speed**
+moves, as the patch's does. The variants are the patch's controls set
+differently: the Fan is the patch as saved, two blades; the Air conditioner
+a steady rush of air from a box, with a compressor's mains hum under it and
+only a trace of its three slow blades, after recordings; the Duct a fan far
+up a long duct, the pipe live; the Extractor small and fast behind a grille,
+in a short housing. Fan sends no events.
 
 - **speed**: the rotor.
 - **blades**: how many, a few either side of the variant's own count.
@@ -606,12 +600,12 @@ no events.
 ### Electric
 
 Farnell's hum and sparks (ch. 39). Mains 50 Hz and Mains 60 Hz are his
-transformer with bad insulation: a buzzing hum at twice the mains whose
-tone walks slowly round, flickering in level but never silent; sparks, a
-short tear of noise over a chirp in each half cycle, no two alike, let
-through in random bursts while the hum is strong;
-snaps when the hum swells too far; all through a short ringing comb.
-Arcing is the sparks alone; Transformer the hum alone, at 50 Hz.
+transformer with bad insulation: a buzzing hum at twice the mains whose tone
+walks slowly round, flickering in level but never silent; sparks, a short
+tear of noise over a chirp in each half cycle, no two alike, let through in
+random bursts while the hum is strong; snaps when the hum swells too far;
+all through a short ringing comb. Arcing is the sparks alone; Transformer
+the hum alone, at 50 Hz.
 
 - **intensity**: how often the sparks break through.
 - **harmonics**: how much the comb rings, the patch's at the middle.
@@ -648,9 +642,10 @@ The knobs move the layers by what they are to the place, not engine by
 engine:
 
 - **life**: how busy the place's main sounds are: the traffic and the
-  walkers, the cicadas, the rain, the fire.
+  walkers, the cicadas and the blackbird, the fire, the crickets and the
+  frogs, the rain of the storm, the waves, the birds of the forest.
 - **bed**: the level of the background layers: the sparrows, the far
-  crickets, the stream, the gutters.
+  crickets, the rain and the gutters of the city, the stream.
 - **events**: how often the rare things come: the siren and the jet, the
   bee, the owl, the gulls, the walkers on the beach, the thunder, the
   woodpecker.
@@ -658,6 +653,8 @@ engine:
 - **drift**: how far each layer's level wanders over half a minute or so,
   steady at zero; in Storm also how quickly the storm passes, from about
   ten minutes to two.
+
+**event** passes on the events of every layer but the background ones.
 
 A scene costs about the sum of its engines, 2 to 3% of a core.
 
