@@ -295,6 +295,7 @@ struct Machinery : Engine {
     Spot motorSpot;
     Bed room;
     Svf roomBand;
+    OnePole hallA[2], hallB[2]; // the hall's own air: ventilation and everything further off
 
     int variant = 0;
     float speed = 0.5f, load = 0.5f, poly = 0.5f, impact = 0.5f, rattle = 0.5f;
@@ -490,6 +491,10 @@ struct Machinery : Engine {
             motorSpot.reset();
             motorSpot.update(*ctx.space, rng.range(-0.2f, 0.2f), 1.3f, true);
             roomBand.reset();
+            for (int k = 0; k < 2; k++) {
+                hallA[k].reset(); hallB[k].reset();
+                hallA[k].setFreq(sr, 450.f); hallB[k].setFreq(sr, 3500.f);
+            }
             roomBand.set(sr, 160.f, 0.7f);
         }
     }
@@ -790,7 +795,13 @@ struct Machinery : Engine {
             motorSpot.put(mo, bus, n);
             // the hall answers the low blows
             float rb = roomBand.bp(lowSum) * 0.3f;
-            room.put(rb, -rb, bus, n);
+            // and is never silent: a broad roar under the machines
+            static const float hallK[5] = {0.17f, 0.04f, 0.06f, 0.f, 0.09f};
+            float hg = hallK[variant] * (0.6f + 0.8f * poly);
+            float h0 = hallB[0].lp(rng.bi()), h1 = hallB[1].lp(rng.bi());
+            h0 = hallA[0].lp(h0) * 1.4f + h0 * 0.45f;
+            h1 = hallA[1].lp(h1) * 1.4f + h1 * 0.45f;
+            room.put(rb + h0 * hg, h1 * hg - rb, bus, n);
         }
     }
 };

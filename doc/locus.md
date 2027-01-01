@@ -555,7 +555,8 @@ Farnell's clock (ch. 43), and four machine rooms around his motor (ch. 44).
   Pump piston pumps, each stroke a thud, the valve knocking and water
   gurgling, with a relief valve and knocking pipes; Press a hydraulic
   press whose pump whines up as the ram loads, then the ram lands, the
-  frame rings and the air goes out.
+  frame rings and the air goes out. Under the machines is the room's own
+  roar, loudest in the factory.
 
 The knobs act on the clocks, or on the machines:
 
