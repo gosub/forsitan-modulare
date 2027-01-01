@@ -266,10 +266,10 @@ for: the engine interface must take them without change.
 5. Manual (in Simplified Technical English, see below), audition, panel
    art.
 
-## The manual: an experiment in Simplified Technical English
+## The manual: Simplified Technical English
 
-`doc/farrago.md` is written to ASD-STE100, Simplified Technical English, as
-an experiment: no other manual in the plugin follows it. The main rules:
+`doc/farrago.md` is written to ASD-STE100, Simplified Technical English. It
+was the first; the other new manuals now follow it. The main rules:
 
 - Words from the STE dictionary, each in its approved sense only; technical
   names (engine and knob names, units) are allowed as such.
