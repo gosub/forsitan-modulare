@@ -53,6 +53,10 @@
 // and 2.6 kHz, the narrowest pulse and a sharp click). The ordinary shoes
 // follow the recordings' spectrum, which falls 10-20 dB from 250 Hz to
 // 1-2 kHz. See shoe() and sole().
+// Wet pavement is the same shoes on a street after rain, after recordings:
+// with the heel a short smack of the film of water, then for a tenth of a
+// second or so a thin sticky patter, some 15 dB under it, as the sole rolls
+// on and peels off; about one step in ten finds a puddle. See film().
 // Sand is the patch's snow texture made darker and softer: its crunch
 // swept lower (300 to 3300 Hz rather than 700 to 9700) and its packing
 // noise slower.
@@ -76,16 +80,17 @@ struct Footsteps : Engine {
         static const char* l[4] = {"pace", "weight", "irregular", "roll"};
         return l[i];
     }
-    int variantCount() const override { return 8; }
+    int variantCount() const override { return 9; }
     const char* variantName(int v) const override {
-        static const char* n[8] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles", "Pavement", "Sand"};
+        static const char* n[9] = {"Dirt", "Gravel", "Wood", "Grass", "Snow", "Puddles", "Pavement", "Sand", "Wet pavement"};
         return n[v];
     }
     float trim() const override {
-        static const float t[8] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 0.78f, 0.22f, 1.5f};
+        static const float t[9] = {1.65f, 0.72f, 0.75f, 2.1f, 1.25f, 0.78f, 0.22f, 1.5f, 0.22f};
         return t[variant];
     }
-    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND };
+    enum { DIRT, GRAVEL, WOOD, GRASS, SNOW, PUDDLES, PAVEMENT, SAND, WETPAVE };
+    bool hardGround() const { return variant == PAVEMENT || variant == WETPAVE; }
 
     enum { kWalkers = 6 };
     enum { kBubbles = 32 };
@@ -199,6 +204,13 @@ struct Footsteps : Engine {
         int tick = 0;   // the filters that move are retuned every 16 samples
         OnePole slapHp, slapLp, splHp, splLp, spyHp, spyHp2, spyLp;
         Svf slapBp, outBp;
+        // wet pavement: the film of water under the sole
+        float smackE = 0.f, smackDec = 0.f;
+        float filmT = 1.f, filmLen = 0.15f, filmAmp = 0.f, filmPeak = 0.5f;
+        float grainE = 0.f, grainDec = 0.f;
+        Svf smackBp, filmBp;
+        OnePole smackLp, filmLp;
+        int puddle = 0;   // steps left in the puddle it walked into
         // pavement: the shoe, its modes and the pulses that strike them
         int shoe = 0;
         float shoeK = 1.f;
@@ -413,6 +425,14 @@ struct Footsteps : Engine {
                         if (a.active > 0.5f && lv > 0.1f) bus.event[n] = 1;
                         if (variant == PUDDLES && a.active > 0.1f) splash(ctx, a);
                         if (variant == PAVEMENT && a.active > 0.1f) shoe(ctx, a, 1.f, true);
+                        if (variant == WETPAVE && a.active > 0.1f) {
+                            // a puddle now and then, one step long or two
+                            if (a.puddle > 0) a.puddle--;
+                            else if (rng.chance(0.08f)) a.puddle = 1 + rng.below(2);
+                            shoe(ctx, a, a.puddle > 0 ? 0.4f : 0.85f, true);
+                            if (a.puddle > 0) splash(ctx, a);
+                            else film(sr, rng, a);
+                        }
                     }
                     float x = std::min(p, cw) / cw + 1e-5f;
                     x -= std::floor(x);
@@ -426,13 +446,14 @@ struct Footsteps : Engine {
                               poly(xb, 3.f * a.ball * f.n3 * weightMul);
                     // gravel, grass and snow scale their output by g: a foot
                     // in the air (g near 0, the ramp resting) adds nothing
-                    if (variant == PAVEMENT) continue;
+                    if (hardGround()) continue;
                     if (g < 1e-3f && (variant == PUDDLES || variant == GRAVEL || variant == GRASS || variant == SNOW || variant == SAND)) continue;
                     // in water the ground is heard through it, softer
                     out += texture(ct, f, g, sr, rng) * (variant == PUDDLES ? 0.08f : 1.f);
                 }
                 if (variant == PUDDLES) out += water(ctx, a, sr, rng);
-                if (variant == PAVEMENT) out += sole(ctx, a, sr, rng);
+                if (hardGround()) out += sole(ctx, a, sr, rng);
+                if (variant == WETPAVE) out += 2.2f * water(ctx, a, sr, rng) + wet(a, sr, rng);
                 a.spot.put(out * lv * 4.f, bus, n);
             }
         }
@@ -596,6 +617,42 @@ struct Footsteps : Engine {
         return y * 2.f;
     }
 
+    // Wet pavement only: a film of water, too thin to splash. The heel
+    // smacks it; then, as the sole rolls on and lifts, it lets go in a patter
+    // of tiny separate ticks, no two steps alike.
+    void film(float sr, Rng& rng, Walker& a) {
+        float wk = weightMul * rng.range(0.6f, 1.2f);
+        a.smackE = 0.55f * wk;
+        a.smackDec = std::exp(-1.f / (rng.range(0.004f, 0.011f) * sr));
+        a.smackBp.set(sr, rng.range(700.f, 1300.f), 0.45f);
+        a.smackLp.setFreq(sr, 4500.f);
+        a.filmLp.setFreq(sr, 3500.f);
+        a.filmT = 0.f;
+        a.filmLen = rng.range(0.12f, 0.26f);
+        a.filmPeak = rng.range(0.25f, 0.65f);
+        a.filmAmp = wk * std::exp(0.45f * rng.gauss()) * (0.6f + 0.8f * roll);
+        a.filmBp.set(sr, rng.range(1000.f, 2200.f), 0.5f);
+    }
+    float wet(Walker& a, float sr, Rng& rng) {
+        float y = 0.f, isr = 1.f / sr;
+        if (a.smackE > 1e-4f) {
+            y += a.smackLp.lp(a.smackBp.bpNorm(rng.bi() * a.smackE)) * 2.f;
+            a.smackE *= a.smackDec;
+        }
+        if (a.filmT < 1.f) {
+            float u = a.filmT, d = (u - a.filmPeak) * 4.f;
+            float e = std::min(1.f, u * 12.f) * (1.f - u) * (0.35f + 1.f / (1.f + d * d * d * d));
+            if (rng.uni() < 260.f * e * isr) {
+                a.grainE = std::max(a.grainE, std::exp(0.7f * rng.gauss() - 0.3f));
+                a.grainDec = std::exp(-1.f / (rng.range(0.0004f, 0.0018f) * sr));
+            }
+            y += a.filmLp.lp(a.filmBp.bpNorm(rng.bi() * (a.grainE + 0.2f * e))) * a.filmAmp * 0.38f;
+            a.grainE *= a.grainDec;
+            a.filmT += isr / a.filmLen;
+        }
+        return y;
+    }
+
     // Puddles only, not in the patch: a foot into shallow water, after nine
     // recordings (Freesound, CC0, measurement only). Every step is a small
     // splash: a slap on the surface, then the water pushed aside and closing
@@ -615,6 +672,8 @@ struct Footsteps : Engine {
         a.slapLp.reset(); a.splHp.reset(); a.splLp.reset();
         a.spyHp.reset(); a.spyHp2.reset(); a.spyLp.reset();
         a.slapBp.reset(); a.outBp.reset();
+        a.smackE = a.grainE = 0.f; a.filmT = 1.f; a.puddle = 0;
+        a.smackBp.reset(); a.filmBp.reset(); a.smackLp.reset(); a.filmLp.reset();
     }
     void splash(Context& ctx, Walker& a) {
         Rng& rng = *ctx.rng;

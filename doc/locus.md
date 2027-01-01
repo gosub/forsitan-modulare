@@ -88,7 +88,7 @@ between them, in panel order, and the variants in VARIANT's order.
 | Traffic | density | speed | mix | wet | lanes | Urban street, Ring road, Country road |
 | Train | rate | speed | length | brakes | enclosure | Train, Tram, Metro |
 | Aircraft | rate | altitude | speed | thrust | air | Jet, Propeller, Helicopter |
-| Footsteps | people | pace | weight | irregular | roll | Dirt, Gravel, Wood, Grass, Snow, Puddles, Pavement, Sand |
+| Footsteps | people | pace | weight | irregular | roll | Dirt, Gravel, Wood, Grass, Snow, Puddles, Pavement, Sand, Wet pavement |
 | Motor | rpm | load | cylinders | exhaust | rough | Generator, Idling car, Marine diesel, Two-stroke |
 | Machinery | speed | load | poly | impact | rattle | Factory, Workshop, Pump, Clockwork, Press |
 | Fan | speed | blades | turbul | duct | width | Fan, Air conditioner, Duct, Extractor |
@@ -500,7 +500,10 @@ and a tenth of a second later the front of the sole lands. A flat sole
 rolls onto the heel in two or three small contacts and then slaps down
 whole, softer; a heel lands in one sharp clack and the front follows in
 tiny ticks. Half the walkers wear rubber soles (a dull pat), most of the
-rest leather (a darker tock), about one in eight heels. Sand is the patch's snow made darker
+rest leather (a darker tock), about one in eight heels. Wet pavement
+is the same shoes on a street after rain, after recordings: the heel smacks
+a thin film of water, and the sole lets go of it in a faint sticky patter;
+about one step in ten lands in a puddle. Sand is the patch's snow made darker
 and softer, a muffled crunch. Added: several
 walkers crossing the field. Each comes up from too far to be heard, passes,
 and dies away again, duller as the distance grows.
@@ -514,7 +517,7 @@ and dies away again, duller as the distance grows.
   the next.
 - **roll**: how much the outer edge of the foot sounds between heel and
   ball, the patch's value at the middle. In Puddles, a second rush of water
-  as the sole rolls on.
+  as the sole rolls on; on Wet pavement, how much the film sticks.
 
 ### Motor
 
@@ -637,7 +640,7 @@ tail, and comes out of it as it nears, then drops in pitch as it passes.
 | Countryside | wind in the grass and in the open, cicadas, a few crickets, a bee passing now and then, a blackbird |
 | Summer night | in the country: a campfire close by, crickets some way off and tree crickets further still, a pond of frogs and a tawny owl well off, a warm breeze |
 | Storm | rain on leaves, gusting wind through the trees, thunder; the storm comes, passes overhead and goes, over minutes |
-| Rainy city | rain on the road, wet traffic, steps through puddles, gutters dripping |
+| Rainy city | rain on the road, wet traffic, steps on the wet pavement and now and then in a puddle, gutters dripping |
 | Seaside | waves on sand, gulls, the wind off the sea, now and then someone walking on the sand well down the beach |
 | Forest | leaves, a mix of birds, a stream, a woodpecker drumming now and then |
 

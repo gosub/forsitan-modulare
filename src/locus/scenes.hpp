@@ -32,8 +32,8 @@
 //                 crickets, a pond of frogs and a tawny owl some way off, a
 //                 warm breeze
 //   Storm         rain on leaves, gusting wind through the trees, thunder
-//   Rainy city    rain on the road, wet traffic, steps through puddles,
-//                 gutters dripping
+//   Rainy city    rain on the road, wet traffic, steps on the wet pavement
+//                 and now and then in a puddle, gutters dripping
 //   Seaside       waves on sand, gulls, the wind off the sea, now and then
 //                 someone walking on the sand well down the beach
 //   Forest        leaves, many birds, a stream down the slope, a woodpecker
@@ -160,7 +160,7 @@ struct Scenes : Engine {
         static const LayerDef raincity[] = {
             L(RAIN, "Asphalt", 0.5f, {0.5f, 0.5f, 0.5f, 0.3f}, 0.75f, BED, 0.f, 0.f),
             L(TRAFFIC, "Urban street", 0.35f, {0.5f, 0.5f, 1.f, 0.5f}, 0.33f, FORE, 0.5f, 0.f),
-            L(FOOTSTEPS, "Puddles", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.2f, FORE, 0.5f, 0.f),
+            L(FOOTSTEPS, "Wet pavement", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.3f, FORE, 0.5f, 0.f),
             L(WATER, "Drip", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f, 0.f),
         };
         static const LayerDef seaside[] = {
