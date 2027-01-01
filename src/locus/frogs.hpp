@@ -22,7 +22,8 @@
 // and three European frogs, written in birds_eu.json (animals.scm has none)
 // after recordings and voiced by the croak in birds.hpp, a tone in two bands
 // shaken by uneven pulses:
-//   Green frog       the pond's cra-cra: rough pulsed croaks in runs
+//   Green frog       the pond's cra-cra: rough pulsed croaks in runs, each
+//                    opened by a hard "k", and now and then the "k" alone
 //   European tree frog  fast loud series of short raps
 //   Common toad      a short clear quep, one a second, a few in a row
 //   Pond             the three European frogs; Count adds them in turn
@@ -57,7 +58,7 @@ struct Frogs : Engine {
         return v < birdsdata::kFrogCount ? birdsdata::kSpecies[birdsdata::kFrogFirst + v].name : "Pond";
     }
     float trim() const override {
-        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 0.5f, 0.85f, 3.0f, 0.8f};
+        static const float t[kVariants] = {5.6f, 4.39f, 6.4f, 6.17f, 10.2f, 0.42f, 0.85f, 3.0f, 0.67f};
         return t[variant];
     }
 

@@ -385,7 +385,9 @@ Birds), built from recordings. The European three, the green frog of the
 cra-cra, the tree frog and the common toad, are written for locus after an
 analysis of recordings, as animals.scm has none. They have a voice of their
 own: a steady tone in two bands, a low one and a high one, shaken by quick
-uneven pulses and ringing on between them. The North American ones are
+uneven pulses and ringing on between them. The green frog opens each croak
+with a hard "k", and sometimes gives the "k" alone, a few in a row; the tree
+frog's raps start with a lighter one. The North American ones are
 voiced by the frog of Farnell's insect collection: a sharp pulse at the call's pitch
 through three resonant formants, the vocal sac, which stay put while the
 pulse rate moves, so the harmonics sweep through them as in Farnell's

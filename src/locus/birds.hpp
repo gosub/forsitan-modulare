@@ -184,18 +184,21 @@ struct BirdsVoice {
         float floor;         // what still sounds between the pulses
         float uneven;        // how much the pulses differ
         float noise;         // breath against voice
+        float snap;          // the hard "k" a croak opens with (0: none)
     };
     static const Croak& croakOf(int k) {
         static const Croak c[3] = {
-            {590.f, 0.55f, 6.f, 1850.f, 1.f, 4.5f, 0.0025f, 0.0070f, 0.20f, 0.45f, 0.70f}, // green frog
-            {1030.f, 0.40f, 9.f, 2080.f, 1.f, 9.f, 0.0012f, 0.0050f, 0.12f, 0.35f, 0.30f}, // tree frog
-            {1130.f, 1.f, 12.f, 2260.f, 0.06f, 8.f, 0.0020f, 0.0045f, 0.18f, 0.20f, 0.03f}, // common toad
+            {590.f, 0.55f, 6.f, 1850.f, 1.f, 4.5f, 0.0025f, 0.0070f, 0.20f, 0.45f, 0.70f, 0.6f}, // green frog
+            {1030.f, 0.40f, 9.f, 2080.f, 1.f, 9.f, 0.0012f, 0.0050f, 0.12f, 0.35f, 0.30f, 0.6f}, // tree frog
+            {1130.f, 1.f, 12.f, 2260.f, 0.06f, 8.f, 0.0020f, 0.0045f, 0.18f, 0.20f, 0.03f, 0.f}, // common toad
         };
         return c[k - 1];
     }
     int croakKind = 0;               // 0: none; 1 green, 2 tree frog, 3 toad
     float kPh = 0.f, kE = 0.f, kT = 0.f, kA = 1.f, kUp = 0.f, kDown = 0.f, kRate = 0.f, kP = 1.f;
-    Svf kF[2], kLp;
+    float kSA = 1.f, kSUp = 0.f, kSDown = 0.f;
+    float kS = 0.f, kST = 0.f;       // the snap: its level now, the seconds it still holds
+    Svf kF[3], kLp;
     float croakStep(float sr, Rng& rng, float f) {
         // A frog's voice is a steady tone from the cords, shaken by the
         // cartilages: each pulse leaps up and dies away, and between two the
@@ -220,8 +223,17 @@ struct BirdsVoice {
         float x = 0.f;
         if (cPh >= 1.f) { cPh -= 1.f; x = sr / std::max(50.f, f); }
         x = x - 1.f + c.noise * 12.f * rng.bi();
-        x *= c.floor + (1.f - c.floor) * kE;
-        return 0.35f * kLp.lp(c.g1 * kF[0].bpNorm(x) + c.g2 * kF[1].bpNorm(x));
+        // The mouth of the croak: the throat bursts open, a few ms to full
+        // voice, held a moment and let go, with a hiss over it in a band the
+        // croak itself does not have.
+        float hiss = 0.f;
+        if (c.snap > 0.f) {
+            if (kST > 0.f) { kST -= 1.f / sr; kS += kSUp * (kSA - kS); }
+            else kS *= kSDown;
+            hiss = kF[2].bpNorm(rng.bi() * kS);
+        }
+        x *= c.floor + (1.f - c.floor) * kE + c.snap * kS;
+        return 0.35f * (kLp.lp(c.g1 * kF[0].bpNorm(x) + c.g2 * kF[1].bpNorm(x)) + 0.9f * c.snap * hiss);
     }
 
     void reset() {
@@ -295,7 +307,12 @@ struct BirdsVoice {
         lowCut = false;
         if (croakKind) {
             const Croak& c = croakOf(croakKind);
-            kF[0].reset(); kF[1].reset(); kLp.reset();
+            kF[0].reset(); kF[1].reset(); kF[2].reset(); kLp.reset();
+            kF[2].set(sr, std::min(2.6f * c.f2 * p, 0.45f * sr), 2.5f);
+            kSUp = 1.f - std::exp(-1.f / (0.0015f * sr));
+            kSDown = std::exp(-1.f / ((croakKind == 1 ? 0.007f : 0.004f) * sr));
+            kST = croakKind == 1 ? 0.022f : 0.006f;
+            kS = 0.f; kSA = rng.range(0.7f, 1.f);
             kLp.set(sr, std::min(1.35f * c.f2 * p, 0.45f * sr), 0.8f);
             kF[0].set(sr, std::min(c.f1 * p, 0.45f * sr), c.q1);
             kF[1].set(sr, std::min(c.f2 * p, 0.45f * sr), c.q2);
