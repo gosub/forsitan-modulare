@@ -5,7 +5,7 @@ four engine knobs change their function when you change the engine.
 
 This manual is written in ASD-STE100 Simplified Technical English.
 
-Status: in development. The twenty engines are in three groups:
+The twenty engines are in three groups:
 
 - Wavecycle: Wavesets, Reform, Fractal, Splinter, Hover.
 - Time: Header, Bubbler, Plane, Self FM, Loop hunter, Packets.
