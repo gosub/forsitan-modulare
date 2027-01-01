@@ -173,6 +173,7 @@ struct Motor : Engine {
     float lastSpeed = -1.f;
     bool first = true;
     bool primed = false;
+    float in = 0.f;     // the way into the exhaust, opened over 50 ms
 
     void reset(Context& ctx, int var) override {
         variant = var;
@@ -207,6 +208,9 @@ struct Motor : Engine {
         lastSpeed = -1.f;
         first = true;
         primed = false;
+        // the pipe starts empty and answers late, after a change of engine
+        // has faded in: let in at once, the knocks would come out as clicks
+        in = 0.f;
     }
 
     void control(Context& ctx, const Controls& c) override {
@@ -311,11 +315,12 @@ struct Motor : Engine {
             float v2 = e2a.vd(fm1 * q[1]);
             float v3 = e1b.vd(fm1 * q[2]);
             float v4 = e2b.vd(fm2 * q[3]);
-            float s17 = v1 + b;
-            float s15 = v2 + cc;
-            float s20 = v3 + dd;
+            in = std::min(1.f, in + isr * 20.f);
+            float s17 = v1 + b * in;
+            float s15 = v2 + cc * in;
+            float s20 = v3 + dd * in;
             if (!primed) { aHip.prime(a); primed = true; }
-            e1a.push(aHip.step(a) + fb * v4);
+            e1a.push(aHip.step(a) * in + fb * v4);
             e2a.push(s17);
             e1b.push(s15);
             e2b.push(s20);

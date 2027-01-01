@@ -318,10 +318,12 @@ static int measure(int part, int parts) {
         for (int v = 0; v + 1 < nv; v++) {
             Controls c;
             start(core, e, v);
-            Render steadyA = run(core, c, 1.f, true);
+            // long enough for a walker's first steps, which a splash or a
+            // heel makes the loudest thing there is
+            Render steadyA = run(core, c, 2.5f, true);
             core.select(e, v + 1);
             Render sw = run(core, c, 0.06f, true); // the dip: 25 ms out, 25 ms in
-            Render steadyB = run(core, c, 1.f, true);
+            Render steadyB = run(core, c, 2.5f, true);
             auto maxStep = [](const Render& r) {
                 double m = 0;
                 for (size_t i = 1; i < r.l.size(); i++) m = std::max(m, (double)std::fabs(r.l[i] - r.l[i - 1]));

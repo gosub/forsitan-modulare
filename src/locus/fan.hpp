@@ -112,6 +112,7 @@ struct Fan : Engine {
     float halfBlades = 1.f, width = 4.f, fanNoise = 0.2f, fbA = 0.3f, fbB = 0.499f;
     int dA = 1056, dB = 3360;
     float fba = 0.f, fbb = 0.f;
+    float in = 0.f;     // the way into the pipe, opened over 20 ms
     bool first = true;
 
     void reset(Context& ctx, int var) override {
@@ -133,6 +134,9 @@ struct Fan : Engine {
         dA = std::max(1, (int)(p.aMs * 0.001f * sr));
         dB = std::max(1, (int)(p.bMs * 0.001f * sr));
         fba = fbb = 0.f;
+        // the pipe holds the sound back longer than a change of engine takes
+        // to fade in: let in at once, its front would come out as a click
+        in = 0.f;
         first = true;
     }
 
@@ -181,7 +185,8 @@ struct Fan : Engine {
             float ra = la.at(dA), rb = lb.at(dB);
             fba = fbA * ra;
             fbb = fbB * rb;
-            la.push(x + fba + fbb);
+            in = std::min(1.f, in + isr * 50.f);
+            la.push(x * in + fba + fbb);
             lb.push(fba + fbb);
 
             spot.put(dc.step(fbb), bus, n);
