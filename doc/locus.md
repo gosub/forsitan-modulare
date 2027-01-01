@@ -182,9 +182,8 @@ waves; sets of bigger waves come and go.
 - **undertow**: how long and loud the backwash is.
 
 - **Sand**: the water draws back as a falling hiss over a thin crackle.
-- **Pebbles**: a short, sharp crash, a breath, then a second sound as long
-  and nearly as loud: the stones dragged down the beach, a dense, low
-  clatter.
+- **Pebbles**: a short, sharp crash, a breath, then a second, longer and
+  quieter sound: the stones dragged down the beach, a dense, low clatter.
 - **Rocks**: the wave climbs the rock and falls back in spray. The water
   runs off for a long time, with gurgles and drips, so it hardly ever stops.
 
