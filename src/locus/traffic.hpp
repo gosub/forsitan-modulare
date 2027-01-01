@@ -395,7 +395,7 @@ struct Traffic : Engine {
             float vRel = q.v / 14.f;
             q.engG = q.engK * (0.35f + 0.65f * q.load) * (0.6f + 0.8f * rn) * (variant == URBAN ? 1.8f : 1.f) * 0.5f;
             q.tyreG = q.tyreK * std::pow(vRel, 1.6f) * (1.f - 0.4f * wetness);
-            q.wetG = wetness * std::pow(vRel, 1.3f) * (q.type == BIKE ? 0.4f : 1.f) * 1.4f;
+            q.wetG = wetness * std::pow(vRel, 1.3f) * (q.type == BIKE ? 0.4f : 1.f) * 2.6f;
 
             // fade in from the far end, out at the other
             float side = q.mv.x * q.dir > 0.f ? q.endOut : q.end;
@@ -424,7 +424,7 @@ struct Traffic : Engine {
                 float pk = q.pink.step(white);
                 float ty = (q.tyreBand.bp(pk) * 1.4f + q.rumble.lp(pk) * 0.8f) * q.tyreG;
                 float wt = 0.f;
-                if (q.wetG > 1e-4f) wt = (q.wetHi.hp(white) * 0.35f + q.wetSwish.bp(pk) * 0.8f) * q.wetG;
+                if (q.wetG > 1e-4f) wt = (q.wetSwish.bp(pk) * 0.8f - q.wetHi.hp(white) * 0.15f) * q.wetG;
                 float sig = (eng + ty + wt) * carK;
                 if (q.siren) {
                     q.sNoteT += 1.f / sr;
