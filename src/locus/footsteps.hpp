@@ -178,6 +178,9 @@ struct Footsteps : Engine {
         float idle = 1.f;
         // the path: closest point (cx, cy), direction (dx, dy), s along it
         float cx = 0.f, cy = 4.f, dx = 1.f, dy = 0.f, s = 0.f, half = 10.f;
+        // the stretch at each end over which the steps come up and die away
+        float fade = 7.f;
+        float edge() const { return clampf((half - std::fabs(s)) / fade, 0.f, 1.f); }
         float paceMul = 1.f, level = 1.f;
         // splitphase
         float lopWs = 0.f, ph = 0.f, active = 0.f, activeTarget = 0.f, rateMul = 1.f;
@@ -284,7 +287,12 @@ struct Footsteps : Engine {
         float d = (a.first ? rng.range(2.5f, 6.f) : rng.range(2.5f, 12.f)) * farther;
         a.cx = -a.dy * d; a.cy = a.dx * d;
         if (a.cy < 0.f) { a.cx = -a.cx; a.cy = -a.cy; } // in front, mostly
-        a.half = rng.range(8.f, 15.f) * std::sqrt(farther);
+        // a walker comes from too far to be heard and goes as far again: some
+        // six seconds at each end, whatever the pace, or the steps would
+        // start from nowhere and stop as if the walker had
+        float mps = 3.f * (ws + 0.2f) * lerpf(1.3f, 1.9f, clampf(ws * 2.f, 0.f, 1.f));
+        a.fade = clampf(6.f * mps, 6.f, 25.f);
+        a.half = rng.range(5.f, 9.f) * std::sqrt(farther) + a.fade;
         a.s = -a.half;
         a.active = 0.f;
         // the first one partway in and already walking, so a layer never
@@ -341,6 +349,9 @@ struct Footsteps : Engine {
             float horiz = std::sqrt(x * x + y * y);
             float az = x / std::max(0.3f, horiz);
             a.spot.update(*ctx.space, az, std::max(0.15f, horiz) / kNominal);
+            // far off the crunch loses its highs before it is gone
+            float e = a.edge();
+            if (e < 1.f) a.spot.air.setFreq(ctx.sr, 1800.f + 10000.f * e * e);
             if (a.s >= a.half) a.activeTarget = 0.f;
             if (a.activeTarget == 0.f && a.active <= 0.f) {
                 a.walking = false;
@@ -369,8 +380,8 @@ struct Footsteps : Engine {
             Walker& a = w[i];
             if (!a.walking) continue;
             float wsW = ws * a.paceMul;
-            float edge = clampf((a.half - std::fabs(a.s)) / 3.f, 0.f, 1.f);
-            float lv = a.level * (0.3f + 0.7f * edge * edge);
+            float edge = a.edge();
+            float lv = a.level * edge * edge;
             float heel = 1.f - a.ball;
             for (int n = 0; n < kBlock; n++) {
                 // splitphase
@@ -396,7 +407,7 @@ struct Footsteps : Engine {
                         f.n2 = 1.f + v * rng.bi();
                         f.n3 = 1.f + v * rng.bi();
                         if (k == 0) a.rateMul = 1.f + irregular * 0.08f * rng.bi();
-                        if (a.active > 0.5f && lv > 0.2f) bus.event[n] = 1;
+                        if (a.active > 0.5f && lv > 0.1f) bus.event[n] = 1;
                         if (variant == PUDDLES && a.active > 0.1f) splash(ctx, a, lv);
                         if (variant == PAVEMENT && a.active > 0.1f) shoe(ctx, a, 1.f, true);
                     }

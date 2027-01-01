@@ -489,7 +489,8 @@ whole, softer; a heel lands in one sharp clack and the front follows in
 tiny ticks. Half the walkers wear rubber soles (a dull pat), most of the
 rest leather (a darker tock), about one in eight heels. Sand is the patch's snow made darker
 and softer, a muffled crunch. Added: several
-walkers crossing the field.
+walkers crossing the field. Each comes up from too far to be heard, passes,
+and dies away again, duller as the distance grows.
 
 - **people**: one walker to six.
 - **pace**: a slow stroll (about 1.2 steps a second) to a run, the weight
