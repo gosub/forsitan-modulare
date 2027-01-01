@@ -147,7 +147,7 @@ struct Scenes : Engine {
             L(FIRE, "Wood", 0.3f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.5f, FORE, 0.15f, 0.f),
             L(INSECTS, "Field cricket", 0.55f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.4f, FORE, 0.5f, 2.5f),
             L(INSECTS2, "Tree cricket", 0.4f, {0.4f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f, 4.f),
-            L(FROGS, "Pond", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.45f, FORE, 0.4f, 4.f),
+            L(FROGS, "Pond", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.33f, FORE, 0.4f, 4.f),
             L(BIRDS, "Tawny owl", 0.15f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.4f, EVENT, 0.2f, 4.f),
             L(WINDE, "Warm", 0.15f, {0.4f, 0.2f, 0.1f, 0.5f}, 0.3f, WIND, 0.4f, 0.f),
         };
@@ -159,7 +159,7 @@ struct Scenes : Engine {
         };
         static const LayerDef raincity[] = {
             L(RAIN, "Asphalt", 0.5f, {0.5f, 0.5f, 0.5f, 0.3f}, 0.75f, BED, 0.f, 0.f),
-            L(TRAFFIC, "Urban street", 0.35f, {0.5f, 0.5f, 1.f, 0.5f}, 0.6f, FORE, 0.5f, 0.f),
+            L(TRAFFIC, "Urban street", 0.35f, {0.5f, 0.5f, 1.f, 0.5f}, 0.33f, FORE, 0.5f, 0.f),
             L(FOOTSTEPS, "Puddles", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.2f, FORE, 0.5f, 0.f),
             L(WATER, "Drip", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f, 0.f),
         };
