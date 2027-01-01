@@ -46,7 +46,7 @@ struct Fan : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {2.67f, 9.2f, 1.9f, 9.f};
+        static const float t[4] = {2.67f, 11.5f, 1.9f, 9.f};
         return t[variant];
     }
 
