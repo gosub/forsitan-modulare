@@ -46,7 +46,7 @@ struct Fan : Engine {
         return n[v];
     }
     float trim() const override {
-        static const float t[4] = {2.67f, 9.2f, 1.5f, 11.f};
+        static const float t[4] = {2.67f, 9.2f, 1.9f, 9.f};
         return t[variant];
     }
 
@@ -75,21 +75,22 @@ struct Fan : Engine {
         float motorRatio, motorLevel, brush, rotor, stator;
         float aMs, fbA, bMs, fbB; // the pipe
         float factor;           // distance
+        float airHz, airLevel;  // the air it moves, heard beside the pipe
     };
     static const Preset& preset(int v) {
         static const Preset p[4] = {
             // Fan: the patch's preset (main-speed 22, two blades, width 4,
             // fan-noise 0.2, fan-level 0.5, motor 20 / 0.2 / 0.05 / 0.1 /
             // 0.3, pipe 22 ms 0.3, 70 ms 0.499)
-            {11.f, 44.f, 1, 4.f, 0.2f, 700.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 22.f, 0.3f, 70.f, 0.499f, 0.8f},
+            {11.f, 44.f, 1, 4.f, 0.2f, 700.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 22.f, 0.3f, 70.f, 0.499f, 0.8f, 320.f, 0.09f},
             // Air conditioner: a slow three-bladed propeller over a heavier
             // motor, a box rather than a pipe
-            {6.f, 24.f, 2, 3.f, 0.3f, 500.f, 0.5f, 25.f, 0.4f, 0.08f, 0.1f, 0.4f, 13.f, 0.3f, 31.f, 0.4f, 1.f},
+            {6.f, 24.f, 2, 3.f, 0.3f, 500.f, 0.5f, 25.f, 0.1f, 0.08f, 0.1f, 0.4f, 13.f, 0.3f, 31.f, 0.4f, 1.f, 500.f, 0.055f},
             // Duct: the fan far up a long ventilation duct, the pipe live
-            {10.f, 40.f, 3, 5.f, 0.25f, 600.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 37.f, 0.35f, 150.f, 0.5f, 1.f},
+            {10.f, 40.f, 3, 5.f, 0.25f, 600.f, 0.5f, 20.f, 0.2f, 0.05f, 0.1f, 0.3f, 37.f, 0.35f, 150.f, 0.5f, 1.f, 250.f, 0.10f},
             // Extractor: small and fast behind a grille, a short housing,
             // the motor geared lower
-            {20.f, 80.f, 4, 6.f, 0.35f, 1200.f, 0.5f, 12.f, 0.25f, 0.1f, 0.1f, 0.3f, 9.f, 0.25f, 26.f, 0.35f, 0.8f},
+            {20.f, 80.f, 4, 6.f, 0.35f, 1200.f, 0.5f, 12.f, 0.25f, 0.1f, 0.1f, 0.3f, 9.f, 0.25f, 26.f, 0.35f, 0.8f, 800.f, 0.045f},
         };
         return p[v];
     }
@@ -103,6 +104,8 @@ struct Fan : Engine {
     Line<kB> lb;
     PdLop speedLop;
     PdBp fanBand, brushBand;
+    OnePole airA, airB;
+    float airG = 0.f;
     DcBlock dc;
     Spot spot;
 
@@ -126,6 +129,8 @@ struct Fan : Engine {
         fanBand.reset(); brushBand.reset();
         fanBand.set(sr, p.noiseHz, 1.f);
         brushBand.set(sr, 4000.f, 1.f);
+        airA.reset(); airB.reset();
+        airA.setFreq(sr, p.airHz); airB.setFreq(sr, 4.f * p.airHz);
         dc = DcBlock();
         dc.setSampleRate(sr);
         spot.reset();
@@ -148,6 +153,7 @@ struct Fan : Engine {
         halfBlades = 0.5f * bladeCount(idx);
         float t = 2.f * c.p[1];
         fanNoise = p.fanNoise * t * std::sqrt(t);
+        airG = p.airLevel * t * std::sqrt(t);
         float d = 0.4f + 1.2f * c.p[2];
         fbA = p.fbA * d;
         fbB = p.fbB * d;
@@ -189,7 +195,11 @@ struct Fan : Engine {
             la.push(x * in + fba + fbb);
             lb.push(fba + fbb);
 
-            spot.put(dc.step(fbb), bus, n);
+            // the air itself: a broad breath which the blades stir
+            float w = airB.lp(rng.bi());
+            float air = (airA.lp(w) + 0.12f * w) * (0.75f + 0.5f * pulse) * airG * in;
+            air *= std::sqrt(sp / (0.5f * (p.speedLo + p.speedHi)));
+            spot.put(dc.step(fbb) + air, bus, n);
         }
     }
 };

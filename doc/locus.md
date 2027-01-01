@@ -578,7 +578,8 @@ The knobs act on the clocks, or on the machines:
 
 Farnell's ventilation system (ch. 46): a pulse at each blade's passing over
 noise it modulates, a motor turning faster than the fan, all through a
-pipe of two delays feeding each other. The fan winds up and down slowly
+pipe of two delays feeding each other. Beside the pipe is the breath of the
+air it moves, after recordings. The fan winds up and down slowly
 when **speed** moves, as the patch's does. The variants are the patch's
 controls set differently: the Fan is the patch as saved, two blades; the
 Air conditioner a slow three-bladed propeller over a heavier motor, in a
@@ -588,7 +589,7 @@ no events.
 
 - **speed**: the rotor.
 - **blades**: how many, a few either side of the variant's own count.
-- **turbul**: how loud the air's noise is.
+- **turbul**: how loud the air's noise and its breath are.
 - **duct**: how much the pipe rings, from open air to a resonant pipe.
 - **width**: the beat of the blades, from a soft whirr to sharp narrow
   pulses.
