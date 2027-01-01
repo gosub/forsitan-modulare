@@ -160,7 +160,7 @@ struct Scenes : Engine {
         static const LayerDef raincity[] = {
             L(RAIN, "Asphalt", 0.5f, {0.5f, 0.5f, 0.5f, 0.3f}, 0.75f, BED, 0.f, 0.f),
             L(TRAFFIC, "Urban street", 0.35f, {0.5f, 0.5f, 1.f, 0.5f}, 0.6f, FORE, 0.5f, 0.f),
-            L(FOOTSTEPS, "Puddles", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.4f, FORE, 0.5f, 0.f),
+            L(FOOTSTEPS, "Puddles", 0.35f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.2f, FORE, 0.5f, 0.f),
             L(WATER, "Drip", 0.4f, {0.5f, 0.5f, 0.5f, 0.5f}, 0.35f, BED, 0.f, 0.f),
         };
         static const LayerDef seaside[] = {

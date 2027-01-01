@@ -477,9 +477,11 @@ the book's ground force, heel, the outer edge of the foot and ball; and
 the surface turns that force into sound. Dirt is a thud over a crackle,
 Gravel's crunch is filtered noise, Wood a few narrow board resonances,
 Grass a soft thud and a high swish, Snow a packing crunch. Puddles is not
-in the patch: it walks on dirt, heard through the water, and each step is
-a slap on the surface, a spray that falls back as a patter of droplets (a
-few trapping a bubble), and a short suck as the foot lifts. Pavement is
+in the patch: after recordings of people in puddles, each step is a small
+splash, a slap on the surface and an uneven rush of the water pushed aside,
+then a little water drawn up as the foot lifts. Spray that falls back in a
+fine patter comes now and then at a stroll, with almost every step at a run.
+Pavement is
 not in the patch either: hard soles on stone, where the shoe is the sound,
 modelled on recordings of shoes on concrete. Each contact is a few
 milliseconds of ringing low in the spectrum, a tock with no hiss after it,
