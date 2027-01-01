@@ -188,7 +188,7 @@ struct BirdsVoice {
     };
     static const Croak& croakOf(int k) {
         static const Croak c[3] = {
-            {590.f, 0.55f, 6.f, 1850.f, 1.f, 4.5f, 0.0025f, 0.0070f, 0.20f, 0.45f, 0.70f, 0.6f}, // green frog
+            {590.f, 0.55f, 6.f, 1850.f, 1.f, 4.5f, 0.0025f, 0.0070f, 0.20f, 0.45f, 0.70f, 0.3f}, // green frog
             {1030.f, 0.40f, 9.f, 2080.f, 1.f, 9.f, 0.0012f, 0.0050f, 0.12f, 0.35f, 0.30f, 0.6f}, // tree frog
             {1130.f, 1.f, 12.f, 2260.f, 0.06f, 8.f, 0.0020f, 0.0045f, 0.18f, 0.20f, 0.03f, 0.f}, // common toad
         };
