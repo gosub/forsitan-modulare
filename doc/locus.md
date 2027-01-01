@@ -303,9 +303,9 @@ sonograms and converted by `tools/locus/gen_birds.py`. The
 blackbird's phrases are traced from a public domain recording ("Turdus
 merula 2.ogg" on Wikimedia Commons), and its motifs also swap endings; the
 robin is written to the registers, lengths and rates measured on a
-recording (`tools/locus/write_songs.py`). The cuckoo, collared dove, scops
-owl and tawny owl are written from descriptions of their songs
-(`tools/locus/birds_eu.json`). The crow has a voice of its own, after
+recording (`tools/locus/write_songs.py`). The cuckoo, collared dove and
+scops owl are written from descriptions of their songs, the tawny owl after
+recordings (`tools/locus/birds_eu.json`). The crow has a voice of its own, after
 recordings: a caw is half tone and half rasp, a rattle of uneven pulses in
 a tract that rings near 1.6 and 6 kHz.
 
