@@ -91,7 +91,12 @@ before (see **dub lvl**).
   tape would be a click baked in *permanently*, heard on every future pass, so
   the ramp matters more here than anywhere else in the module.
 - While dubbing you hear the input over the loop (in the default monitor
-  mode), so you can play along.
+  mode), so you can play along. You hear it at full level, whatever **dub
+  lvl** says, so a quiet layer comes back softer than you played it. Turn on
+  **Monitor overdub at dub lvl** in the right-click menu (off by default) to
+  hear the input as loud as the layer being written. It works in the
+  **Always** mode too, and lasts only while you dub. With it on, **dub lvl**
+  at zero is silent: to rehearse, turn it off.
 - **dub** is inert while recording and on blank tape, and starting a new
   recording cancels it.
 - **splice throws overdubs away.** It restores the tape as originally

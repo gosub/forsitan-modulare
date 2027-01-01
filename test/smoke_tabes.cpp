@@ -636,6 +636,53 @@ static void testTabesOverdub() {
         report("tabes", "dub_punch_max_step", maxStep, maxStep < 1.f);
     }
 
+    // the monitor level while dubbing: full by default, DUB LEVEL with the
+    // menu option on, in both modes that monitor; and as loud as the layer is
+    // when it comes back. Silence is recorded first, decay 0, so the output
+    // is the monitor alone on the dub pass and the layer alone on the next.
+    {
+        auto dubMonitor = [&](int mode, bool atLevel, float& before,
+                              float& during, float& layer) {
+            Tabes m; long frame = 0;
+            m.monitorMode = mode;
+            m.dubMonitorAtLevel = atLevel;
+            m.params[Tabes::DUB_LEVEL_PARAM].setValue(0.3f);
+            m.params[Tabes::DECAY_PARAM].setValue(0.f);
+            m.params[Tabes::WOW_PARAM].setValue(0.f);
+            m.params[Tabes::OVERLAP_PARAM].setValue(0.f);
+            m.inputs[Tabes::AUDIO_INPUT].channels = 1;
+            m.inputs[Tabes::REC_GATE_INPUT].channels = 1;
+            auto run = [&](float v, int n) {
+                for (int i = 0; i < n; i++) {
+                    m.inputs[Tabes::AUDIO_INPUT].setVoltage(v);
+                    m.process(makeArgs(frame++));
+                }
+                return m.outputs[Tabes::AUDIO_OUTPUT].getVoltage();
+            };
+            m.inputs[Tabes::REC_GATE_INPUT].setVoltage(10.f);
+            run(0.f, (int)(0.3f * SR));
+            m.inputs[Tabes::REC_GATE_INPUT].setVoltage(0.f);
+            run(0.f, (int)(0.1f * SR));
+            before = run(4.f, 10);
+            tapDub(m, frame);
+            during = run(4.f, (int)(0.1f * SR));
+            tapDub(m, frame);
+            // the same stretch of tape, one rotation after the dub's middle
+            layer = run(0.f, m.loopLen - (int)(0.05f * SR));
+        };
+        float b, d, l;
+        dubMonitor(Tabes::MONITOR_WHILE_REC, false, b, d, l);
+        report("tabes", "dub_mon_default_full", d, std::fabs(d - 4.f) < 0.01f);
+        dubMonitor(Tabes::MONITOR_WHILE_REC, true, b, d, l);
+        report("tabes", "dub_mon_at_level", d, std::fabs(d - 1.2f) < 0.01f);
+        report("tabes", "dub_mon_matches_layer", l, std::fabs(l - d) < 0.05f);
+        dubMonitor(Tabes::MONITOR_ALWAYS, true, b, d, l);
+        report("tabes", "dub_mon_always_before", b, std::fabs(b - 4.f) < 0.01f);
+        report("tabes", "dub_mon_always_at_level", d, std::fabs(d - 1.2f) < 0.01f);
+        dubMonitor(Tabes::MONITOR_NEVER, true, b, d, l);
+        report("tabes", "dub_mon_never", d, std::fabs(d) < 0.01f);
+    }
+
     // the gate follows its edges, and both button and gate are inert on blank
     // tape: arming with nothing to layer onto must not record or latch
     {

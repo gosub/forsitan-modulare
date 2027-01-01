@@ -139,6 +139,9 @@ struct Tabes : Module {
     int dropTimer = 0;
     enum MonitorMode { MONITOR_WHILE_REC, MONITOR_ALWAYS, MONITOR_NEVER };
     int monitorMode = MONITOR_WHILE_REC;   // context menu
+    // context menu: while dubbing, monitor the input at DUB LEVEL, as loud as
+    // the layer being written, instead of at full level
+    bool dubMonitorAtLevel = false;
 
     float curSampleRate = 0.f;
     uint32_t noiseState = 0x6c078965u;
@@ -625,9 +628,14 @@ struct Tabes : Module {
         // While overdubbing you must hear what you are playing, so the default
         // mode opens the monitor for the dub too (loopGain is 1 during
         // playback, which would otherwise mute the input you are layering).
-        float passGain = (monitorMode == MONITOR_ALWAYS)    ? 1.f            : 0.f;
+        // dubMonitorAtLevel scales that by the record level, so the input is
+        // heard as loud as its layer comes back; ALWAYS moves to it and back
+        // along the punch ramp.
+        float dubMon   = dubMonitorAtLevel ? dubLevel : 1.f;
+        float passGain = (monitorMode == MONITOR_ALWAYS)
+                       ? 1.f - dubGain * (1.f - dubMon) : 0.f;
         float monGain  = (monitorMode == MONITOR_WHILE_REC)
-                       ? std::max(1.f - loopGain, dubGain) : 0.f;
+                       ? std::max(1.f - loopGain, dubGain * dubMon) : 0.f;
 
         outputs[AUDIO_OUTPUT].setChannels(nc);
         outputs[SEND_OUTPUT].setChannels(nc);
@@ -658,6 +666,7 @@ struct Tabes : Module {
     json_t* dataToJson() override {
         json_t* root = json_object();
         json_object_set_new(root, "monitorMode", json_integer(monitorMode));
+        json_object_set_new(root, "dubMonitorAtLevel", json_boolean(dubMonitorAtLevel));
         return root;
     }
 
@@ -666,6 +675,8 @@ struct Tabes : Module {
             monitorMode = clamp((int)json_integer_value(j), 0, 2);
         else if (json_t* j = json_object_get(root, "monitor"))   // pre-2.7.0 patches
             monitorMode = json_boolean_value(j) ? MONITOR_ALWAYS : MONITOR_WHILE_REC;
+        if (json_t* j = json_object_get(root, "dubMonitorAtLevel"))
+            dubMonitorAtLevel = json_boolean_value(j);
     }
 };
 
@@ -766,6 +777,8 @@ struct TabesWidget : ModuleWidget {
         menu->addChild(new MenuSeparator);
         menu->addChild(createIndexPtrSubmenuItem("Monitor input",
             {"While recording or empty", "Always", "Never"}, &m->monitorMode));
+        menu->addChild(createBoolPtrMenuItem("Monitor overdub at dub lvl", "",
+            &m->dubMonitorAtLevel));
         menu->addChild(createMenuItem("Clear loop", "", [m]() { m->onReset(); }));
     }
 };
