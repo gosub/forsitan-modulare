@@ -494,7 +494,8 @@ and dies away again, duller as the distance grows.
 
 - **people**: one walker to six.
 - **pace**: a slow stroll (about 1.2 steps a second) to a run, the weight
-  moving from heel to ball; 1.5 steps a second at the centre.
+  moving from heel to ball; 1.5 steps a second at the centre. Each person
+  walks up to 12% slower or faster than that.
 - **weight**: light to heavy.
 - **irregular**: an even gait to strides and steps that change from one to
   the next.

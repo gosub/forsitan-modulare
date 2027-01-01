@@ -287,10 +287,13 @@ struct Footsteps : Engine {
         float d = (a.first ? rng.range(2.5f, 6.f) : rng.range(2.5f, 12.f)) * farther;
         a.cx = -a.dy * d; a.cy = a.dx * d;
         if (a.cy < 0.f) { a.cx = -a.cx; a.cy = -a.cy; } // in front, mostly
+        // everyone has a pace of their own, on the whole stride rate: on the
+        // slider alone it would all but vanish at a walk
+        a.paceMul = rng.range(0.88f, 1.12f);
         // a walker comes from too far to be heard and goes as far again: some
         // six seconds at each end, whatever the pace, or the steps would
         // start from nowhere and stop as if the walker had
-        float mps = 3.f * (ws + 0.2f) * lerpf(1.3f, 1.9f, clampf(ws * 2.f, 0.f, 1.f));
+        float mps = 3.f * (ws + 0.2f) * a.paceMul * lerpf(1.3f, 1.9f, clampf(ws * 2.f, 0.f, 1.f));
         a.fade = clampf(6.f * mps, 6.f, 25.f);
         a.half = rng.range(5.f, 9.f) * std::sqrt(farther) + a.fade;
         a.s = -a.half;
@@ -299,11 +302,10 @@ struct Footsteps : Engine {
         // starts silent
         if (a.first) { a.s = -a.half * rng.range(0.3f, 0.6f); a.first = false; a.active = 1.f; }
         a.activeTarget = 1.f;
-        a.paceMul = rng.range(0.9f, 1.1f);
         a.level = rng.range(0.7f, 1.15f);
         // splitphase: "bashphase" restarts the phasor as the walk starts
         a.ph = 0.f;
-        a.lopWs = ws * a.paceMul;
+        a.lopWs = ws;
         a.lopAcc = a.lopWs;
         a.ball = 0.5f;
         a.rateMul = 1.f;
@@ -343,7 +345,7 @@ struct Footsteps : Engine {
                 else continue;
             }
             // metres per second from strides per second
-            float speed = 3.f * (a.lopWs + 0.2f) * a.rateMul * lerpf(1.3f, 1.9f, clampf(a.lopWs * 2.f, 0.f, 1.f));
+            float speed = 3.f * (a.lopWs + 0.2f) * a.paceMul * a.rateMul * lerpf(1.3f, 1.9f, clampf(a.lopWs * 2.f, 0.f, 1.f));
             a.s += speed * dt;
             float x = a.cx + a.dx * a.s, y = a.cy + a.dy * a.s;
             float horiz = std::sqrt(x * x + y * y);
@@ -379,7 +381,7 @@ struct Footsteps : Engine {
         for (int i = 0; i < kWalkers; i++) {
             Walker& a = w[i];
             if (!a.walking) continue;
-            float wsW = ws * a.paceMul;
+            float wsW = ws;
             float edge = a.edge();
             float lv = a.level * edge * edge;
             float heel = 1.f - a.ball;
@@ -390,7 +392,7 @@ struct Footsteps : Engine {
                 if (a.active < a.activeTarget) a.active = std::min(a.activeTarget, a.active + lineStep);
                 else if (a.active > a.activeTarget) a.active = std::max(a.activeTarget, a.active - lineStep);
                 float before = a.ph;
-                a.ph += 3.f * (a.lopWs + 0.2f) * a.rateMul * isr;
+                a.ph += 3.f * (a.lopWs + 0.2f) * a.paceMul * a.rateMul * isr;
                 a.ph -= std::floor(a.ph);
                 float cw = std::max(0.02f, 0.98f - a.lopWs);
                 float out = 0.f;
@@ -539,7 +541,7 @@ struct Footsteps : Engine {
         static const float tk[3] = {1.f, 0.5f, 0.25f};
         float wk = weightMul * rng.range(0.8f, 1.15f) * (1.f + irregular * 0.3f * rng.bi()) * amt;
         strike(ctx.sr, rng, a, lvl[a.shoe] * wk, false);
-        float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
+        float stride = 1.f / (3.f * (ws + 0.2f) * a.paceMul);
         float t = std::min(0.11f, stride * 0.15f) * rng.range(0.8f, 1.15f);
         int n = 1 + rng.below(Walker::kTicks);
         for (int k = 0; k < Walker::kTicks; k++) {
@@ -623,7 +625,7 @@ struct Footsteps : Engine {
             a.dropAmp[k] = rng.range(0.04f, 0.12f) * wk * (1.f - 0.8f * t / 0.44f);
         }
         // the foot lifts some way into the step
-        float stride = 1.f / (3.f * (ws * a.paceMul + 0.2f));
+        float stride = 1.f / (3.f * (ws + 0.2f) * a.paceMul);
         a.suckAt = stride * rng.range(0.35f, 0.5f);
         a.suckT = 1.f;
         a.suckLen = rng.range(0.07f, 0.13f);
